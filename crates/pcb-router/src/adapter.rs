@@ -78,6 +78,9 @@ pub struct BoardToRouterAdapter {
     trace_half: f64,
     clearance: f64,
     via_radius: f64,
+    /// Clearance each net's copper needs from others (net classes); nets
+    /// not listed use `clearance`. The gap kept is the larger of the two.
+    net_clearance: BTreeMap<NetId, f64>,
     base: GridObstacleMap,
     own: BTreeMap<NetId, GridObstacleMap>,
 }
@@ -91,6 +94,11 @@ struct Stamp {
 
 impl BoardToRouterAdapter {
     pub fn new(board: &BoardSnapshot, cfg: &RouteConfig) -> Self {
+        Self::with_clearances(board, cfg, BTreeMap::new())
+    }
+
+    /// As [`Self::new`], with per-net clearances for the copper stamped.
+    pub fn with_clearances(board: &BoardSnapshot, cfg: &RouteConfig, net_clearance: BTreeMap<NetId, f64>) -> Self {
         let layers = GridLayers::for_board(board, &cfg.excluded_layers);
         let n = layers.len();
         let mut a = Self {
@@ -99,6 +107,7 @@ impl BoardToRouterAdapter {
             trace_half: cfg.trace_width_mm / 2.0,
             clearance: cfg.clearance_mm,
             via_radius: cfg.via_diameter_mm / 2.0,
+            net_clearance,
             base: GridObstacleMap::new(n),
             own: BTreeMap::new(),
         };
@@ -160,9 +169,44 @@ impl BoardToRouterAdapter {
         out
     }
 
+    /// Gap to keep from net `net`'s copper.
+    fn gap_to(&self, net: NetId) -> f64 {
+        self.net_clearance.get(&net).copied().unwrap_or(self.clearance).max(self.clearance)
+    }
+
+    /// Cells along a track of this net (its layer, if routed): where a
+    /// route may join kept copper.
+    pub fn segment_cells(&self, s: &TrackSegment) -> Vec<Cell> {
+        let Some(li) = self.layers.index_of(s.layer) else { return Vec::new() };
+        let n = ((dist(s.start, s.end) / (self.step / 2.0)).ceil() as usize).max(1);
+        let mut out: Vec<Cell> = (0..=n)
+            .map(|k| {
+                let t = k as f64 / n as f64;
+                let (gx, gy) = self.cell_of([s.start[0] + (s.end[0] - s.start[0]) * t, s.start[1] + (s.end[1] - s.start[1]) * t]);
+                (gx, gy, li)
+            })
+            .collect();
+        out.dedup();
+        out
+    }
+
+    /// A via's cell on each routed layer it spans.
+    pub fn via_cells(&self, v: &Via) -> Vec<Cell> {
+        let (a, b) = v.copper_span();
+        let (gx, gy) = self.cell_of(v.position);
+        self.layers
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.copper_index().is_some_and(|i| i >= a && i <= b))
+            .map(|(i, _)| (gx, gy, i as u8))
+            .collect()
+    }
+
     pub fn add_pad(&mut self, pad: &Pad) {
-        let track_r = self.clearance + self.trace_half;
-        let via_r = self.clearance + self.via_radius;
+        let c = self.gap_to(pad.net_id);
+        let track_r = c + self.trace_half;
+        let via_r = c + self.via_radius;
         let layers: Vec<usize> = pad
             .copper_layers()
             .filter_map(|l| self.layers.index_of(l))
@@ -176,7 +220,7 @@ impl BoardToRouterAdapter {
     }
 
     pub fn add_segment(&mut self, s: &TrackSegment) {
-        let w = s.width_mm / 2.0 + self.clearance;
+        let w = s.width_mm / 2.0 + self.gap_to(s.net_id);
         let track_r = w + self.trace_half;
         let via_r = w + self.via_radius;
         let layers: Vec<usize> = self.layers.index_of(s.layer).map(usize::from).into_iter().collect();
@@ -191,7 +235,7 @@ impl BoardToRouterAdapter {
     }
 
     pub fn add_via(&mut self, v: &Via) {
-        let w = v.diameter_mm / 2.0 + self.clearance;
+        let w = v.diameter_mm / 2.0 + self.gap_to(v.net_id);
         let track_r = w + self.trace_half;
         let via_r = w + self.via_radius;
         let (a, b) = v.copper_span();

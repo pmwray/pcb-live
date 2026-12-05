@@ -199,6 +199,9 @@ pub struct TrackSegment {
     pub start: [f64; 2],
     pub end: [f64; 2],
     pub width_mm: f64,
+    /// Kept by every rip-up (SPEC 11.7).
+    #[serde(default)]
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,6 +214,9 @@ pub struct Via {
     pub drill_mm: f64,
     pub start_layer: LayerId,
     pub end_layer: LayerId,
+    /// Kept by every rip-up (SPEC 11.7).
+    #[serde(default)]
+    pub locked: bool,
 }
 
 impl Via {
@@ -324,6 +330,9 @@ pub struct Footprint {
     /// frame (like `Pad::local_position`).
     #[serde(default)]
     pub graphics: Vec<FpGraphic>,
+    /// Not moved by viewer gestures (SPEC 11.7).
+    #[serde(default)]
+    pub locked: bool,
 }
 
 /// One footprint drawing, kept as KiCad describes it so a `.kicad_pcb`

@@ -12,7 +12,9 @@ struct Args {
     /// WebSocket port (0 picks a free one; the real port is logged).
     #[arg(long, default_value_t = 9420)]
     ws_port: u16,
-    /// Address to listen on.
+    /// Address to listen on. `0.0.0.0` lets a phone or tablet on the same
+    /// network connect; the bridge has no authentication, so only do that
+    /// on a trusted network or a VPN such as Tailscale.
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
     /// Also serve MCP (JSON-RPC 2.0) on stdin/stdout; exits when stdin closes.

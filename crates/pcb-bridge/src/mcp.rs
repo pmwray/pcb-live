@@ -115,7 +115,8 @@ fn tool_list() -> Value {
                 "reference": { "type": "string" },
                 "x_mm": { "type": "number" }, "y_mm": { "type": "number" },
                 "rotation_deg": { "type": "number" },
-                "auto_reroute": { "type": "boolean" } },
+                "auto_reroute": { "type": "boolean" },
+                "keep_valid_copper": { "type": "boolean", "description": "Reroute only the copper the move broke (default false: rip up the part's nets)" } },
                 "required": ["reference", "x_mm", "y_mm", "rotation_deg", "auto_reroute"] }
         },
         {
@@ -130,7 +131,8 @@ fn tool_list() -> Value {
                 "emit_wavefront": { "type": "boolean" },
                 "excluded_layers": { "type": "array", "items": { "type": "string" },
                     "description": "Copper layers to keep free of tracks, e.g. [\"In1.Cu\"] (default: the bridge's --exclude-layers)" },
-                "via_cost": { "type": "number", "description": "Via penalty in grid steps (default 50)" } },
+                "via_cost": { "type": "number", "description": "Via penalty in grid steps (default 50)" },
+                "keep_valid_copper": { "type": "boolean", "description": "Keep each net's copper that is still good and route only what is missing (default false)" } },
                 "required": ["stage_id", "label", "nets", "trace_width_mm", "clearance_mm", "emit_wavefront"] }
         },
         {
@@ -150,8 +152,20 @@ fn tool_list() -> Value {
         },
         {
             "name": "pcb_get_board_summary",
-            "description": "Routed and unrouted net names, total track length, via count and the bounding box of each unrouted net's airwires.",
+            "description": "Routed and unrouted net names, total track length, via count, the bounding box of each unrouted net's airwires, the placement score (MST wire length and crossings), overlapping courtyards, placement suggestions with their status, and the latest DRC marker count.",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "pcb_suggest_placement",
+            "description": "Propose a new position for a footprint. The viewer shows it as a ghost the user can accept or reject; nothing moves until they do. The same id again replaces the earlier suggestion. Returns placement issues and the change in wire length and crossings.",
+            "inputSchema": { "type": "object", "properties": {
+                "id": { "type": "string" },
+                "reference": { "type": "string" },
+                "x_mm": { "type": "number" }, "y_mm": { "type": "number" },
+                "rotation_deg": { "type": "number" },
+                "layer": { "type": "string", "enum": ["F.Cu", "B.Cu"], "description": "Side (default: the part's current side)" },
+                "reason": { "type": "string" } },
+                "required": ["id", "reference", "x_mm", "y_mm", "rotation_deg", "reason"] }
         }
     ])
 }
@@ -197,7 +211,12 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
             )?;
             let mut v = json!({ "reference": reference, "nets": nets });
             if args.get("auto_reroute").and_then(Value::as_bool).unwrap_or(false) {
-                let req = StageRequest { label: Some(format!("Reroute after moving {reference}")), nets: nets.clone(), ..Default::default() };
+                let req = StageRequest {
+                    label: Some(format!("Reroute after moving {reference}")),
+                    nets: nets.clone(),
+                    keep_valid_copper: args.get("keep_valid_copper").and_then(Value::as_bool),
+                    ..Default::default()
+                };
                 v["reroute"] = match engine.reroute(req, src).await {
                     Ok(r) => serde_json::to_value(r).unwrap_or_default(),
                     Err(e) => json!({ "skipped": e }),
@@ -215,6 +234,7 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
                 via_cost: args.get("via_cost").and_then(Value::as_f64).map(|c| c.round() as i32),
                 excluded_layers: layers_arg(args)?,
                 emit_wavefront: args.get("emit_wavefront").and_then(Value::as_bool).unwrap_or(false),
+                keep_valid_copper: args.get("keep_valid_copper").and_then(Value::as_bool),
                 ..Default::default()
             };
             let r = engine.run_stage(req, src).await?;
@@ -242,6 +262,26 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
             Ok(json!({ "seq": seq }))
         }
         "pcb_get_board_summary" => Ok(engine.summary()),
+        "pcb_suggest_placement" => {
+            let layer = match args.get("layer").and_then(Value::as_str) {
+                None => None,
+                Some(n) => Some(
+                    LayerId::from_kicad_name(n)
+                        .filter(|l| *l == LayerId::FCu || *l == LayerId::BCu)
+                        .ok_or_else(|| format!("layer must be F.Cu or B.Cu, not '{n}'"))?,
+                ),
+            };
+            engine.suggest_placement(
+                str_arg(args, "id")?,
+                str_arg(args, "reference")?,
+                num_arg(args, "x_mm")?,
+                num_arg(args, "y_mm")?,
+                num_arg(args, "rotation_deg")?,
+                layer,
+                str_arg(args, "reason")?,
+                src,
+            )
+        }
         _ => Err(format!("unknown tool: {name}")),
     }
 }

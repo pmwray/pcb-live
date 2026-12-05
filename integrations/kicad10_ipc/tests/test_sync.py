@@ -41,6 +41,7 @@ class MockPort:
         self.move_commits: list[tuple[dict[str, sd.Pose], str]] = []
         self.refills = 0
         self.reads = 0
+        self.lock_commits: list[tuple[list[str], bool, str]] = []
         self._next = 0
 
     def read_board(self) -> sd.RawBoard:
@@ -65,8 +66,8 @@ class MockPort:
         self.commits.append((changes, message))
         gone = set(changes.remove_uuids)
         rip = set(changes.rip_nets)
-        self.raw.tracks = [t for t in self.raw.tracks if t.uuid not in gone and t.net not in rip]
-        self.raw.vias = [v for v in self.raw.vias if v.uuid not in gone and v.net not in rip]
+        self.raw.tracks = [t for t in self.raw.tracks if t.uuid not in gone and (t.net not in rip or t.locked)]
+        self.raw.vias = [v for v in self.raw.vias if v.uuid not in gone and (v.net not in rip or v.locked)]
         created: dict[int, str] = {}
         for t in changes.add_tracks:
             uuid = self._uuid()
@@ -95,6 +96,13 @@ class MockPort:
         for z in self.raw.zones:
             z.fills = {layer: [list(z.outline)] for layer in z.layers}
         return self.raw.zones
+
+    def set_locked(self, uuids: list[str], locked: bool, message: str) -> None:
+        self.lock_commits.append((list(uuids), locked, message))
+        items: list[sd.RawTrack | sd.RawVia | sd.RawFootprint] = [*self.raw.tracks, *self.raw.vias, *self.raw.footprints]
+        for item in items:
+            if item.uuid in uuids:
+                item.locked = locked
 
     def _uuid(self) -> str:
         self._next += 1
@@ -332,6 +340,39 @@ async def test_bare_rip_up_is_committed_after_quiet(mock_bridge: MockBridge) -> 
             await asyncio.gather(task, return_exceptions=True)
     assert kicad.commits[0][0].rip_nets == ["SIG"]
     assert kicad.raw.tracks == []
+
+
+async def test_locks_reach_kicad_and_survive_rip_up(mock_bridge: MockBridge) -> None:
+    board = two_part_board()
+    board.tracks.append(sd.RawTrack("uuid-locked", "SIG", "F.Cu", (9.0, 12.0), (19.0, 12.0), 0.25, locked=True))
+    kicad = MockPort(board)
+    daemon = sd.SyncDaemon(kicad, poll_interval=0.01)
+
+    async with websockets.connect(mock_bridge.url) as ws:
+        task = asyncio.create_task(daemon.run(ws))
+        try:
+            await until(lambda: len(mock_bridge.kinds("BoardLoaded")) == 1)
+            (snap,) = mock_bridge.kinds("BoardLoaded")
+            locked = [s for s in snap["segments"].values() if s["locked"]]
+            assert [s["kicad_uuid"] for s in locked] == ["uuid-locked"]
+            assert snap["footprints"]["U1"]["locked"] is False
+            # Lock U1 and the old track from the viewer.
+            old_id = sd.item_id_from_uuid("uuid-old-track")
+            lock = {"ItemsLocked": {"segments": [old_id], "vias": [], "footprints": ["U1"], "locked": True}}
+            await mock_bridge.event(mock_bridge.conns[0], "EmbeddedRouter", lock)
+            await until(lambda: len(kicad.lock_commits) == 1)
+            assert sorted(kicad.lock_commits[0][0]) == ["uuid-old-track", "uuid-u1"]
+            # Unlock the old track again, then rip SIG up: only it goes.
+            unlock = {"ItemsLocked": {"segments": [old_id], "vias": [], "footprints": [], "locked": False}}
+            await mock_bridge.event(mock_bridge.conns[0], "EmbeddedRouter", unlock)
+            rip = {"NetRippedUp": {"net_id": 2, "net_name": "SIG"}}
+            await mock_bridge.event(mock_bridge.conns[0], "EmbeddedRouter", rip)
+            await until(lambda: len(kicad.commits) == 1)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    assert [t.uuid for t in kicad.raw.tracks] == ["uuid-locked"]
+    assert kicad.raw.footprints[0].locked
 
 
 async def test_moves_from_the_bridge_reach_kicad_without_echo(mock_bridge: MockBridge) -> None:

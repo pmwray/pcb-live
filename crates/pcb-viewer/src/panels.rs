@@ -1,9 +1,9 @@
 //! The side and bottom dock panels (SPEC 5.1).
 
 use egui::{vec2, Align2, Color32, CornerRadius, FontId, RichText, Sense, Stroke, Ui};
-use pcb_core::{BoardEvent, LayerId, NetId, SpatialItem};
+use pcb_core::{BoardEvent, DrcKind, ItemId, LayerId, NetClass, NetId, SpatialItem};
 
-use crate::state::{NetStatus, SourceMode, ViewerState};
+use crate::state::{Focus, NetStatus, RouteMetrics, SourceMode, ViewerState};
 use crate::theme;
 
 // ---------------------------------------------------------------------------
@@ -43,6 +43,7 @@ pub fn layers_and_nets(ui: &mut Ui, st: &mut ViewerState) {
     ui.checkbox(&mut st.layers.show_wavefront, "Search wavefront");
     ui.checkbox(&mut st.layers.show_annotations, "Annotations");
     ui.checkbox(&mut st.layers.show_grid, "Grid");
+    ui.checkbox(&mut st.layers.show_drc, "DRC markers");
 
     ui.separator();
     ui.heading("Nets");
@@ -187,6 +188,7 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
             ui.label(RichText::new(format!("{routed} routed, {unrouted} unrouted, {drc} DRC")).color(color));
         }
     }
+    last_reroute(ui, st);
     if embedded {
         ui.horizontal(|ui| {
             ui.label("Speed");
@@ -225,6 +227,8 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
                 ui.end_row();
             });
             ui.checkbox(&mut r.route_power_nets, "Route power nets (GND, +3V3, ...)");
+            ui.checkbox(&mut r.keep_valid_copper, "Reroute only broken copper")
+                .on_hover_text("After a move, keep each net's tracks that are still good and route only what broke");
             ui.horizontal_wrapped(|ui| {
                 ui.label("Route on:").on_hover_text("Untick a layer to keep the router off it (e.g. a GND plane)");
                 for l in copper.iter().copied() {
@@ -236,6 +240,9 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
             });
             ui.label(RichText::new("Applied at the next Start Route (also on pcb-bridge); the wavefront interval applies live.").small().weak());
         });
+    egui::CollapsingHeader::new("Net classes")
+        .default_open(false)
+        .show(ui, |ui| net_classes(ui, &mut st.router.net_classes));
 
     ui.separator();
     ui.heading("Inspector");
@@ -248,7 +255,234 @@ fn kv(ui: &mut Ui, k: &str, v: impl Into<String>) {
     ui.end_row();
 }
 
+/// The Last reroute table (SPEC 11.5).
+fn last_reroute(ui: &mut Ui, st: &mut ViewerState) {
+    let Some(r) = st.last_reroute() else { return };
+    egui::CollapsingHeader::new(format!("Last reroute: {}", r.heading))
+        .id_salt("last-reroute")
+        .default_open(true)
+        .show(ui, |ui| {
+            let better = Color32::from_rgb(90, 210, 120);
+            let worse = Color32::from_rgb(240, 90, 90);
+            egui::Grid::new("reroute-table").num_columns(4).striped(true).show(ui, |ui| {
+                for h in ["", "Before", "After", "Change"] {
+                    ui.label(RichText::new(h).weak());
+                }
+                ui.end_row();
+                let row = |ui: &mut Ui, name: &str, b: Option<f64>, a: Option<f64>, digits: usize| {
+                    let f = |v: Option<f64>| v.map_or("—".to_string(), |v| format!("{v:.digits$}"));
+                    ui.label(name);
+                    ui.label(f(b));
+                    ui.label(f(a));
+                    match (b, a) {
+                        (Some(b), Some(a)) => {
+                            let d = a - b;
+                            let c = if d < -1e-9 { better } else if d > 1e-9 { worse } else { ui.visuals().weak_text_color() };
+                            ui.label(RichText::new(format!("{}{:.digits$}", if d > 0.0 { "+" } else { "" }, d)).color(c));
+                        }
+                        _ => {
+                            ui.label("—");
+                        }
+                    }
+                    ui.end_row();
+                };
+                let (b, a): (RouteMetrics, RouteMetrics) = (r.before, r.after);
+                row(ui, "Track", Some(b.track_mm), Some(a.track_mm), 1);
+                row(ui, "Vias", Some(b.vias as f64), Some(a.vias as f64), 0);
+                row(ui, "Unrouted nets", Some(b.unrouted_nets as f64), Some(a.unrouted_nets as f64), 0);
+                row(ui, "DRC", b.drc.map(|v| v as f64), a.drc.map(|v| v as f64), 0);
+            });
+        });
+}
+
+/// The editable net class table (SPEC 11.6).
+fn net_classes(ui: &mut Ui, classes: &mut Vec<NetClass>) {
+    let mut remove = None;
+    egui::Grid::new("net-classes").num_columns(7).spacing([4.0, 3.0]).show(ui, |ui| {
+        for h in ["Name", "Pattern", "Width", "Clear.", "Via ⌀", "Drill", ""] {
+            ui.label(RichText::new(h).small().weak());
+        }
+        ui.end_row();
+        for (i, c) in classes.iter_mut().enumerate() {
+            ui.add(egui::TextEdit::singleline(&mut c.name).desired_width(60.0));
+            ui.add(egui::TextEdit::singleline(&mut c.pattern).desired_width(90.0))
+                .on_hover_text("Comma-separated globs (* and ?), or @power for every power net");
+            for v in [&mut c.trace_width_mm, &mut c.clearance_mm, &mut c.via_diameter_mm, &mut c.via_drill_mm] {
+                ui.add(egui::DragValue::new(v).speed(0.005).range(0.05..=5.0).max_decimals(3));
+            }
+            if ui.small_button("✕").on_hover_text("Remove this class").clicked() {
+                remove = Some(i);
+            }
+            ui.end_row();
+        }
+    });
+    if let Some(i) = remove {
+        classes.remove(i);
+    }
+    ui.horizontal(|ui| {
+        if ui.button("Add class").clicked() {
+            let base = NetClass::defaults().remove(0);
+            classes.push(NetClass { name: format!("Class {}", classes.len() + 1), pattern: String::new(), ..base });
+        }
+        if ui.button("Defaults").clicked() {
+            *classes = NetClass::defaults();
+        }
+    });
+    ui.label(RichText::new("A net uses the first class whose pattern matches; others use the sizes above.").small().weak());
+}
+
+/// The item a DRC marker refers to.
+fn item_of(st: &ViewerState, id: ItemId) -> Option<SpatialItem> {
+    let b = &st.history.state().board;
+    if b.segments.contains_key(&id) {
+        Some(SpatialItem::Segment(id))
+    } else if b.vias.contains_key(&id) {
+        Some(SpatialItem::Via(id))
+    } else {
+        b.pads().any(|p| p.id == id).then_some(SpatialItem::Pad(id))
+    }
+}
+
+/// Buttons for the selected parts or items: turn, flip, undo, lock.
+fn actions(ui: &mut Ui, st: &mut ViewerState, time: f64) {
+    let parts = st.selected_parts();
+    let can_move = st.can_move_parts();
+    ui.horizontal_wrapped(|ui| {
+        let has = !parts.is_empty() && can_move;
+        if ui.add_enabled(has, egui::Button::new("Rotate 90°")).on_hover_text("R").clicked() {
+            st.turn_selected(time, false, st.grid_snap.then_some(0.05));
+        }
+        if ui.add_enabled(has, egui::Button::new("Flip")).on_hover_text("F").clicked() {
+            st.turn_selected(time, true, st.grid_snap.then_some(0.05));
+        }
+        if ui.add_enabled(st.can_undo(), egui::Button::new("Undo")).on_hover_text("Ctrl+Z").clicked() {
+            st.undo(time);
+        }
+        if ui.add_enabled(st.can_redo(), egui::Button::new("Redo")).on_hover_text("Ctrl+Y").clicked() {
+            st.redo(time);
+        }
+        if let Some(locked) = st.targets_locked() {
+            let (label, tip) = if locked {
+                ("🔓 Unlock", "Let the router and moves change these again")
+            } else {
+                ("🔒 Lock", "Keep these: the router never rips them up and they can't be moved")
+            };
+            if ui.add_enabled(st.mode == SourceMode::Embedded || st.bridge_connected(), egui::Button::new(label)).on_hover_text(tip).clicked() {
+                st.set_locked(time, !locked);
+            }
+        }
+    });
+    if parts.len() > 1 {
+        let list: Vec<&str> = parts.iter().map(String::as_str).collect();
+        ui.label(RichText::new(format!("{} parts: {}", parts.len(), list.join(", "))).small());
+    }
+}
+
+/// DRC markers at the cursor, and the Run DRC button (SPEC 11.9).
+fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
+    let markers = st.drc_markers().to_vec();
+    let title = if st.history.state().meta.drc.is_some() { format!("DRC ({})", markers.len()) } else { "DRC".to_string() };
+    egui::CollapsingHeader::new(title).id_salt("drc-section").default_open(!markers.is_empty()).show(ui, |ui| {
+        let running = st.drc_running();
+        let can = st.mode == SourceMode::Embedded || st.bridge_connected();
+        if ui.add_enabled(can && !running, egui::Button::new(if running { "Checking…" } else { "Run DRC" })).clicked() {
+            st.run_drc(time);
+        }
+        if st.history.state().meta.drc.is_none() {
+            ui.label(RichText::new("No DRC report yet; every route ends with one.").small().weak());
+            return;
+        }
+        if markers.is_empty() {
+            ui.label(RichText::new("No violations.").color(Color32::from_rgb(70, 190, 100)));
+            return;
+        }
+        let b = &st.history.state().board;
+        let net_of = |id: ItemId| -> String {
+            let n = b
+                .segments
+                .get(&id)
+                .map(|s| s.net_id)
+                .or_else(|| b.vias.get(&id).map(|v| v.net_id))
+                .or_else(|| b.pads().find(|p| p.id == id).map(|p| p.net_id));
+            n.and_then(|n| b.net_name(n)).map(|s| s.rsplit('/').next().unwrap_or(s).to_string()).unwrap_or_else(|| "?".into())
+        };
+        let rows: Vec<String> = markers
+            .iter()
+            .map(|m| {
+                let kind = match m.kind {
+                    DrcKind::Clearance => "Clearance",
+                    DrcKind::Edge => "Edge",
+                };
+                let other = m.b.map_or_else(|| "edge".to_string(), net_of);
+                format!(
+                    "{kind} {} {:.3}/{:.3} mm {} ↔ {other}",
+                    m.layer.kicad_name().unwrap_or("?"),
+                    m.gap_mm,
+                    m.required_mm,
+                    net_of(m.a)
+                )
+            })
+            .collect();
+        let mut clicked = None;
+        egui::ScrollArea::vertical().id_salt("drc-list").max_height(160.0).show_rows(ui, 16.0, rows.len(), |ui, range| {
+            for i in range {
+                if ui.selectable_label(false, RichText::new(&rows[i]).monospace().size(11.0)).clicked() {
+                    clicked = Some(i);
+                }
+            }
+        });
+        if let Some(i) = clicked {
+            let m = &markers[i];
+            let item = item_of(st, m.a);
+            st.select_item(item);
+            st.focus = Some(Focus { lo: [m.at[0] - 1.0, m.at[1] - 1.0], hi: [m.at[0] + 1.0, m.at[1] + 1.0], keep_zoom: true });
+        }
+    });
+}
+
+/// Pending placement suggestions (SPEC 11.10).
+fn suggestions_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
+    let pending = st.pending_suggestions();
+    if pending.is_empty() {
+        return;
+    }
+    egui::CollapsingHeader::new(format!("Suggestions ({})", pending.len())).id_salt("suggestions").default_open(true).show(ui, |ui| {
+        let can = st.can_move_parts();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(can, egui::Button::new("Accept all")).clicked() {
+                st.resolve_all(time, true);
+            }
+            if ui.add_enabled(can, egui::Button::new("Reject all")).clicked() {
+                st.resolve_all(time, false);
+            }
+        });
+        for s in pending {
+            ui.horizontal_wrapped(|ui| {
+                let text = format!("{} → {:.2}, {:.2} {:.0}° {}", s.reference, s.x_mm, s.y_mm, s.rotation_deg, s.layer.kicad_name().unwrap_or("?"));
+                if ui.selectable_label(false, RichText::new(text).monospace().size(11.0)).on_hover_text(&s.reason).clicked() {
+                    st.focus = Some(Focus { lo: [s.x_mm - 2.0, s.y_mm - 2.0], hi: [s.x_mm + 2.0, s.y_mm + 2.0], keep_zoom: true });
+                }
+                if ui.add_enabled(can, egui::Button::new("Accept").small()).clicked() {
+                    st.resolve_suggestion(time, &s.id, true);
+                }
+                if ui.add_enabled(can, egui::Button::new("Reject").small()).clicked() {
+                    st.resolve_suggestion(time, &s.id, false);
+                }
+            });
+            ui.label(RichText::new(&s.reason).small().weak());
+        }
+    });
+}
+
 fn inspector(ui: &mut Ui, st: &mut ViewerState) {
+    let time = ui.input(|i| i.time);
+    actions(ui, st, time);
+    inspector_grid(ui, st);
+    suggestions_section(ui, st, time);
+    drc_section(ui, st, time);
+}
+
+fn inspector_grid(ui: &mut Ui, st: &mut ViewerState) {
     let state = st.history.state();
     let b = &state.board;
     let net_name = |n: NetId| b.net_name(n).filter(|s| !s.is_empty()).unwrap_or("(no net)").to_string();
@@ -274,6 +508,9 @@ fn inspector(ui: &mut Ui, st: &mut ViewerState) {
                 kv(ui, "Rotation", format!("{}°", fp.rotation_deg));
                 kv(ui, "Side", fp.layer.kicad_name().unwrap_or("?"));
                 kv(ui, "Pads", fp.pads.len().to_string());
+                if fp.locked {
+                    kv(ui, "Locked", "yes");
+                }
                 if let Some(s) = state.meta.footprint_seq.get(r) {
                     kv(ui, "Changed at", format!("#{s}"));
                 }
@@ -290,6 +527,9 @@ fn inspector(ui: &mut Ui, st: &mut ViewerState) {
                     kv(ui, "Start", format!("{:.3}, {:.3}", s.start[0], s.start[1]));
                     kv(ui, "End", format!("{:.3}, {:.3}", s.end[0], s.end[1]));
                     kv(ui, "Length", format!("{:.3} mm", (s.end[0] - s.start[0]).hypot(s.end[1] - s.start[1])));
+                    if s.locked {
+                        kv(ui, "Locked", "yes");
+                    }
                     if let Some(u) = &s.kicad_uuid {
                         kv(ui, "KiCad UUID", u.clone());
                     }

@@ -147,21 +147,7 @@ async fn read_until(ws: &mut Ws, stop: impl Fn(&BoardEvent) -> bool) -> Vec<Even
 }
 
 fn kind(e: &BoardEvent) -> &'static str {
-    match e {
-        BoardEvent::BoardLoaded(_) => "BoardLoaded",
-        BoardEvent::StageStarted { .. } => "StageStarted",
-        BoardEvent::StageCompleted { .. } => "StageCompleted",
-        BoardEvent::FootprintMoved { .. } => "FootprintMoved",
-        BoardEvent::NetRippedUp { .. } => "NetRippedUp",
-        BoardEvent::SegmentAdded(_) => "SegmentAdded",
-        BoardEvent::SegmentRemoved { .. } => "SegmentRemoved",
-        BoardEvent::ViaPlaced(_) => "ViaPlaced",
-        BoardEvent::ViaRemoved { .. } => "ViaRemoved",
-        BoardEvent::SearchWavefront { .. } => "SearchWavefront",
-        BoardEvent::AnnotationAdded { .. } => "AnnotationAdded",
-        BoardEvent::AnnotationCleared { .. } => "AnnotationCleared",
-        BoardEvent::ZonesRefilled { .. } => "ZonesRefilled",
-    }
+    e.kind()
 }
 
 fn assert_monotonic(events: &[EventEnvelope]) {
@@ -197,7 +183,15 @@ async fn mcp_route_reaches_websocket_clients_in_order() {
     names.sort();
     assert_eq!(
         names,
-        ["pcb_annotate", "pcb_get_board_summary", "pcb_load_board", "pcb_move_footprint", "pcb_ripup_nets", "pcb_run_route_stage"]
+        [
+            "pcb_annotate",
+            "pcb_get_board_summary",
+            "pcb_load_board",
+            "pcb_move_footprint",
+            "pcb_ripup_nets",
+            "pcb_run_route_stage",
+            "pcb_suggest_placement"
+        ]
     );
 
     let path = demo_file("route");
@@ -399,4 +393,40 @@ async fn viewer_pauses_steps_and_sets_route_options() {
     command(&mut ws, BridgeCommand::CancelRoute).await;
     let end = until_state(&mut ws, |s| !s.running).await;
     assert!(end.iter().any(|e| matches!(e.event, BoardEvent::StageCompleted { .. })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn suggestions_drc_and_placement_summary() {
+    let mut bridge = Bridge::spawn().await;
+    bridge.request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {} })).await;
+    let mut ws = ws_connect(&bridge.url).await;
+    read_replay(&mut ws).await;
+    let demo = WsClientMessage::Command(BridgeCommand::LoadDemoBoard);
+    ws.send(Message::text(serde_json::to_string(&demo).unwrap())).await.unwrap();
+    read_until(&mut ws, |e| matches!(e, BoardEvent::BoardLoaded(_))).await;
+
+    let board = DemoBoardGenerator::new().board();
+    let (r, fp) = board.footprints.iter().next().unwrap();
+    let other = board.footprints.values().nth(1).unwrap();
+    // On top of another part: the suggestion reports the overlap.
+    let s = bridge
+        .tool(
+            "pcb_suggest_placement",
+            json!({ "id": "s1", "reference": r, "x_mm": other.position[0], "y_mm": other.position[1], "rotation_deg": fp.rotation_deg, "reason": "test" }),
+        )
+        .await;
+    assert!(s["issues"].as_str().unwrap().contains("overlaps"), "{s}");
+    read_until(&mut ws, |e| matches!(e, BoardEvent::PlacementSuggested { .. })).await;
+    assert!(bridge.tool_error("pcb_suggest_placement", json!({ "id": "s2", "reference": r, "x_mm": 0, "y_mm": 0, "rotation_deg": 0, "layer": "In1.Cu", "reason": "x" })).await.contains("F.Cu or B.Cu"));
+
+    // DRC from a client command.
+    let drc = WsClientMessage::Command(BridgeCommand::RunDrc { options: None });
+    ws.send(Message::text(serde_json::to_string(&drc).unwrap())).await.unwrap();
+    read_until(&mut ws, |e| matches!(e, BoardEvent::DrcReported { .. })).await;
+
+    let sum = bridge.tool("pcb_get_board_summary", json!({})).await;
+    assert_eq!(sum["suggestions"][0]["status"], json!("Pending"), "{sum}");
+    assert!(sum["placement_score"]["wire_mm"].as_f64().unwrap() > 0.0);
+    assert_eq!(sum["overlaps"], json!([]));
+    assert_eq!(sum["drc_markers"], json!(0));
 }

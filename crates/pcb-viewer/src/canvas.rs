@@ -1,29 +1,37 @@
 //! The PCB canvas: toolbar, culled layer-ordered painting, zoom/pan,
-//! selection and hover tooltips (SPEC 5.1).
+//! selection and hover tooltips (SPEC 5.1), and the placement tools of
+//! SPEC 11.
 
 use egui::{
-    pos2, vec2, Align2, Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, Sense,
+    pos2, vec2, Align2, Color32, CornerRadius, FontId, Key, Modifiers, PointerButton, Pos2, Rect, Sense,
     Shape, Stroke, StrokeKind, Ui,
 };
+use pcb_core::placement::PlacementIssue;
 use pcb_core::transform::local_to_board;
 use pcb_core::{LayerId, NetId, Pad, PadShape, SpatialItem, TrackSegment, Via};
 
-use crate::state::{DiffMode, SourceMode, ViewerState};
+use crate::state::{footprint_box, DiffMode, SourceMode, ViewerState};
 use crate::theme;
 
-/// Board <-> screen mapping for one frame.
+/// Board <-> screen mapping for one frame. In bottom view x is mirrored
+/// about the view centre (SPEC 11.12).
 #[derive(Clone, Copy)]
 struct View {
     rect: Rect,
     center: [f64; 2],
     zoom: f32,
+    mirror: bool,
 }
 
 impl View {
+    fn sx(&self) -> f32 {
+        if self.mirror { -1.0 } else { 1.0 }
+    }
+
     fn screen_of(&self, p: [f64; 2]) -> Pos2 {
         let c = self.rect.center();
         pos2(
-            c.x + ((p[0] - self.center[0]) as f32) * self.zoom,
+            c.x + self.sx() * ((p[0] - self.center[0]) as f32) * self.zoom,
             c.y + ((p[1] - self.center[1]) as f32) * self.zoom,
         )
     }
@@ -31,13 +39,16 @@ impl View {
     fn board_of(&self, s: Pos2) -> [f64; 2] {
         let c = self.rect.center();
         [
-            self.center[0] + ((s.x - c.x) / self.zoom) as f64,
+            self.center[0] + (self.sx() * (s.x - c.x) / self.zoom) as f64,
             self.center[1] + ((s.y - c.y) / self.zoom) as f64,
         ]
     }
 
+    /// Board-space box of the canvas, min then max.
     fn visible(&self) -> ([f64; 2], [f64; 2]) {
-        (self.board_of(self.rect.min), self.board_of(self.rect.max))
+        let a = self.board_of(self.rect.min);
+        let b = self.board_of(self.rect.max);
+        ([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])])
     }
 
     fn len(&self, mm: f64) -> f32 {
@@ -48,6 +59,18 @@ impl View {
 const MIN_ZOOM: f32 = 0.5;
 const MAX_ZOOM: f32 = 2000.0;
 const WAVEFRONT_FADE_S: f64 = 0.3;
+const DRC_RED: Color32 = Color32::from_rgb(255, 60, 60);
+const SUGGESTION: Color32 = Color32::from_rgb(180, 120, 255);
+const GHOST_BAD: Color32 = Color32::from_rgb(255, 80, 80);
+const BETTER: Color32 = Color32::from_rgb(90, 210, 120);
+const WORSE: Color32 = Color32::from_rgb(240, 90, 90);
+
+/// What a primary-button drag on the canvas is doing.
+#[derive(Clone, Copy, PartialEq)]
+enum DragKind {
+    Pan,
+    Box,
+}
 
 pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     toolbar(ui, st);
@@ -62,41 +85,93 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     if st.camera.fit_pending {
         fit(st, rect);
     }
+    if let Some(f) = st.focus.take() {
+        focus(st, rect, f);
+    }
+    shortcuts(ui, st, time);
 
     // ----- navigation ------------------------------------------------------
+    let mirror = st.bottom_view;
+    let sx = if mirror { -1.0 } else { 1.0 };
     let space = ui.input(|i| i.key_down(Key::Space));
-    if response.hovered() {
-        let (scroll, zoom_delta, hover) =
-            ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos()));
+    if response.hovered() || response.contains_pointer() {
+        let (scroll, zoom_delta, hover, touch) =
+            ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos(), i.multi_touch()));
         let factor = (scroll * 0.0015).exp() * zoom_delta;
+        // Pinch zooms about the pinch centre, the wheel about the pointer.
+        let anchor_at = touch.map(|t| t.center_pos).or(hover);
         if (factor - 1.0).abs() > 1e-4 {
-            if let Some(h) = hover {
-                let view = View { rect, center: st.camera.center, zoom: st.camera.zoom };
+            if let Some(h) = anchor_at {
+                let view = View { rect, center: st.camera.center, zoom: st.camera.zoom, mirror };
                 let anchor = view.board_of(h);
                 let z = (st.camera.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
                 let c = rect.center();
                 st.camera.zoom = z;
                 st.camera.center = [
-                    anchor[0] - ((h.x - c.x) / z) as f64,
+                    anchor[0] - (sx * (h.x - c.x) / z) as f64,
                     anchor[1] - ((h.y - c.y) / z) as f64,
                 ];
             }
         }
     }
+    let view0 = View { rect, center: st.camera.center, zoom: st.camera.zoom, mirror };
+    let tol = (5.0 / view0.zoom) as f64;
+    let drag_id = response.id.with("drag-kind");
+    let shift = ui.input(|i| i.modifiers.shift);
+    // A primary drag that grabs no part pans, or with Shift draws a box.
+    if response.drag_started_by(PointerButton::Primary) && !space {
+        let origin = ui.input(|i| i.pointer.press_origin()).map(|o| view0.board_of(o));
+        let grabs = origin.is_some_and(|b| st.can_move_parts() && grabbable_footprint(st, b, tol).is_some());
+        let kind = if shift {
+            st.box_start = origin;
+            Some(DragKind::Box)
+        } else if grabs {
+            None
+        } else {
+            Some(DragKind::Pan)
+        };
+        ui.data_mut(|d| d.insert_temp(drag_id, kind));
+    }
+    let kind: Option<DragKind> = ui.data(|d| d.get_temp(drag_id)).flatten();
     let panning = response.dragged_by(PointerButton::Middle)
-        || (space && response.dragged_by(PointerButton::Primary));
+        || (space && response.dragged_by(PointerButton::Primary))
+        || (kind == Some(DragKind::Pan) && response.dragged_by(PointerButton::Primary));
     if panning {
         let d = response.drag_delta();
-        st.camera.center[0] -= (d.x / st.camera.zoom) as f64;
+        st.camera.center[0] -= (sx * d.x / st.camera.zoom) as f64;
         st.camera.center[1] -= (d.y / st.camera.zoom) as f64;
     }
     let view = View {
         rect,
         center: st.camera.center,
         zoom: st.camera.zoom,
+        mirror,
     };
 
-    move_gesture(ui, &response, &view, st, space, time);
+    if kind.is_none() {
+        move_gesture(ui, &response, &view, st, space, time);
+    } else if st.drag.is_some() {
+        st.drag = None;
+    }
+
+    // Box selection.
+    let mut box_rect = None;
+    if kind == Some(DragKind::Box) {
+        if let (Some(a), Some(h)) = (st.box_start, ui.input(|i| i.pointer.interact_pos())) {
+            let b = view.board_of(h);
+            box_rect = Some(Rect::from_two_pos(view.screen_of(a), h));
+            if response.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
+                let lo = [a[0].min(b[0]), a[1].min(b[1])];
+                let hi = [a[0].max(b[0]), a[1].max(b[1])];
+                st.select_box(lo, hi, shift);
+                st.box_start = None;
+                box_rect = None;
+            }
+        }
+    }
+    if response.drag_stopped() || !ui.input(|i| i.pointer.any_down()) {
+        ui.data_mut(|d| d.remove::<Option<DragKind>>(drag_id));
+    }
 
     // ----- paint -----------------------------------------------------------
     let painter = painter.with_clip_rect(rect);
@@ -109,23 +184,34 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     paint_copper(&painter, &view, st);
     paint_footprint_drawings(&painter, &view, st);
     paint_keepouts(&painter, &view, st);
+    paint_locks(&painter, &view, st);
     paint_ratsnest(&painter, &view, st);
     let fading = paint_wavefront(&painter, &view, st, time);
+    paint_suggestions(&painter, &view, st);
     let badges = paint_annotations(&painter, &view, st);
+    paint_drc(&painter, &view, st);
     paint_drag(&painter, &view, st);
+    paint_score(&painter, &view, st);
+    if let Some(r) = box_rect {
+        painter.rect_filled(r, CornerRadius::ZERO, theme::alpha(theme::HIGHLIGHT, 0.06));
+        painter.rect_stroke(r, CornerRadius::ZERO, Stroke::new(1.0, theme::alpha(theme::HIGHLIGHT, 0.7)), StrokeKind::Inside);
+    }
     if fading {
         ui.ctx().request_repaint();
     }
 
     // ----- hover and selection ---------------------------------------------
     let hover = response.hover_pos();
-    let tol = (5.0 / view.zoom) as f64;
     let hovered_item = hover.and_then(|h| {
         let b = &st.history.state().board;
         st.history
             .index()
             .hit_test(b, view.board_of(h), tol, None)
     });
+    let hover_net = hovered_item.and_then(|i| st.item_net(i)).filter(|n| *n != 0 && !is_plane_net(st, *n));
+    if hover_net != st.hover_net {
+        st.hover_net = hover_net;
+    }
     if response.clicked() && !space {
         let badge = hover.and_then(|h| badges.iter().find(|(r, _)| r.contains(h)).map(|(_, id)| id.clone()));
         if let Some(id) = badge {
@@ -133,12 +219,19 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
                 annotation: Some(id),
                 ..Default::default()
             };
+        } else if shift {
+            if let Some(SpatialItem::Pad(id)) = hovered_item {
+                let b = &st.history.state().board;
+                if let Some(r) = st.history.index().find_pad(b, id).map(|p| p.footprint_ref.clone()) {
+                    st.toggle_part(&r);
+                }
+            }
         } else {
             st.select_item(hovered_item);
         }
     }
     if let (Some(h), Some(item)) = (hover, hovered_item) {
-        if !panning && st.drag.is_none() {
+        if !panning && st.drag.is_none() && kind.is_none() {
             let text = tooltip_text(st, item, view.board_of(h));
             response.on_hover_text_at_pointer(text);
         }
@@ -151,18 +244,51 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
             let g = grid_step(view.zoom);
             p = [(p[0] / g).round() * g, (p[1] / g).round() * g];
         }
+        let side = if mirror { "   bottom view" } else { "" };
         painter.text(
             rect.left_bottom() + vec2(8.0, -8.0),
             Align2::LEFT_BOTTOM,
-            format!("{:.3}, {:.3} mm   zoom {:.1} px/mm", p[0], p[1], view.zoom),
+            format!("{:.3}, {:.3} mm   zoom {:.1} px/mm{side}", p[0], p[1], view.zoom),
             FontId::monospace(11.0),
             Color32::from_gray(170),
         );
     }
 }
 
-/// Drag the selected footprint (or a part grabbed by a pad); R rotates,
-/// F flips, Esc cancels. Releasing publishes the move and reroutes its nets.
+/// Plane nets: power-named, or with `PLANE_NET_PADS` pads or more.
+fn is_plane_net(st: &ViewerState, n: NetId) -> bool {
+    let b = &st.history.state().board;
+    b.net_name(n).is_some_and(pcb_core::is_power_net_name)
+        || b.pads().filter(|p| p.net_id == n).take(PLANE_NET_PADS).count() >= PLANE_NET_PADS
+}
+
+/// Keyboard: undo/redo, bottom view and clearing the selection.
+fn shortcuts(ui: &Ui, st: &mut ViewerState, time: f64) {
+    if ui.ctx().egui_wants_keyboard_input() {
+        return;
+    }
+    let (redo, undo, bottom, esc) = ui.input_mut(|i| {
+        let redo = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || i.consume_key(Modifiers::COMMAND, Key::Y);
+        let undo = i.consume_key(Modifiers::COMMAND, Key::Z);
+        let bottom = i.consume_key(Modifiers::NONE, Key::B);
+        (redo, undo, bottom, i.key_pressed(Key::Escape))
+    });
+    if redo {
+        st.redo(time);
+    } else if undo {
+        st.undo(time);
+    }
+    if bottom {
+        let on = !st.bottom_view;
+        st.set_bottom_view(on);
+    }
+    if esc && st.drag.is_none() {
+        st.selection = Default::default();
+    }
+}
+
+/// Drag the selected parts (or a part grabbed by a pad); R rotates,
+/// F flips, Esc cancels. Releasing publishes the moves and reroutes.
 fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut ViewerState, space: bool, time: f64) {
     let typing = ui.ctx().egui_wants_keyboard_input();
     let (r_key, f_key, esc) = if typing {
@@ -171,16 +297,16 @@ fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut Viewer
         ui.input(|i| (i.key_pressed(Key::R), i.key_pressed(Key::F), i.key_pressed(Key::Escape)))
     };
     let tol = (5.0 / view.zoom) as f64;
+    let grid = st.grid_snap.then(|| grid_step(view.zoom));
 
     if st.drag.is_none() && response.drag_started_by(PointerButton::Primary) && !space && st.can_move_parts() {
         if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
             let b = view.board_of(origin);
             if let Some(reference) = grabbable_footprint(st, b, tol) {
-                if st.selection.footprint.as_deref() != Some(reference.as_str()) {
-                    let pad = st.history.index().hit_test(&st.history.state().board, b, tol, None);
-                    st.select_item(pad);
+                if !st.selected_parts().contains(&reference) {
+                    st.select_part(&reference);
                 }
-                st.begin_drag(&reference, b);
+                st.begin_drag(&reference, b, grid);
             }
         }
     }
@@ -201,11 +327,10 @@ fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut Viewer
         if let (Some(h), Some(d)) = (pointer, st.drag.as_mut()) {
             let b = view.board_of(h);
             let mut pos = [b[0] + d.grab[0], b[1] + d.grab[1]];
-            if st.grid_snap {
-                let g = grid_step(view.zoom);
+            if let Some(g) = grid {
                 pos = [(pos[0] / g).round() * g, (pos[1] / g).round() * g];
             }
-            d.position = pos;
+            d.drag_to(pos);
         }
         if response.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
             st.finish_drag(time);
@@ -216,70 +341,78 @@ fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut Viewer
     if response.hovered() && st.can_move_parts() {
         if let Some(h) = response.hover_pos() {
             let b = view.board_of(h);
-            let over_selected = grabbable_footprint(st, b, tol)
-                .is_some_and(|r| st.selection.footprint.as_deref() == Some(r.as_str()));
+            let over_selected = grabbable_footprint(st, b, tol).is_some_and(|r| st.selected_parts().contains(&r));
             if over_selected && !space {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
             }
         }
         if r_key || f_key {
-            st.turn_selected(time, f_key);
+            st.turn_selected(time, f_key, grid);
         }
     }
 }
 
 /// The footprint a press at `b` grabs: the one whose pad is under it, or
-/// the selected one if `b` is inside its outline box.
+/// a selected one if `b` is inside its outline box.
 fn grabbable_footprint(st: &ViewerState, b: [f64; 2], tol: f64) -> Option<String> {
     let board = &st.history.state().board;
     if let Some(SpatialItem::Pad(id)) = st.history.index().hit_test(board, b, tol, None) {
         return st.history.index().find_pad(board, id).map(|p| p.footprint_ref.clone());
     }
-    let fp = board.footprints.get(st.selection.footprint.as_deref()?)?;
-    let (lo, hi) = footprint_box(fp);
-    (b[0] >= lo[0] && b[0] <= hi[0] && b[1] >= lo[1] && b[1] <= hi[1]).then(|| fp.reference.clone())
+    st.selected_parts().into_iter().find(|r| {
+        board.footprints.get(r).is_some_and(|fp| {
+            let (lo, hi) = footprint_box(fp);
+            b[0] >= lo[0] && b[0] <= hi[0] && b[1] >= lo[1] && b[1] <= hi[1]
+        })
+    })
 }
 
-/// Board-space box round a footprint's pads and non-copper drawings.
-fn footprint_box(fp: &pcb_core::Footprint) -> ([f64; 2], [f64; 2]) {
-    let mut pts = vec![fp.position];
-    for pad in &fp.pads {
-        let (a, b) = pad.bounds();
-        pts.extend([a, b]);
-    }
+/// Outline and pads of `fp`, as a ghost.
+fn paint_ghost(p: &egui::Painter, v: &View, fp: &pcb_core::Footprint, color: Color32, dashed: bool) {
     for g in fp.graphics.iter().filter(|g| !g.layer.is_copper() && g.layer != LayerId::EdgeCuts) {
-        pts.extend(g.board_points(fp).0);
+        let (pts, closed) = g.board_points(fp);
+        let mut pts: Vec<Pos2> = pts.into_iter().map(|q| v.screen_of(q)).collect();
+        let stroke = Stroke::new(v.len(g.width_mm).max(1.0), theme::alpha(color, 0.5));
+        if dashed {
+            if closed && !pts.is_empty() {
+                pts.push(pts[0]);
+            }
+            p.extend(Shape::dashed_line(&pts, stroke, 4.0, 3.0));
+        } else {
+            p.add(if closed { Shape::closed_line(pts, stroke) } else { Shape::line(pts, stroke) });
+        }
     }
-    let lo = pts.iter().fold([f64::INFINITY; 2], |m, q| [m[0].min(q[0]), m[1].min(q[1])]);
-    let hi = pts.iter().fold([f64::NEG_INFINITY; 2], |m, q| [m[0].max(q[0]), m[1].max(q[1])]);
-    (lo, hi)
+    for pad in &fp.pads {
+        draw_pad(p, v, pad, theme::alpha(color, 0.55), false);
+    }
 }
 
-/// The dragged footprint where it would land, with airwires from its pads
-/// to the nearest pad of the same net.
+/// The dragged parts where they would land, red when a placement check
+/// fails, with airwires from their pads to the nearest pad of the same net.
 fn paint_drag(p: &egui::Painter, v: &View, st: &ViewerState) {
-    let (Some(d), Some(fp)) = (st.drag.as_ref(), st.drag_preview()) else { return };
-    let board = &st.history.head().board;
-    let ghost = theme::alpha(theme::HIGHLIGHT, 0.55);
-    for g in fp.graphics.iter().filter(|g| !g.layer.is_copper() && g.layer != LayerId::EdgeCuts) {
-        let (pts, closed) = g.board_points(&fp);
-        let pts: Vec<Pos2> = pts.into_iter().map(|q| v.screen_of(q)).collect();
-        let stroke = Stroke::new(v.len(g.width_mm).max(1.0), theme::alpha(theme::HIGHLIGHT, 0.4));
-        p.add(if closed { Shape::closed_line(pts, stroke) } else { Shape::line(pts, stroke) });
+    let Some(d) = st.drag.as_ref() else { return };
+    let ghosts = st.drag_preview();
+    if ghosts.is_empty() {
+        return;
     }
-    for pad in &fp.pads {
-        draw_pad(p, v, pad, ghost, false);
+    let issues = st.placement_issues(&ghosts);
+    let board = &st.history.head().board;
+    let moving: std::collections::BTreeSet<&str> = ghosts.iter().map(|f| f.reference.as_str()).collect();
+    for fp in &ghosts {
+        let bad = issues.iter().any(|(r, _)| *r == fp.reference);
+        paint_ghost(p, v, fp, if bad { GHOST_BAD } else { theme::HIGHLIGHT }, false);
     }
     // Airwires to the rest of the net, plane nets left out as in the ratsnest.
+    let mine: std::collections::BTreeSet<NetId> =
+        ghosts.iter().flat_map(|f| &f.pads).map(|q| q.net_id).filter(|n| *n != 0).collect();
     let mut others: std::collections::BTreeMap<NetId, Vec<[f64; 2]>> = Default::default();
-    let mine: std::collections::BTreeSet<NetId> = fp.pads.iter().map(|q| q.net_id).filter(|n| *n != 0).collect();
-    for f in board.footprints.values().filter(|f| f.reference != d.reference) {
+    for f in board.footprints.values().filter(|f| !moving.contains(f.reference.as_str())) {
         for q in f.pads.iter().filter(|q| mine.contains(&q.net_id)) {
             others.entry(q.net_id).or_default().push(q.position);
         }
     }
     let stroke = Stroke::new(1.0, theme::alpha(theme::HIGHLIGHT, 0.8));
-    for pad in fp.pads.iter().filter(|q| q.net_id != 0) {
+    for pad in ghosts.iter().flat_map(|f| &f.pads).filter(|q| q.net_id != 0) {
         let Some(list) = others.get(&pad.net_id) else { continue };
         let plane = list.len() >= PLANE_NET_PADS
             || board.net_name(pad.net_id).is_some_and(pcb_core::is_power_net_name);
@@ -293,18 +426,132 @@ fn paint_drag(p: &egui::Painter, v: &View, st: &ViewerState) {
             p.extend(Shape::dashed_line(&[v.screen_of(pad.position), v.screen_of(*q)], stroke, 5.0, 3.0));
         }
     }
-    let (lo, hi) = footprint_box(&fp);
+    let Some(fp) = ghosts.iter().find(|f| f.reference == d.grabbed) else { return };
+    let (lo, hi) = footprint_box(fp);
     let side = fp.layer.kicad_name().unwrap_or("?");
+    let a = v.screen_of([lo[0], lo[1]]);
+    let b = v.screen_of([hi[0], hi[1]]);
     // Beside the part, kept inside the canvas.
-    let at = v.screen_of([hi[0], lo[1]]) + vec2(6.0, 0.0);
-    let at = pos2(at.x.min(v.rect.right() - 260.0).max(v.rect.left() + 4.0), at.y.clamp(v.rect.top() + 4.0, v.rect.bottom() - 20.0));
-    p.text(
-        at,
-        Align2::LEFT_TOP,
-        format!("{}  {:.3}, {:.3}  {:.0}°  {side}", fp.reference, d.position[0], d.position[1], d.rotation_deg),
-        FontId::monospace(11.0),
-        theme::HIGHLIGHT,
-    );
+    let at = pos2(a.x.max(b.x), a.y.min(b.y)) + vec2(6.0, 0.0);
+    let at = pos2(at.x.min(v.rect.right() - 260.0).max(v.rect.left() + 4.0), at.y.clamp(v.rect.top() + 4.0, v.rect.bottom() - 40.0));
+    let who = if ghosts.len() > 1 { format!("{} (+{})", fp.reference, ghosts.len() - 1) } else { fp.reference.clone() };
+    let mut text = format!("{who}  {:.3}, {:.3}  {:.0}°  {side}", fp.position[0], fp.position[1], fp.rotation_deg);
+    let bad = !issues.is_empty();
+    if bad {
+        let all: Vec<PlacementIssue> = issues.iter().flat_map(|(_, i)| i.iter().cloned()).collect();
+        let mut dedup: Vec<PlacementIssue> = Vec::new();
+        for i in all {
+            if !dedup.contains(&i) {
+                dedup.push(i);
+            }
+        }
+        text.push('\n');
+        text.push_str(&PlacementIssue::describe(&dedup));
+    }
+    p.text(at, Align2::LEFT_TOP, text, FontId::monospace(11.0), if bad { GHOST_BAD } else { theme::HIGHLIGHT });
+}
+
+/// Pending placement suggestions: violet dashed ghosts, an arrow from the
+/// part's current origin and the reason (SPEC 11.10).
+fn paint_suggestions(p: &egui::Painter, v: &View, st: &ViewerState) {
+    let board = &st.history.state().board;
+    for s in st.pending_suggestions() {
+        let Some(fp) = board.footprints.get(&s.reference) else { continue };
+        let ghost = crate::state::placed(fp, [s.x_mm, s.y_mm], s.rotation_deg, s.layer);
+        paint_ghost(p, v, &ghost, SUGGESTION, true);
+        let from = v.screen_of(fp.position);
+        let to = v.screen_of(ghost.position);
+        p.arrow(from, to - from, Stroke::new(1.5, SUGGESTION));
+        let galley = p.layout(format!("{}: {}", s.reference, s.reason), FontId::proportional(11.0), Color32::WHITE, 260.0);
+        let r = Rect::from_min_size(to + vec2(10.0, 8.0), galley.size() + vec2(10.0, 6.0));
+        p.rect_filled(r, CornerRadius::same(4), Color32::from_black_alpha(200));
+        p.rect_stroke(r, CornerRadius::same(4), Stroke::new(1.0, SUGGESTION), StrokeKind::Inside);
+        p.galley(r.min + vec2(5.0, 3.0), galley, Color32::WHITE);
+    }
+}
+
+/// DRC markers: a red ring with a cross (SPEC 11.9).
+fn paint_drc(p: &egui::Painter, v: &View, st: &ViewerState) {
+    if !st.layers.show_drc {
+        return;
+    }
+    let stroke = Stroke::new(1.5, DRC_RED);
+    for m in st.drc_markers() {
+        let c = v.screen_of(m.at);
+        if !v.rect.expand(20.0).contains(c) {
+            continue;
+        }
+        let r = 7.0;
+        p.circle_stroke(c, r, stroke);
+        let d = r * 0.6;
+        p.line_segment([c + vec2(-d, -d), c + vec2(d, d)], stroke);
+        p.line_segment([c + vec2(-d, d), c + vec2(d, -d)], stroke);
+    }
+}
+
+/// A small padlock centred on `c`.
+fn padlock(p: &egui::Painter, c: Pos2, size: f32, color: Color32) {
+    let body = Rect::from_center_size(c + vec2(0.0, size * 0.2), vec2(size, size * 0.65));
+    p.rect_filled(body, CornerRadius::same(1), color);
+    let r = size * 0.3;
+    let top = body.top();
+    let pts: Vec<Pos2> = (0..=8)
+        .map(|i| {
+            let a = std::f32::consts::PI * (i as f32 / 8.0);
+            pos2(c.x - r * a.cos(), top - r * a.sin())
+        })
+        .collect();
+    p.add(Shape::line(pts, Stroke::new((size * 0.15).max(1.0), color)));
+}
+
+/// Padlock marks on locked tracks and vias (zoomed in) and locked parts.
+fn paint_locks(p: &egui::Painter, v: &View, st: &ViewerState) {
+    let board = &st.history.state().board;
+    let color = Color32::from_rgb(255, 210, 90);
+    if v.zoom > 8.0 {
+        for s in board.segments.values().filter(|s| s.locked) {
+            let c = v.screen_of([(s.start[0] + s.end[0]) / 2.0, (s.start[1] + s.end[1]) / 2.0]);
+            if v.rect.contains(c) {
+                padlock(p, c, 8.0, color);
+            }
+        }
+        for via in board.vias.values().filter(|x| x.locked) {
+            let c = v.screen_of(via.position);
+            if v.rect.contains(c) {
+                padlock(p, c + vec2(v.len(via.diameter_mm / 2.0) + 5.0, 0.0), 8.0, color);
+            }
+        }
+    }
+    for fp in board.footprints.values().filter(|f| f.locked) {
+        let (lo, hi) = footprint_box(fp);
+        let r = Rect::from_two_pos(v.screen_of(lo), v.screen_of(hi));
+        if v.rect.intersects(r) {
+            padlock(p, r.left_top() + vec2(-6.0, -6.0), 9.0, color);
+        }
+    }
+}
+
+/// Placement score in the bottom-right; during a drag, with the change.
+fn paint_score(p: &egui::Painter, v: &View, st: &mut ViewerState) {
+    let (now, during) = st.scores();
+    let at = v.rect.right_bottom() + vec2(-8.0, -8.0);
+    let font = FontId::monospace(11.0);
+    let grey = Color32::from_gray(170);
+    let Some(d) = during else {
+        p.text(at, Align2::RIGHT_BOTTOM, format!("Wire {:.1} mm  Crossings {}", now.wire_mm, now.crossings), font, grey);
+        return;
+    };
+    let dw = d.wire_mm - now.wire_mm;
+    let dx = d.crossings as i64 - now.crossings as i64;
+    let tone = |delta: f64| if delta < -1e-9 { BETTER } else if delta > 1e-9 { WORSE } else { grey };
+    let mut job = egui::text::LayoutJob::default();
+    let fmt = |c: Color32| egui::TextFormat { font_id: font.clone(), color: c, ..Default::default() };
+    job.append(&format!("Wire {:.1} mm ", d.wire_mm), 0.0, fmt(grey));
+    job.append(&format!("({}{:.1})", if dw > 0.0 { "+" } else { "−" }, dw.abs()), 0.0, fmt(tone(dw)));
+    job.append(&format!("  Crossings {} ", d.crossings), 0.0, fmt(grey));
+    job.append(&format!("({}{})", if dx > 0 { "+" } else if dx < 0 { "−" } else { "±" }, dx.abs()), 0.0, fmt(tone(dx as f64)));
+    let galley = p.layout_job(job);
+    p.galley(at - galley.size(), galley, grey);
 }
 
 fn toolbar(ui: &mut Ui, st: &mut ViewerState) {
@@ -370,7 +617,38 @@ fn toolbar(ui: &mut Ui, st: &mut ViewerState) {
             st.camera.fit_pending = true;
         }
         ui.toggle_value(&mut st.grid_snap, "Grid snap");
+        let mut bottom = st.bottom_view;
+        if ui.toggle_value(&mut bottom, "Bottom view").on_hover_text("See the board from underneath (B)").changed() {
+            st.set_bottom_view(bottom);
+        }
+        ui.toggle_value(&mut st.allow_overlaps, "Allow overlaps")
+            .on_hover_text("Let moves through that overlap other parts or leave the board, with a warning");
+        ui.separator();
+        if ui.add_enabled(st.can_undo(), egui::Button::new("Undo")).on_hover_text("Undo the last move (Ctrl+Z)").clicked() {
+            st.undo(time);
+        }
+        if ui.add_enabled(st.can_redo(), egui::Button::new("Redo")).on_hover_text("Redo (Ctrl+Y)").clicked() {
+            st.redo(time);
+        }
+        ui.separator();
+        let find = ui.add(egui::TextEdit::singleline(&mut st.find_text).hint_text("Find part or net").desired_width(120.0));
+        if find.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+            let text = st.find_text.clone();
+            st.find(time, &text);
+        }
     });
+}
+
+/// Bring a box into view: centred, zoom kept when it fits (if asked),
+/// otherwise fitted with a 20% margin.
+fn focus(st: &mut ViewerState, rect: Rect, f: crate::state::Focus) {
+    let w = ((f.hi[0] - f.lo[0]).max(0.5) * 1.2) as f32;
+    let h = ((f.hi[1] - f.lo[1]).max(0.5) * 1.2) as f32;
+    let fits = w * st.camera.zoom <= rect.width() && h * st.camera.zoom <= rect.height();
+    if !(f.keep_zoom && fits) {
+        st.camera.zoom = (rect.width() / w).min(rect.height() / h).clamp(MIN_ZOOM, MAX_ZOOM);
+    }
+    st.camera.center = [(f.lo[0] + f.hi[0]) / 2.0, (f.lo[1] + f.hi[1]) / 2.0];
 }
 
 fn fit(st: &mut ViewerState, rect: Rect) {
@@ -462,6 +740,7 @@ struct Look {
 
 fn look(st: &ViewerState, base: Option<u64>, item: SpatialItem, net: NetId, layer_alpha: f32) -> Look {
     let selected = st.selected_net().is_some_and(|n| n == net && n != 0);
+    let hovered = !selected && net != 0 && st.hover_net == Some(net) && st.selected_net() != Some(net);
     match base {
         Some(b) => {
             let new = st.item_created(item).is_some_and(|s| s > b);
@@ -472,7 +751,7 @@ fn look(st: &ViewerState, base: Option<u64>, item: SpatialItem, net: NetId, laye
             }
         }
         None => Look {
-            alpha: if selected { 1.0 } else { layer_alpha },
+            alpha: if selected || hovered { 1.0 } else { layer_alpha },
             glow: false,
             selected,
         },
@@ -565,7 +844,7 @@ fn paint_zone_fills(p: &egui::Painter, v: &View, st: &ViewerState, layer: LayerI
             for sp in &spans.rows[r] {
                 let (x0, x1) = ((sp[0] as f64).max(lo[0]), (sp[1] as f64).min(hi[0]));
                 if x1 > x0 {
-                    mesh.add_colored_rect(Rect::from_min_max(v.screen_of([x0, top]), v.screen_of([x1, bottom])), fill);
+                    mesh.add_colored_rect(Rect::from_two_pos(v.screen_of([x0, top]), v.screen_of([x1, bottom])), fill);
                 }
             }
             r += stride;
@@ -723,7 +1002,7 @@ fn paint_copper(p: &egui::Painter, v: &View, st: &ViewerState) {
             }
         }
     }
-    if let Some(fp) = st.selection.footprint.as_ref().and_then(|r| board.footprints.get(r)) {
+    for fp in st.selected_parts().iter().filter_map(|r| board.footprints.get(r)) {
         let mut r = Rect::NOTHING;
         for pad in &fp.pads {
             let (a, b) = pad.bounds();
@@ -732,7 +1011,7 @@ fn paint_copper(p: &egui::Painter, v: &View, st: &ViewerState) {
         // The body and courtyard too, not just the pads.
         for g in fp.graphics.iter().filter(|g| !g.layer.is_copper() && g.layer != LayerId::EdgeCuts) {
             for q in g.board_points(fp).0 {
-                r = r.union(Rect::from_min_max(v.screen_of(q), v.screen_of(q)));
+                r = r.union(Rect::from_two_pos(v.screen_of(q), v.screen_of(q)));
             }
         }
         if r.is_positive() {
@@ -768,13 +1047,21 @@ fn paint_ratsnest(p: &egui::Painter, v: &View, st: &mut ViewerState) {
     let (lo, hi) = v.visible();
     let stroke = Stroke::new(1.0, theme::alpha(theme::RATSNEST, 0.7));
     let sel_stroke = Stroke::new(1.5, theme::HIGHLIGHT);
+    let hover_stroke = Stroke::new(1.2, theme::alpha(theme::HIGHLIGHT, 0.9));
+    let hovered = st.hover_net;
     for (net, wires) in rn {
         let plane = pads_per_net.get(net).copied().unwrap_or(0) >= PLANE_NET_PADS
             || plane_names.contains(net);
         if !show_planes && plane && selected != Some(*net) {
             continue;
         }
-        let s = if selected == Some(*net) { sel_stroke } else { stroke };
+        let s = if selected == Some(*net) {
+            sel_stroke
+        } else if hovered == Some(*net) {
+            hover_stroke
+        } else {
+            stroke
+        };
         for w in wires {
             let minx = w.from[0].min(w.to[0]);
             let maxx = w.from[0].max(w.to[0]);

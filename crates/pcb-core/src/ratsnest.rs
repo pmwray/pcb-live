@@ -403,3 +403,31 @@ impl RatsnestCache {
         &self.per_net
     }
 }
+
+/// One piece of a net's copper, for [`copper_connected`].
+#[derive(Clone, Copy)]
+pub enum CopperRef<'a> {
+    Pad(&'a Pad),
+    Seg(&'a TrackSegment),
+    Via(&'a Via),
+}
+
+/// Whether two pieces of copper join, by the ratsnest's rules (so the
+/// router and the airwires always agree).
+pub fn copper_connected(a: CopperRef, b: CopperRef) -> bool {
+    fn item<'a>(c: CopperRef<'a>) -> NetItem<'a> {
+        match c {
+            CopperRef::Pad(p) => NetItem::Pad(p),
+            CopperRef::Seg(s) => NetItem::Seg(s),
+            CopperRef::Via(v) => NetItem::Via(v),
+        }
+    }
+    connected(item(a), item(b))
+}
+
+/// Whether point `e` (a track end of width `width`) on `layer` meets
+/// `other`: what keeps the end from being a dead end.
+pub fn end_touches(e: [f64; 2], width: f64, layer: crate::model::LayerId, other: CopperRef) -> bool {
+    let probe = TrackSegment { id: 0, kicad_uuid: None, net_id: 0, layer, start: e, end: e, width_mm: width, locked: false };
+    copper_connected(CopperRef::Seg(&probe), other)
+}

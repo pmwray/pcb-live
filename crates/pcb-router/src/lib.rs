@@ -15,6 +15,7 @@ mod adapter;
 mod config;
 mod control;
 pub mod drc;
+pub mod prune;
 mod session;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker;

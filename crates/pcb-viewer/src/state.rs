@@ -4,9 +4,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use pcb_core::placement::{self, PlacementIssue, PlacementScore, ScoreIndex};
 use pcb_core::{
-    BoardEvent, BoardHistory, BridgeCommand, EventSource, Footprint, ItemId, LayerId, NetId, SpatialItem,
-    RouteOptions, RouterStatus, WsClientMessage, WsServerMessage, COPPER_LAYERS,
+    BoardEvent, BoardHistory, BoardState, BridgeCommand, DrcMarker, EventSource, Footprint, ItemId, LayerId, NetClass,
+    NetId, RouteOptions, RouterStatus, SpatialItem, SuggestionState, SuggestionStatus, WsClientMessage,
+    WsServerMessage, COPPER_LAYERS,
 };
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +51,11 @@ pub struct RouterParams {
     /// layer kept free of signals). Defaults to `In1.Cu`; harmless on
     /// 2-layer boards.
     pub excluded_layers: Vec<String>,
+    /// Per-net sizes; the first matching class wins (SPEC 11.6).
+    pub net_classes: Vec<NetClass>,
+    /// Viewer moves keep each net's copper that is still good and route
+    /// only what broke (SPEC 11.8).
+    pub keep_valid_copper: bool,
 }
 
 impl RouterParams {
@@ -63,6 +70,23 @@ impl RouterParams {
             excluded_layers: Some(self.excluded_layers.iter().filter_map(|n| LayerId::from_kicad_name(n)).collect()),
             route_power_nets: Some(self.route_power_nets),
             wavefront_interval: Some(self.wavefront_interval),
+            net_classes: Some(self.net_classes.clone()),
+            keep_valid_copper: None,
+        }
+    }
+
+    /// These settings as an embedded router configuration.
+    pub fn route_config(&self) -> pcb_router::RouteConfig {
+        pcb_router::RouteConfig {
+            trace_width_mm: self.trace_width_mm,
+            clearance_mm: self.clearance_mm,
+            via_diameter_mm: self.via_diameter_mm,
+            via_drill_mm: self.via_drill_mm,
+            via_cost: self.via_cost.round() as i32,
+            skip_power_nets: !self.route_power_nets,
+            excluded_layers: self.excluded_layers.iter().filter_map(|n| LayerId::from_kicad_name(n)).collect(),
+            net_classes: self.net_classes.clone(),
+            ..Default::default()
         }
     }
 
@@ -91,12 +115,15 @@ impl Default for RouterParams {
             wavefront_interval: 250,
             route_power_nets: false,
             excluded_layers: vec!["In1.Cu".into()],
+            net_classes: NetClass::defaults(),
+            keep_valid_copper: true,
         }
     }
 }
 
 /// Per-layer display settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LayerView {
     pub visible: BTreeMap<String, bool>,
     pub active: LayerId,
@@ -105,6 +132,8 @@ pub struct LayerView {
     pub show_wavefront: bool,
     pub show_annotations: bool,
     pub show_grid: bool,
+    /// DRC markers (SPEC 11.9).
+    pub show_drc: bool,
 }
 
 impl Default for LayerView {
@@ -117,6 +146,7 @@ impl Default for LayerView {
             show_wavefront: true,
             show_annotations: true,
             show_grid: true,
+            show_drc: true,
         }
     }
 }
@@ -147,21 +177,166 @@ fn visible_by_default(l: LayerId) -> bool {
 pub struct Selection {
     pub item: Option<SpatialItem>,
     pub net: Option<NetId>,
+    /// The primary part (shown in the Inspector).
     pub footprint: Option<String>,
+    /// Every selected part, the primary one included (SPEC 11.3).
+    pub footprints: BTreeSet<String>,
     pub annotation: Option<String>,
 }
 
-/// A footprint being dragged on the canvas. Nothing is published until the
-/// drag ends, so the history only ever sees the final position.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FootprintDrag {
-    pub reference: String,
-    /// Footprint origin minus the press point, so the part doesn't jump to
-    /// the pointer.
-    pub grab: [f64; 2],
+/// Where a part sits: origin, rotation and side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
     pub position: [f64; 2],
     pub rotation_deg: f64,
     pub layer: LayerId,
+}
+
+impl Pose {
+    pub fn of(fp: &Footprint) -> Self {
+        Self { position: fp.position, rotation_deg: fp.rotation_deg, layer: fp.layer }
+    }
+
+    pub fn same(&self, o: &Pose) -> bool {
+        (self.position[0] - o.position[0]).abs() < 1e-6
+            && (self.position[1] - o.position[1]).abs() < 1e-6
+            && (norm_deg(self.rotation_deg) - norm_deg(o.rotation_deg)).abs() < 1e-6
+            && self.layer == o.layer
+    }
+}
+
+/// One undoable gesture: each part's pose before and after (SPEC 11.2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MoveRecord {
+    pub parts: Vec<(String, Pose, Pose)>,
+}
+
+pub const UNDO_LIMIT: usize = 100;
+
+/// Parts being dragged, turned or flipped together. Nothing is published
+/// until the gesture ends, so the history only sees the final poses. A
+/// part's pose is: flipped about the pivot's vertical line (if `flipped`),
+/// turned `turns` × 90° about the pivot, then moved by `offset`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupDrag {
+    /// Each part's pose when the gesture began.
+    pub start: Vec<(String, Pose)>,
+    pub grabbed: String,
+    /// Grabbed part's origin minus the press point, so it doesn't jump to
+    /// the pointer.
+    pub grab: [f64; 2],
+    pub pivot: [f64; 2],
+    pub offset: [f64; 2],
+    pub turns: u8,
+    pub flipped: bool,
+}
+
+impl GroupDrag {
+    fn turned(&self, s: &Pose) -> Pose {
+        let p = self.pivot;
+        let mut v = [s.position[0] - p[0], s.position[1] - p[1]];
+        let mut rot = s.rotation_deg;
+        let mut layer = s.layer;
+        if self.flipped {
+            v[0] = -v[0];
+            rot = -rot;
+            layer = layer.flip_side();
+        }
+        for _ in 0..self.turns {
+            // +90° in board terms (y down): (1, 0) goes to (0, −1).
+            v = [v[1], -v[0]];
+            rot += 90.0;
+        }
+        Pose { position: [p[0] + v[0], p[1] + v[1]], rotation_deg: norm_deg(rot), layer }
+    }
+
+    pub fn pose(&self, s: &Pose) -> Pose {
+        let mut t = self.turned(s);
+        t.position = [t.position[0] + self.offset[0], t.position[1] + self.offset[1]];
+        t
+    }
+
+    pub fn poses(&self) -> Vec<(String, Pose)> {
+        self.start.iter().map(|(r, s)| (r.clone(), self.pose(s))).collect()
+    }
+
+    /// The grabbed part's pose now.
+    pub fn grabbed_pose(&self) -> Option<Pose> {
+        self.start.iter().find(|(r, _)| *r == self.grabbed).map(|(_, s)| self.pose(s))
+    }
+
+    pub fn rotate(&mut self) {
+        self.turns = (self.turns + 1) % 4;
+    }
+
+    /// Flipping after turning t times equals turning −t times after a flip.
+    pub fn flip(&mut self) {
+        self.flipped = !self.flipped;
+        self.turns = (4 - self.turns) % 4;
+    }
+
+    /// Move the group so the grabbed part's origin lands on `origin`.
+    pub fn drag_to(&mut self, origin: [f64; 2]) {
+        if let Some((_, s)) = self.start.iter().find(|(r, _)| *r == self.grabbed) {
+            let t = self.turned(s);
+            self.offset = [origin[0] - t.position[0], origin[1] - t.position[1]];
+        }
+    }
+}
+
+/// Board-space box round a footprint's pads and non-copper drawings.
+pub fn footprint_box(fp: &Footprint) -> ([f64; 2], [f64; 2]) {
+    let mut pts = vec![fp.position];
+    for pad in &fp.pads {
+        let (a, b) = pad.bounds();
+        pts.extend([a, b]);
+    }
+    for g in fp.graphics.iter().filter(|g| !g.layer.is_copper() && g.layer != LayerId::EdgeCuts) {
+        pts.extend(g.board_points(fp).0);
+    }
+    let lo = pts.iter().fold([f64::INFINITY; 2], |m, q| [m[0].min(q[0]), m[1].min(q[1])]);
+    let hi = pts.iter().fold([f64::NEG_INFINITY; 2], |m, q| [m[0].max(q[0]), m[1].max(q[1])]);
+    (lo, hi)
+}
+
+/// Route figures for the before/after table (SPEC 11.5).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RouteMetrics {
+    pub track_mm: f64,
+    pub vias: usize,
+    pub unrouted_nets: usize,
+    /// From the latest `DrcReported` at that point.
+    pub drc: Option<usize>,
+}
+
+pub fn route_metrics(s: &BoardState) -> RouteMetrics {
+    let b = &s.board;
+    let rn = pcb_core::ratsnest::compute_ratsnest(b);
+    RouteMetrics {
+        track_mm: b.segments.values().map(|s| pcb_core::geometry::dist(s.start, s.end)).sum(),
+        vias: b.vias.len(),
+        unrouted_nets: rn
+            .iter()
+            .filter(|(n, w)| **n != 0 && !w.is_empty() && !b.net_name(**n).is_some_and(pcb_core::is_power_net_name))
+            .count(),
+        drc: s.meta.drc.as_ref().map(|(_, m)| m.len()),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RerouteReport {
+    pub heading: String,
+    pub before: RouteMetrics,
+    pub after: RouteMetrics,
+}
+
+/// A box the canvas should bring into view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Focus {
+    pub lo: [f64; 2],
+    pub hi: [f64; 2],
+    /// Keep the zoom when the box fits; otherwise fit it.
+    pub keep_zoom: bool,
 }
 
 /// `fp` placed at a new position, rotation and side, pads recomputed: what
@@ -283,8 +458,27 @@ pub struct ViewerState {
     pub net_filter: String,
     /// Scroll the event log to the cursor on the next frame.
     pub log_scroll_to_cursor: bool,
-    /// The footprint being dragged, if any.
-    pub drag: Option<FootprintDrag>,
+    /// The parts being dragged, if any.
+    pub drag: Option<GroupDrag>,
+    pub undo: Vec<MoveRecord>,
+    pub redo: Vec<MoveRecord>,
+    /// The `loaded_seq` the undo stacks belong to.
+    undo_loaded: Option<u64>,
+    /// Let moves with placement issues through, with a warning.
+    pub allow_overlaps: bool,
+    #[allow(clippy::type_complexity)]
+    score_cache: Option<((Option<u64>, Option<u64>), ScoreIndex)>,
+    report_cache: Option<((u64, u64), RerouteReport)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    drc_job: Option<std::sync::mpsc::Receiver<Vec<DrcMarker>>>,
+    pub bottom_view: bool,
+    pub find_text: String,
+    /// Net under the pointer, for the hover highlight.
+    pub hover_net: Option<NetId>,
+    /// Board point where a Shift+drag box selection started.
+    pub box_start: Option<[f64; 2]>,
+    /// Bring this box into view on the next frame.
+    pub focus: Option<Focus>,
 }
 
 /// Persisted part of the viewer state.
@@ -294,9 +488,20 @@ pub struct Persisted {
     pub layers: Option<LayerView>,
     pub router: Option<RouterParams>,
     pub grid_snap: Option<bool>,
+    pub allow_overlaps: Option<bool>,
 }
 
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:9420";
+
+/// The bridge URL to start with: on the web, the host that served the page
+/// (so a phone reaches the bridge on the same machine); else localhost.
+pub fn default_ws_url() -> String {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(host) = web_sys::window().and_then(|w| w.location().hostname().ok()).filter(|h| !h.is_empty()) {
+        return format!("ws://{host}:9420");
+    }
+    DEFAULT_WS_URL.to_string()
+}
 
 impl ViewerState {
     /// `ctx` lets the router thread wake the UI.
@@ -310,7 +515,7 @@ impl ViewerState {
             follow_live: true,
             diff: DiffMode::Off,
             grid_snap: p.grid_snap.unwrap_or(true),
-            ws_url: p.ws_url.unwrap_or_else(|| DEFAULT_WS_URL.to_string()),
+            ws_url: p.ws_url.unwrap_or_else(default_ws_url),
             mode: SourceMode::Embedded,
             demo: DemoPlayer::new(),
             control: pcb_router::RouterControl::new(),
@@ -331,6 +536,19 @@ impl ViewerState {
             net_filter: String::new(),
             log_scroll_to_cursor: false,
             drag: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            undo_loaded: None,
+            allow_overlaps: p.allow_overlaps.unwrap_or(false),
+            score_cache: None,
+            report_cache: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            drc_job: None,
+            bottom_view: false,
+            find_text: String::new(),
+            hover_net: None,
+            box_start: None,
+            focus: None,
         };
         s.start_demo(0.0);
         s
@@ -342,6 +560,7 @@ impl ViewerState {
             layers: Some(self.layers.clone()),
             router: Some(self.router.clone()),
             grid_snap: Some(self.grid_snap),
+            allow_overlaps: Some(self.allow_overlaps),
         }
     }
 
@@ -370,6 +589,18 @@ impl ViewerState {
         if self.follow_live {
             self.history.follow_live();
         }
+        self.sync_undo();
+    }
+
+    fn reset_board_state(&mut self) {
+        self.history = BoardHistory::new();
+        self.selection = Selection::default();
+        self.drag = None;
+        self.undo.clear();
+        self.redo.clear();
+        self.undo_loaded = None;
+        self.score_cache = None;
+        self.report_cache = None;
     }
 
     /// Reset to the demo board and route it: natively with the embedded
@@ -378,8 +609,7 @@ impl ViewerState {
         self.stop_router();
         self.link = None;
         self.mode = SourceMode::Embedded;
-        self.history = BoardHistory::new();
-        self.selection = Selection::default();
+        self.reset_board_state();
         self.diff = DiffMode::Off;
         self.follow_live = true;
         self.demo.rewind();
@@ -431,6 +661,7 @@ impl ViewerState {
         match self.mode {
             SourceMode::Embedded => {
                 self.pump_router(time, dt);
+                self.pump_drc(time);
                 let due = self.demo.poll(dt);
                 for e in due {
                     self.publish(time, EventSource::DemoGenerator, e);
@@ -448,8 +679,7 @@ impl ViewerState {
                         LinkEvent::Opened => {
                             self.sent_wavefront_interval = None;
                             // The hub replays from its latest BoardLoaded; start clean.
-                            self.history = BoardHistory::new();
-                            self.selection = Selection::default();
+                            self.reset_board_state();
                             self.camera.fit_pending = true;
                             self.notice(time, "WebSocket connected", false);
                         }
@@ -501,7 +731,7 @@ impl ViewerState {
         match self.mode {
             SourceMode::Embedded => {
                 #[cfg(not(target_arch = "wasm32"))]
-                self.spawn_router(time, None);
+                self.spawn_router(time, None, false);
                 #[cfg(target_arch = "wasm32")]
                 {
                     let _ = time;
@@ -521,26 +751,19 @@ impl ViewerState {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn spawn_router(&mut self, time: f64, nets: Option<BTreeSet<NetId>>) {
+    fn spawn_router(&mut self, time: f64, nets: Option<BTreeSet<NetId>>, keep_valid_copper: bool) {
         self.stop_router();
         self.route_runs += 1;
         let board = self.history.head().board.clone();
-        let p = &self.router;
         let cfg = pcb_router::RouteConfig {
             stage_id: format!("embedded-route-{}-{}", self.history.latest_seq(), self.route_runs),
             label: "Embedded router (rust_router)".into(),
-            trace_width_mm: p.trace_width_mm,
-            clearance_mm: p.clearance_mm,
-            via_diameter_mm: p.via_diameter_mm,
-            via_drill_mm: p.via_drill_mm,
-            via_cost: p.via_cost.round() as i32,
-            skip_power_nets: !p.route_power_nets,
-            excluded_layers: p.excluded_layers.iter().filter_map(|n| LayerId::from_kicad_name(n)).collect(),
             nets: nets.as_ref().map(|n| n.iter().copied().collect()),
-            ..Default::default()
+            keep_valid_copper,
+            ..self.router.route_config()
         };
         self.control = pcb_router::RouterControl::new();
-        self.control.set_wavefront_interval(p.wavefront_interval);
+        self.control.set_wavefront_interval(self.router.wavefront_interval);
         let ctx = self.egui_ctx.clone();
         let handle = pcb_router::spawn_router(board, cfg, self.control.clone(), 16, move || {
             if let Some(c) = &ctx {
@@ -752,91 +975,315 @@ impl ViewerState {
             && (self.mode == SourceMode::Embedded || self.bridge_connected())
     }
 
-    /// Start dragging `reference`, grabbed at board point `press`.
-    pub fn begin_drag(&mut self, reference: &str, press: [f64; 2]) -> bool {
-        let Some(fp) = self.history.head().board.footprints.get(reference) else { return false };
-        self.drag = Some(FootprintDrag {
-            reference: reference.to_string(),
-            grab: [fp.position[0] - press[0], fp.position[1] - press[1]],
-            position: fp.position,
-            rotation_deg: fp.rotation_deg,
-            layer: fp.layer,
+    /// The selected parts: the set plus the primary one.
+    pub fn selected_parts(&self) -> BTreeSet<String> {
+        let mut s = self.selection.footprints.clone();
+        s.extend(self.selection.footprint.clone());
+        s
+    }
+
+    /// Select one part (a plain click on its pad does this too).
+    pub fn select_part(&mut self, reference: &str) {
+        self.selection = Selection {
+            footprint: Some(reference.to_string()),
+            footprints: BTreeSet::from([reference.to_string()]),
+            ..Selection::default()
+        };
+    }
+
+    /// Shift+click: add the part to the set, or take it out.
+    pub fn toggle_part(&mut self, reference: &str) {
+        let mut parts = self.selected_parts();
+        if !parts.remove(reference) {
+            parts.insert(reference.to_string());
+        }
+        let primary = match &self.selection.footprint {
+            Some(p) if parts.contains(p) => Some(p.clone()),
+            _ => parts.iter().next().cloned(),
+        };
+        self.selection = Selection {
+            footprint: primary,
+            footprints: parts,
+            ..Selection::default()
+        };
+    }
+
+    /// Box select: every part whose box lies wholly inside `lo`..`hi`.
+    pub fn select_box(&mut self, lo: [f64; 2], hi: [f64; 2], add: bool) {
+        let inside: BTreeSet<String> = self
+            .history
+            .state()
+            .board
+            .footprints
+            .values()
+            .filter(|f| {
+                let (a, b) = footprint_box(f);
+                a[0] >= lo[0] && a[1] >= lo[1] && b[0] <= hi[0] && b[1] <= hi[1]
+            })
+            .map(|f| f.reference.clone())
+            .collect();
+        let mut parts = if add { self.selected_parts() } else { BTreeSet::new() };
+        parts.extend(inside);
+        let primary = match &self.selection.footprint {
+            Some(p) if add && parts.contains(p) => Some(p.clone()),
+            _ => parts.iter().next().cloned(),
+        };
+        self.selection = Selection {
+            footprint: primary,
+            footprints: parts,
+            ..Selection::default()
+        };
+    }
+
+    /// Start a gesture on the selected parts (or on `grabbed` alone when it
+    /// is not one of them), grabbed at board point `press`. `grid` snaps the
+    /// group's pivot. Locked parts other than the grabbed one stay put.
+    pub fn begin_drag(&mut self, grabbed: &str, press: [f64; 2], grid: Option<f64>) -> bool {
+        let board = &self.history.head().board;
+        let Some(g) = board.footprints.get(grabbed) else { return false };
+        let mut refs = self.selected_parts();
+        if !refs.contains(grabbed) {
+            refs = BTreeSet::from([grabbed.to_string()]);
+        }
+        let start: Vec<(String, Pose)> = refs
+            .iter()
+            .filter_map(|r| board.footprints.get(r))
+            .filter(|f| !f.locked || f.reference == grabbed)
+            .map(|f| (f.reference.clone(), Pose::of(f)))
+            .collect();
+        let pivot = if start.len() == 1 {
+            g.position
+        } else {
+            let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+            for f in start.iter().filter_map(|(r, _)| board.footprints.get(r)) {
+                let (a, b) = footprint_box(f);
+                lo = [lo[0].min(a[0]), lo[1].min(a[1])];
+                hi = [hi[0].max(b[0]), hi[1].max(b[1])];
+            }
+            let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+            match grid {
+                Some(s) if s > 0.0 => [(c[0] / s).round() * s, (c[1] / s).round() * s],
+                _ => c,
+            }
+        };
+        self.drag = Some(GroupDrag {
+            start,
+            grabbed: grabbed.to_string(),
+            grab: [g.position[0] - press[0], g.position[1] - press[1]],
+            pivot,
+            offset: [0.0, 0.0],
+            turns: 0,
+            flipped: false,
         });
         true
     }
 
-    /// The dragged footprint where it would land, for the preview.
-    pub fn drag_preview(&self) -> Option<Footprint> {
-        let d = self.drag.as_ref()?;
-        let fp = self.history.head().board.footprints.get(&d.reference)?;
-        Some(placed(fp, d.position, d.rotation_deg, d.layer))
+    /// The dragged parts where they would land, for the preview.
+    pub fn drag_preview(&self) -> Vec<Footprint> {
+        let Some(d) = self.drag.as_ref() else { return Vec::new() };
+        let board = &self.history.head().board;
+        d.poses()
+            .into_iter()
+            .filter_map(|(r, p)| board.footprints.get(&r).map(|f| placed(f, p.position, p.rotation_deg, p.layer)))
+            .collect()
+    }
+
+    /// Placement issues of parts at new poses, checked against the parts
+    /// not among them; only parts with issues are listed.
+    pub fn placement_issues(&self, moved: &[Footprint]) -> Vec<(String, Vec<PlacementIssue>)> {
+        let board = &self.history.head().board;
+        let ignore: BTreeSet<String> = moved.iter().map(|f| f.reference.clone()).collect();
+        moved
+            .iter()
+            .map(|f| (f.reference.clone(), placement::check_placement(board, f, &ignore)))
+            .filter(|(_, i)| !i.is_empty())
+            .collect()
     }
 
     pub fn rotate_drag(&mut self) {
         if let Some(d) = &mut self.drag {
-            d.rotation_deg = norm_deg(d.rotation_deg + 90.0);
+            d.rotate();
         }
     }
 
-    /// Flip to the other side, mirrored left to right about the origin.
+    /// Flip to the other side, mirrored left to right about the pivot.
     pub fn flip_drag(&mut self) {
         if let Some(d) = &mut self.drag {
-            d.layer = d.layer.flip_side();
-            d.rotation_deg = norm_deg(-d.rotation_deg);
+            d.flip();
         }
     }
 
-    /// Publish the drag's end position (if it changed) and reroute.
+    /// Publish the gesture's end poses (if they changed) and reroute.
     pub fn finish_drag(&mut self, time: f64) {
         let Some(d) = self.drag.take() else { return };
-        self.move_footprint(time, &d.reference, d.position, d.rotation_deg, d.layer);
+        self.move_parts(time, d.poses());
     }
 
-    /// Rotate (R) or flip (F) the selected footprint in place.
-    pub fn turn_selected(&mut self, time: f64, flip: bool) {
-        let Some(r) = self.selection.footprint.clone() else { return };
-        if !self.begin_drag(&r, [0.0, 0.0]) {
+    /// Rotate (R) or flip (F) the selected parts in place.
+    pub fn turn_selected(&mut self, time: f64, flip: bool, grid: Option<f64>) {
+        let parts = self.selected_parts();
+        let Some(r) = self.selection.footprint.clone().or_else(|| parts.iter().next().cloned()) else { return };
+        let Some(at) = self.history.head().board.footprints.get(&r).map(|f| f.position) else { return };
+        if !self.can_move_parts() || !self.begin_drag(&r, at, grid) {
             return;
         }
         if flip { self.flip_drag() } else { self.rotate_drag() }
         self.finish_drag(time);
     }
 
-    /// Move a footprint and reroute the signal nets on its pads: with the
-    /// embedded router, or by asking the bridge (whose sync daemon, if
-    /// running, moves the part in KiCad too).
+    /// Move one part, checked and undoable like a drag.
     pub fn move_footprint(&mut self, time: f64, reference: &str, position: [f64; 2], rotation_deg: f64, layer: LayerId) {
-        let board = &self.history.head().board;
-        let Some(fp) = board.footprints.get(reference) else { return };
-        let same = (fp.position[0] - position[0]).abs() < 1e-6
-            && (fp.position[1] - position[1]).abs() < 1e-6
-            && (norm_deg(fp.rotation_deg) - norm_deg(rotation_deg)).abs() < 1e-6
-            && fp.layer == layer;
-        if same {
+        self.move_parts(time, vec![(reference.to_string(), Pose { position, rotation_deg, layer })]);
+    }
+
+    /// A viewer move: checked, published, rerouted and put on the undo
+    /// stack. Returns whether anything moved.
+    pub fn move_parts(&mut self, time: f64, moves: Vec<(String, Pose)>) -> bool {
+        match self.apply_moves(time, moves, true) {
+            Some(rec) => {
+                self.undo.push(rec);
+                if self.undo.len() > UNDO_LIMIT {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty() && self.can_move_parts()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty() && self.can_move_parts()
+    }
+
+    /// Put the parts of the last gesture back where they were.
+    pub fn undo(&mut self, time: f64) {
+        if !self.can_move_parts() {
             return;
         }
+        let Some(rec) = self.undo.pop() else { return };
+        let back = rec.parts.iter().map(|(r, from, _)| (r.clone(), *from)).collect();
+        self.apply_moves(time, back, false);
+        self.redo.push(rec);
+    }
+
+    /// Make the last undone gesture again.
+    pub fn redo(&mut self, time: f64) {
+        if !self.can_move_parts() {
+            return;
+        }
+        let Some(rec) = self.redo.pop() else { return };
+        let again = rec.parts.iter().map(|(r, _, to)| (r.clone(), *to)).collect();
+        self.apply_moves(time, again, false);
+        self.undo.push(rec);
+    }
+
+    /// Clear the undo stacks when a different board is loaded.
+    fn sync_undo(&mut self) {
+        let loaded = self.history.head().meta.loaded_seq;
+        if loaded != self.undo_loaded {
+            self.undo_loaded = loaded;
+            self.undo.clear();
+            self.redo.clear();
+        }
+    }
+
+    /// Publish `FootprintMoved` for each part that changes, then one reroute
+    /// of the signal nets on their pads: with the embedded router, or by
+    /// asking the bridge (whose sync daemon, if running, moves the parts in
+    /// KiCad too). `checked`: refuse moves with placement issues (unless
+    /// overlaps are allowed; locked parts are always refused).
+    fn apply_moves(&mut self, time: f64, moves: Vec<(String, Pose)>, checked: bool) -> Option<MoveRecord> {
+        if !self.can_move_parts() {
+            return None;
+        }
         let power = self.router.route_power_nets;
-        let nets: BTreeMap<NetId, String> = fp
-            .pads
-            .iter()
-            .filter(|p| p.net_id != 0)
-            .filter_map(|p| board.net_name(p.net_id).map(|n| (p.net_id, n.to_string())))
-            .filter(|(_, n)| !n.is_empty() && (power || !pcb_core::is_power_net_name(n)))
-            .collect();
-        let event = BoardEvent::FootprintMoved {
-            reference: reference.to_string(),
-            x_mm: position[0],
-            y_mm: position[1],
-            rotation_deg,
-            layer,
+        let (parts, fps, nets) = {
+            let board = &self.history.head().board;
+            let mut parts = Vec::new();
+            let mut fps = Vec::new();
+            let mut nets: BTreeMap<NetId, String> = BTreeMap::new();
+            for (r, to) in moves {
+                let Some(fp) = board.footprints.get(&r) else { continue };
+                let from = Pose::of(fp);
+                if from.same(&to) {
+                    continue;
+                }
+                for p in fp.pads.iter().filter(|p| p.net_id != 0) {
+                    if let Some(n) = board.net_name(p.net_id) {
+                        if !n.is_empty() && (power || !pcb_core::is_power_net_name(n)) {
+                            nets.insert(p.net_id, n.to_string());
+                        }
+                    }
+                }
+                fps.push(placed(fp, to.position, to.rotation_deg, to.layer));
+                parts.push((r, from, to));
+            }
+            (parts, fps, nets)
         };
+        if parts.is_empty() {
+            return None;
+        }
+        if checked {
+            let issues = self.placement_issues(&fps);
+            if !issues.is_empty() {
+                let text = issues
+                    .iter()
+                    .map(|(r, i)| format!("{r} {}", PlacementIssue::describe(i)))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                let locked = issues.iter().any(|(_, i)| i.contains(&PlacementIssue::Locked));
+                if locked || !self.allow_overlaps {
+                    self.notice(time, format!("Move refused: {text}"), true);
+                    return None;
+                }
+                self.notice(time, format!("Warning: {text}"), false);
+            }
+        }
+        for (r, _, to) in &parts {
+            self.emit(
+                time,
+                BoardEvent::FootprintMoved {
+                    reference: r.clone(),
+                    x_mm: to.position[0],
+                    y_mm: to.position[1],
+                    rotation_deg: to.rotation_deg,
+                    layer: to.layer,
+                },
+            );
+        }
+        let names: Vec<&str> = parts.iter().map(|(r, _, _)| r.as_str()).collect();
+        let what = names.join(", ");
+        self.reroute_moved(time, nets, &what);
+        Some(MoveRecord { parts })
+    }
+
+    /// Publish an event as the viewer: into the embedded history, or to the
+    /// bridge.
+    pub fn emit(&mut self, time: f64, event: BoardEvent) {
+        match self.mode {
+            SourceMode::Embedded => self.publish(time, EventSource::EmbeddedRouter, event),
+            SourceMode::Remote => {
+                if self.bridge_connected() {
+                    self.send(WsClientMessage::PublishEvent { source: EventSource::EmbeddedRouter, event });
+                }
+            }
+        }
+    }
+
+    /// Reroute the nets of moved parts.
+    fn reroute_moved(&mut self, time: f64, nets: BTreeMap<NetId, String>, what: &str) {
+        if nets.is_empty() {
+            self.notice(time, format!("Moved {what}; no signal nets to reroute"), false);
+            return;
+        }
+        let keep = self.router.keep_valid_copper;
         match self.mode {
             SourceMode::Embedded => {
-                self.publish(time, EventSource::EmbeddedRouter, event);
-                if nets.is_empty() {
-                    self.notice(time, format!("Moved {reference}; no signal nets to reroute"), false);
-                    return;
-                }
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     // A run already going is restarted with these nets added,
@@ -847,19 +1294,305 @@ impl ViewerState {
                         Some(Some(prev)) => Some(prev.union(&mine).copied().collect()),
                         None => Some(mine),
                     };
-                    self.spawn_router(time, merged);
+                    self.spawn_router(time, merged, keep);
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (time, keep);
             }
             SourceMode::Remote => {
-                if !self.bridge_connected() {
-                    return;
+                let mut options = self.router.to_options();
+                options.keep_valid_copper = Some(keep);
+                self.bridge_command(BridgeCommand::RerouteNets {
+                    net_names: nets.into_values().collect(),
+                    options: Some(options),
+                });
+            }
+        }
+    }
+
+    // ----- locks -----------------------------------------------------------
+
+    /// What Lock/Unlock acts on: the selected parts; else the selected
+    /// track or via; else every track and via of the selected net.
+    pub fn lock_targets(&self) -> (Vec<ItemId>, Vec<ItemId>, Vec<String>) {
+        let b = &self.history.state().board;
+        let parts = self.selected_parts();
+        if !parts.is_empty() {
+            return (Vec::new(), Vec::new(), parts.into_iter().filter(|r| b.footprints.contains_key(r)).collect());
+        }
+        match self.selection.item {
+            Some(SpatialItem::Segment(id)) => return (vec![id], Vec::new(), Vec::new()),
+            Some(SpatialItem::Via(id)) => return (Vec::new(), vec![id], Vec::new()),
+            _ => {}
+        }
+        let Some(net) = self.selection.net else { return Default::default() };
+        (
+            b.segments.values().filter(|s| s.net_id == net).map(|s| s.id).collect(),
+            b.vias.values().filter(|v| v.net_id == net).map(|v| v.id).collect(),
+            Vec::new(),
+        )
+    }
+
+    /// `Some(true)` when every lock target is locked, `None` when there are none.
+    pub fn targets_locked(&self) -> Option<bool> {
+        let b = &self.history.state().board;
+        let (segs, vias, fps) = self.lock_targets();
+        let flags: Vec<bool> = segs
+            .iter()
+            .filter_map(|i| b.segments.get(i).map(|s| s.locked))
+            .chain(vias.iter().filter_map(|i| b.vias.get(i).map(|v| v.locked)))
+            .chain(fps.iter().filter_map(|r| b.footprints.get(r).map(|f| f.locked)))
+            .collect();
+        (!flags.is_empty()).then(|| flags.iter().all(|l| *l))
+    }
+
+    pub fn set_locked(&mut self, time: f64, locked: bool) {
+        let (segments, vias, footprints) = self.lock_targets();
+        if segments.is_empty() && vias.is_empty() && footprints.is_empty() {
+            return;
+        }
+        self.emit(time, BoardEvent::ItemsLocked { segments, vias, footprints, locked });
+    }
+
+    // ----- DRC -------------------------------------------------------------
+
+    /// Check the whole board and publish `DrcReported`: on the bridge, on a
+    /// worker thread (native) or inline (web).
+    pub fn run_drc(&mut self, time: f64) {
+        match self.mode {
+            SourceMode::Remote => {
+                let options = Some(self.router.to_options());
+                self.bridge_command(BridgeCommand::RunDrc { options });
+            }
+            SourceMode::Embedded => {
+                let board = self.history.head().board.clone();
+                let cfg = self.router.route_config();
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let ctx = self.egui_ctx.clone();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(pcb_router::drc::check_board(&board, &cfg));
+                        if let Some(c) = ctx {
+                            c.request_repaint();
+                        }
+                    });
+                    self.drc_job = Some(rx);
+                    self.notice(time, "DRC started", false);
                 }
-                self.send(WsClientMessage::PublishEvent { source: EventSource::EmbeddedRouter, event });
-                if !nets.is_empty() {
-                    let options = Some(self.router.to_options());
-                    self.bridge_command(BridgeCommand::RerouteNets { net_names: nets.into_values().collect(), options });
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let markers = pcb_router::drc::check_board(&board, &cfg);
+                    self.publish_drc(time, markers);
                 }
             }
+        }
+    }
+
+    pub fn drc_running(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.drc_job.is_some();
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
+
+    fn publish_drc(&mut self, time: f64, markers: Vec<DrcMarker>) {
+        let n = markers.len();
+        self.publish(time, EventSource::EmbeddedRouter, BoardEvent::DrcReported { stage_id: None, markers });
+        self.notice(time, format!("DRC: {n} marker(s)"), false);
+    }
+
+    fn pump_drc(&mut self, time: f64) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(rx) = &self.drc_job else { return };
+            match rx.try_recv() {
+                Ok(markers) => {
+                    self.drc_job = None;
+                    self.publish_drc(time, markers);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.drc_job = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = time;
+    }
+
+    /// DRC markers at the cursor.
+    pub fn drc_markers(&self) -> &[DrcMarker] {
+        self.history.state().meta.drc.as_ref().map_or(&[], |(_, m)| m.as_slice())
+    }
+
+    // ----- suggestions -----------------------------------------------------
+
+    pub fn pending_suggestions(&self) -> Vec<SuggestionState> {
+        let mut v: Vec<SuggestionState> = self
+            .history
+            .state()
+            .meta
+            .suggestions
+            .values()
+            .filter(|s| s.status == SuggestionStatus::Pending)
+            .cloned()
+            .collect();
+        v.sort_by_key(|s| s.seq);
+        v
+    }
+
+    /// Accept (a checked, undoable viewer move) or reject a suggestion.
+    pub fn resolve_suggestion(&mut self, time: f64, id: &str, accept: bool) {
+        let Some(s) = self.history.head().meta.suggestions.get(id).cloned() else { return };
+        if !self.can_move_parts() {
+            return;
+        }
+        if accept {
+            let pose = Pose { position: [s.x_mm, s.y_mm], rotation_deg: s.rotation_deg, layer: s.layer };
+            let moved = self.history.head().board.footprints.get(&s.reference).is_some_and(|f| !Pose::of(f).same(&pose));
+            if moved && !self.move_parts(time, vec![(s.reference.clone(), pose)]) {
+                return;
+            }
+        }
+        self.emit(time, BoardEvent::PlacementSuggestionResolved { id: id.to_string(), accepted: accept });
+    }
+
+    pub fn resolve_all(&mut self, time: f64, accept: bool) {
+        for s in self.pending_suggestions() {
+            self.resolve_suggestion(time, &s.id, accept);
+        }
+    }
+
+    // ----- score and reroute report ----------------------------------------
+
+    /// The placement score at the cursor, and the index the drag preview
+    /// scores against.
+    pub fn score_index(&mut self) -> &ScoreIndex {
+        let m = &self.history.state().meta;
+        let key = (m.loaded_seq, m.footprint_seq.values().copied().max());
+        if self.score_cache.as_ref().is_none_or(|(k, _)| *k != key) {
+            let ix = ScoreIndex::build(&self.history.state().board);
+            self.score_cache = Some((key, ix));
+        }
+        &self.score_cache.as_ref().expect("filled above").1
+    }
+
+    /// The score now and, during a drag, with the ghosts applied.
+    pub fn scores(&mut self) -> (PlacementScore, Option<PlacementScore>) {
+        let moved = self.drag_preview();
+        let _ = self.score_index();
+        let ix = &self.score_cache.as_ref().expect("filled above").1;
+        let during = (!moved.is_empty()).then(|| ix.with_moved(&self.history.head().board, &moved));
+        (ix.score, during)
+    }
+
+    /// Before/after metrics of the latest stage completed at or before the
+    /// cursor (SPEC 11.5).
+    pub fn last_reroute(&mut self) -> Option<RerouteReport> {
+        let (stage, done) = self
+            .history
+            .state()
+            .meta
+            .stages
+            .iter()
+            .rev()
+            .find_map(|s| s.completed.as_ref().map(|c| (s.clone(), c.completed_seq)))?;
+        let key = (stage.started_seq, done);
+        if let Some((k, r)) = &self.report_cache {
+            if *k == key {
+                return Some(r.clone());
+            }
+        }
+        let before = route_metrics(&self.history.state_at(stage.started_seq.saturating_sub(1)));
+        let after = route_metrics(&self.history.state_at(done));
+        let mut moved: Vec<String> = Vec::new();
+        let mut seq = stage.started_seq;
+        while seq > self.history.first_seq() {
+            seq -= 1;
+            let Some(env) = self.history.event(seq) else { break };
+            match &env.event {
+                BoardEvent::FootprintMoved { reference, .. } => {
+                    if !moved.contains(reference) {
+                        moved.insert(0, reference.clone());
+                    }
+                }
+                BoardEvent::StageStarted { .. } | BoardEvent::StageCompleted { .. } | BoardEvent::BoardLoaded(_) => break,
+                _ => {}
+            }
+        }
+        let heading = if moved.is_empty() { stage.label.clone() } else { format!("after moving {}", moved.join(", ")) };
+        let r = RerouteReport { heading, before, after };
+        self.report_cache = Some((key, r.clone()));
+        Some(r)
+    }
+
+    // ----- find and views --------------------------------------------------
+
+    /// Find a part or net by name (SPEC 11.11); select it and ask the
+    /// canvas to bring it into view.
+    pub fn find(&mut self, time: f64, text: &str) {
+        let q = text.trim().to_lowercase();
+        if q.is_empty() {
+            return;
+        }
+        let b = &self.history.state().board;
+        let net_matches = |name: &str, exact: bool| {
+            let n = name.to_lowercase();
+            let short = n.rsplit('/').next().unwrap_or(&n).to_string();
+            if exact { n == q || short == q } else { n.starts_with(&q) || short.starts_with(&q) }
+        };
+        let part = |exact: bool| {
+            b.footprints
+                .keys()
+                .find(|r| if exact { r.to_lowercase() == q } else { r.to_lowercase().starts_with(&q) })
+                .cloned()
+        };
+        let net = |exact: bool| {
+            b.nets
+                .iter()
+                .filter(|(id, n)| **id != 0 && !n.is_empty())
+                .find(|(_, n)| net_matches(n, exact))
+                .map(|(id, _)| *id)
+        };
+        enum Hit {
+            Part(String),
+            Net(NetId),
+        }
+        let hit = part(true)
+            .map(Hit::Part)
+            .or_else(|| net(true).map(Hit::Net))
+            .or_else(|| part(false).map(Hit::Part))
+            .or_else(|| net(false).map(Hit::Net));
+        match hit {
+            Some(Hit::Part(r)) => {
+                let Some(fp) = b.footprints.get(&r) else { return };
+                let (lo, hi) = footprint_box(fp);
+                self.focus = Some(Focus { lo, hi, keep_zoom: true });
+                self.select_part(&r);
+            }
+            Some(Hit::Net(n)) => {
+                let pts: Vec<[f64; 2]> = b
+                    .pads()
+                    .filter(|p| p.net_id == n)
+                    .map(|p| p.position)
+                    .chain(b.segments.values().filter(|s| s.net_id == n).flat_map(|s| [s.start, s.end]))
+                    .chain(b.vias.values().filter(|v| v.net_id == n).map(|v| v.position))
+                    .collect();
+                if let Some(first) = pts.first() {
+                    let lo = pts.iter().fold(*first, |m, q| [m[0].min(q[0]), m[1].min(q[1])]);
+                    let hi = pts.iter().fold(*first, |m, q| [m[0].max(q[0]), m[1].max(q[1])]);
+                    self.focus = Some(Focus { lo, hi, keep_zoom: false });
+                }
+                self.selection = Selection { net: Some(n), ..Selection::default() };
+            }
+            None => self.notice(time, format!("Nothing called \"{}\"", text.trim()), true),
+        }
+    }
+
+    /// Bottom view on or off; the active layer follows the side shown.
+    pub fn set_bottom_view(&mut self, on: bool) {
+        if self.bottom_view != on {
+            self.bottom_view = on;
+            self.layers.active = if on { LayerId::BCu } else { LayerId::FCu };
         }
     }
 
@@ -961,6 +1694,7 @@ impl ViewerState {
                 if let Some(p) = self.history.index().find_pad(b, id) {
                     sel.net = Some(p.net_id);
                     sel.footprint = Some(p.footprint_ref.clone());
+                    sel.footprints.insert(p.footprint_ref.clone());
                 }
             }
             None => {}
@@ -1051,11 +1785,12 @@ mod tests {
         let reference = fp.reference.clone();
         let target = [fp.position[0] + 1.0, fp.position[1] - 2.0];
 
-        assert!(st.begin_drag(&reference, fp.position));
+        st.allow_overlaps = true;
+        assert!(st.begin_drag(&reference, fp.position, None));
         st.rotate_drag();
-        st.drag.as_mut().unwrap().position = target;
-        let ghost = st.drag_preview().unwrap();
-        assert_eq!(ghost.position, target);
+        st.drag.as_mut().unwrap().drag_to(target);
+        let ghost = st.drag_preview();
+        assert_eq!(ghost[0].position, target);
         st.finish_drag(1.0);
         assert!(st.drag.is_none());
 
@@ -1086,5 +1821,132 @@ mod tests {
         let here = st.history.head().board.footprints[&reference].clone();
         st.move_footprint(3.0, &reference, here.position, here.rotation_deg, here.layer);
         assert_eq!(st.history.latest_seq(), seq);
+    }
+
+    fn quiet() -> ViewerState {
+        let mut st = ViewerState::new(Persisted::default(), None);
+        st.stop_router();
+        st
+    }
+
+    #[test]
+    fn group_turns_and_flips_about_the_pivot() {
+        let p = |x: f64, y: f64, r: f64| Pose { position: [x, y], rotation_deg: r, layer: LayerId::FCu };
+        let mut d = GroupDrag {
+            start: vec![("A".into(), p(11.0, 10.0, 0.0)), ("B".into(), p(10.0, 12.0, 90.0))],
+            grabbed: "A".into(),
+            grab: [0.0, 0.0],
+            pivot: [10.0, 10.0],
+            offset: [0.0, 0.0],
+            turns: 0,
+            flipped: false,
+        };
+        d.rotate();
+        let a = d.pose(&d.start[0].1);
+        assert!((a.position[0] - 10.0).abs() < 1e-9 && (a.position[1] - 9.0).abs() < 1e-9, "(1,0) turns to (0,-1)");
+        assert_eq!(a.rotation_deg, 90.0);
+        // Flip after one turn: same as a flip, then three turns.
+        d.flip();
+        assert!(d.flipped && d.turns == 3);
+        let a = d.pose(&d.start[0].1);
+        assert_eq!(a.layer, LayerId::BCu);
+        // Mirrored to (-1, 0), then (0,-1)→… three turns of (-1,0): (0,1),(1,0),(0,-1).
+        assert!((a.position[0] - 10.0).abs() < 1e-9 && (a.position[1] - 9.0).abs() < 1e-9);
+        // Dragging keeps the grabbed part on the pointer.
+        d.drag_to([20.0, 20.0]);
+        assert_eq!(d.grabbed_pose().unwrap().position, [20.0, 20.0]);
+        let b = d.pose(&d.start[1].1);
+        let gap = |q: Pose, r: Pose| pcb_core::geometry::dist(q.position, r.position);
+        assert!((gap(d.grabbed_pose().unwrap(), b) - gap(d.start[0].1, d.start[1].1)).abs() < 1e-9, "rigid");
+    }
+
+    #[test]
+    fn undo_redo_and_refused_overlaps() {
+        let mut st = quiet();
+        let board = st.history.head().board.clone();
+        let mut fps = board.footprints.values().filter(|f| !f.pads.is_empty());
+        let (a, b) = (fps.next().unwrap().clone(), fps.next().unwrap().clone());
+
+        // Dropping A on top of B is refused while overlaps are not allowed.
+        let seq = st.history.latest_seq();
+        assert!(!st.move_parts(1.0, vec![(a.reference.clone(), Pose { position: b.position, ..Pose::of(&b) })]));
+        assert_eq!(st.history.latest_seq(), seq);
+        assert!(st.notices.last().unwrap().error);
+
+        st.allow_overlaps = true;
+        let to = [a.position[0] + 0.5, a.position[1]];
+        st.move_footprint(2.0, &a.reference, to, a.rotation_deg, a.layer);
+        st.stop_router();
+        assert_eq!(st.history.head().board.footprints[&a.reference].position, to);
+        assert_eq!(st.undo.len(), 1);
+        st.undo(3.0);
+        st.stop_router();
+        assert_eq!(st.history.head().board.footprints[&a.reference].position, a.position);
+        assert!(st.can_redo());
+        st.redo(4.0);
+        st.stop_router();
+        assert_eq!(st.history.head().board.footprints[&a.reference].position, to);
+        assert!(!st.can_redo());
+
+        // A new board clears the stacks.
+        st.publish(5.0, EventSource::DemoGenerator, DemoPlayer::board_event());
+        assert!(st.undo.is_empty() && st.redo.is_empty());
+    }
+
+    #[test]
+    fn locked_parts_cannot_move_and_locks_toggle() {
+        let mut st = quiet();
+        st.allow_overlaps = true;
+        let fp = st.history.head().board.footprints.values().next().unwrap().clone();
+        st.select_part(&fp.reference);
+        assert_eq!(st.targets_locked(), Some(false));
+        st.set_locked(1.0, true);
+        assert_eq!(st.targets_locked(), Some(true));
+        assert!(!st.move_parts(2.0, vec![(fp.reference.clone(), Pose { position: [fp.position[0] + 1.0, fp.position[1]], ..Pose::of(&fp) })]));
+        st.set_locked(3.0, false);
+        assert!(!st.history.head().board.footprints[&fp.reference].locked);
+    }
+
+    #[test]
+    fn box_select_find_and_suggestions() {
+        let mut st = quiet();
+        st.allow_overlaps = true;
+        let board = st.history.head().board.clone();
+        let (lo, hi) = board.bounds().unwrap();
+        st.select_box([lo[0] - 1.0, lo[1] - 1.0], [hi[0] + 1.0, hi[1] + 1.0], false);
+        assert_eq!(st.selected_parts().len(), board.footprints.len());
+
+        let r = board.footprints.keys().next().unwrap().clone();
+        st.find(1.0, &r.to_lowercase());
+        assert_eq!(st.selection.footprint.as_deref(), Some(r.as_str()));
+        assert!(st.focus.is_some());
+        st.find(1.0, "no-such-thing");
+        assert!(st.notices.last().unwrap().error);
+
+        let fp = &board.footprints[&r];
+        st.publish(
+            2.0,
+            EventSource::ClaudeCode,
+            BoardEvent::PlacementSuggested {
+                id: "s1".into(),
+                reference: r.clone(),
+                x_mm: fp.position[0] + 1.0,
+                y_mm: fp.position[1],
+                rotation_deg: fp.rotation_deg,
+                layer: fp.layer,
+                reason: "shorter wires".into(),
+            },
+        );
+        assert_eq!(st.pending_suggestions().len(), 1);
+        st.resolve_suggestion(3.0, "s1", true);
+        st.stop_router();
+        assert!(st.pending_suggestions().is_empty());
+        assert_eq!(st.history.head().board.footprints[&r].position[0], fp.position[0] + 1.0);
+        assert_eq!(st.undo.len(), 1, "an accepted suggestion is one undo entry");
+
+        // Score: the cached index matches a rebuild.
+        let (now, during) = st.scores();
+        assert!(during.is_none());
+        assert_eq!(now, ScoreIndex::build(&st.history.head().board).score);
     }
 }

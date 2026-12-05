@@ -1,4 +1,6 @@
-use pcb_core::{LayerId, NetId};
+use std::collections::BTreeMap;
+
+use pcb_core::{BoardSnapshot, LayerId, NetClass, NetId};
 use serde::{Deserialize, Serialize};
 
 /// Settings for one routing run.
@@ -29,6 +31,65 @@ pub struct RouteConfig {
     pub skip_power_nets: bool,
     /// Nets to route. `None`: every net that still has airwires.
     pub nets: Option<Vec<NetId>>,
+    /// Per-net sizes; the first matching class wins (SPEC 11.6).
+    pub net_classes: Vec<NetClass>,
+    /// Keep each net's copper that is still good, and route only what is
+    /// missing (SPEC 11.8). Off: rip up every unlocked item of the net.
+    pub keep_valid_copper: bool,
+}
+
+/// The sizes one net routes with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NetSizes {
+    pub trace_width_mm: f64,
+    pub clearance_mm: f64,
+    pub via_diameter_mm: f64,
+    pub via_drill_mm: f64,
+}
+
+impl RouteConfig {
+    /// The sizes for a net, from its class or the run's defaults.
+    pub fn sizes_for(&self, net_name: &str) -> NetSizes {
+        match NetClass::find(&self.net_classes, net_name) {
+            Some(c) => NetSizes {
+                trace_width_mm: c.trace_width_mm,
+                clearance_mm: c.clearance_mm,
+                via_diameter_mm: c.via_diameter_mm,
+                via_drill_mm: c.via_drill_mm,
+            },
+            None => self.default_sizes(),
+        }
+    }
+
+    pub fn default_sizes(&self) -> NetSizes {
+        NetSizes {
+            trace_width_mm: self.trace_width_mm,
+            clearance_mm: self.clearance_mm,
+            via_diameter_mm: self.via_diameter_mm,
+            via_drill_mm: self.via_drill_mm,
+        }
+    }
+
+    /// Clearance of each net with a class whose clearance differs from
+    /// the default.
+    pub fn net_clearances(&self, board: &BoardSnapshot) -> BTreeMap<NetId, f64> {
+        board
+            .nets
+            .iter()
+            .filter_map(|(id, name)| NetClass::find(&self.net_classes, name).map(|c| (*id, c.clearance_mm)))
+            .collect()
+    }
+
+    /// This config with one net's sizes as the run's sizes.
+    pub fn with_sizes(&self, s: NetSizes) -> RouteConfig {
+        RouteConfig {
+            trace_width_mm: s.trace_width_mm,
+            clearance_mm: s.clearance_mm,
+            via_diameter_mm: s.via_diameter_mm,
+            via_drill_mm: s.via_drill_mm,
+            ..self.clone()
+        }
+    }
 }
 
 impl Default for RouteConfig {
@@ -49,6 +110,8 @@ impl Default for RouteConfig {
             excluded_layers: Vec::new(),
             skip_power_nets: true,
             nets: None,
+            net_classes: Vec::new(),
+            keep_valid_copper: false,
         }
     }
 }

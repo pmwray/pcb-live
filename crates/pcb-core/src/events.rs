@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{BoardSnapshot, ItemId, LayerId, NetId, TrackSegment, Via, Zone};
+use crate::rules::{DrcMarker, NetClass};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventSource {
@@ -95,6 +96,37 @@ pub enum BoardEvent {
     ZonesRefilled {
         zones: Vec<Zone>,
     },
+
+    /// Set or clear the lock on tracks, vias and footprints (SPEC 11.7).
+    ItemsLocked {
+        #[serde(default)]
+        segments: Vec<ItemId>,
+        #[serde(default)]
+        vias: Vec<ItemId>,
+        #[serde(default)]
+        footprints: Vec<String>,
+        locked: bool,
+    },
+    /// The whole board's DRC result (SPEC 11.9).
+    DrcReported {
+        stage_id: Option<String>,
+        markers: Vec<DrcMarker>,
+    },
+    /// A placement Claude Code proposes (SPEC 11.10). The same `id` again
+    /// replaces the earlier one.
+    PlacementSuggested {
+        id: String,
+        reference: String,
+        x_mm: f64,
+        y_mm: f64,
+        rotation_deg: f64,
+        layer: LayerId,
+        reason: String,
+    },
+    PlacementSuggestionResolved {
+        id: String,
+        accepted: bool,
+    },
 }
 
 impl BoardEvent {
@@ -114,6 +146,10 @@ impl BoardEvent {
             BoardEvent::AnnotationAdded { .. } => "AnnotationAdded",
             BoardEvent::AnnotationCleared { .. } => "AnnotationCleared",
             BoardEvent::ZonesRefilled { .. } => "ZonesRefilled",
+            BoardEvent::ItemsLocked { .. } => "ItemsLocked",
+            BoardEvent::DrcReported { .. } => "DrcReported",
+            BoardEvent::PlacementSuggested { .. } => "PlacementSuggested",
+            BoardEvent::PlacementSuggestionResolved { .. } => "PlacementSuggestionResolved",
         }
     }
 
@@ -162,6 +198,20 @@ impl BoardEvent {
                 None => "AnnotationCleared (all)".to_string(),
             },
             BoardEvent::ZonesRefilled { zones } => format!("ZonesRefilled ({} zones)", zones.len()),
+            BoardEvent::ItemsLocked { segments, vias, footprints, locked } => format!(
+                "{} {} tracks, {} vias, {} parts",
+                if *locked { "Locked" } else { "Unlocked" },
+                segments.len(),
+                vias.len(),
+                footprints.len()
+            ),
+            BoardEvent::DrcReported { markers, .. } => format!("DrcReported {} markers", markers.len()),
+            BoardEvent::PlacementSuggested { id, reference, x_mm, y_mm, rotation_deg, .. } => {
+                format!("PlacementSuggested {id}: {reference} -> ({x_mm:.3}, {y_mm:.3}) @ {rotation_deg}°")
+            }
+            BoardEvent::PlacementSuggestionResolved { id, accepted } => {
+                format!("Suggestion {id} {}", if *accepted { "accepted" } else { "rejected" })
+            }
         }
     }
 }
@@ -183,6 +233,10 @@ pub struct RouteOptions {
     pub route_power_nets: Option<bool>,
     /// Emit a `SearchWavefront` every N iterations (0 = off).
     pub wavefront_interval: Option<usize>,
+    /// Per-net sizes (SPEC 11.6); `None` uses the bridge's list.
+    pub net_classes: Option<Vec<NetClass>>,
+    /// Keep a net's copper that is still good (SPEC 11.8).
+    pub keep_valid_copper: Option<bool>,
 }
 
 /// Commands to `pcb-bridge`. The first three are SPEC 9.4; the rest and
@@ -208,6 +262,11 @@ pub enum BridgeCommand {
     CancelRoute,
     /// Change the wavefront interval, live.
     SetWavefrontInterval { interval: usize },
+    /// Check the whole board and publish `DrcReported` (SPEC 11.9).
+    RunDrc {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options: Option<RouteOptions>,
+    },
 }
 
 /// The bridge's router, as last reported in `WsServerMessage::RouterState`.

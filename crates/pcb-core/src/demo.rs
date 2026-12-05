@@ -124,6 +124,7 @@ fn footprint(
         layer: LayerId::FCu,
         pads,
         graphics,
+        locked: false,
     };
     fp.recompute_pads();
     fp
@@ -304,6 +305,7 @@ impl DemoBoardGenerator {
                         start: s[0],
                         end: s[1],
                         width_mm: 0.25,
+                        locked: false,
                     };
                     routed.segments.insert(seg.id, seg.clone());
                     ev.push(BoardEvent::SegmentAdded(seg));
@@ -319,6 +321,7 @@ impl DemoBoardGenerator {
                             drill_mm: 0.3,
                             start_layer: LayerId::FCu,
                             end_layer: LayerId::BCu,
+                            locked: false,
                         };
                         routed.vias.insert(via.id, via.clone());
                         ev.push(BoardEvent::ViaPlaced(via));

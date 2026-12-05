@@ -14,6 +14,7 @@ fn seg(id: &str, net: u32, layer: LayerId, a: [f64; 2], b: [f64; 2]) -> TrackSeg
         start: a,
         end: b,
         width_mm: 0.2,
+        locked: false,
     }
 }
 
@@ -69,6 +70,7 @@ fn tracks_and_vias_close_airwires() {
         drill_mm: 0.3,
         start_layer: LayerId::FCu,
         end_layer: LayerId::BCu,
+        locked: false,
     };
     b.vias.insert(v.id, v);
     assert!(compute_net_ratsnest(&b, p0).is_empty());

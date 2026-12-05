@@ -252,3 +252,20 @@ fn footprint_drawings_are_parsed_moved_and_flipped() {
     h.publish(EventSource::ClaudeCode, mv(LayerId::FCu), 2);
     assert_eq!(h.state().board.footprints["U1"].graphics, u1.graphics, "flipping twice is a no-op");
 }
+
+#[test]
+fn locks_are_read_and_written() {
+    let mut a = DemoBoardGenerator::new().board();
+    let r = a.footprints.keys().next().unwrap().clone();
+    a.footprints.get_mut(&r).unwrap().locked = true;
+    let text = write_kicad_pcb(&a);
+    let b = parse_kicad_pcb(&text, &a.board_name).unwrap();
+    assert!(b.footprints[&r].locked);
+    // KiCad 7+ `(locked yes)` and the older bare `locked` atom.
+    let src = MINI.replacen("(segment", "(segment (locked yes)", 1).replacen("(via", "(via locked", 1);
+    let c = parse_kicad_pcb(&src, "mini").unwrap();
+    assert_eq!(c.segments.values().filter(|s| s.locked).count(), 1);
+    assert!(c.vias.values().all(|v| v.locked));
+    let again = parse_kicad_pcb(&write_kicad_pcb(&c), "mini").unwrap();
+    assert_eq!(c, again);
+}

@@ -137,6 +137,7 @@ fn long_history(interval: usize) -> BoardHistory {
             start: [(k % 50) as f64, (k % 40) as f64],
             end: [((k + 3) % 50) as f64, ((k + 7) % 40) as f64],
             width_mm: 0.2,
+            locked: false,
         };
         publish(&mut h, BoardEvent::SegmentAdded(seg));
         if k.is_multiple_of(3) {
@@ -159,6 +160,7 @@ fn long_history(interval: usize) -> BoardHistory {
                     drill_mm: 0.3,
                     start_layer: LayerId::FCu,
                     end_layer: LayerId::BCu,
+                    locked: false,
                 }),
             );
         }
@@ -320,4 +322,60 @@ fn stages_and_markers() {
     let kinds: Vec<&str> = h.timeline_markers().iter().map(|(_, k)| *k).collect();
     assert_eq!(kinds, ["BoardLoaded", "StageStarted", "StageCompleted"]);
     assert!(h.state().meta.wavefront.is_some());
+}
+
+#[test]
+fn locks_survive_rip_up_and_reports_are_kept() {
+    use pcb_core::{DrcKind, DrcMarker, SuggestionStatus};
+    let mut h = loaded();
+    let net = *h.state().board.nets.keys().find(|n| **n != 0).unwrap();
+    let seg = |id: &str, locked: bool| TrackSegment {
+        id: fnv1a64(id),
+        kicad_uuid: None,
+        net_id: net,
+        layer: LayerId::FCu,
+        start: [1.0, 1.0],
+        end: [2.0, 1.0],
+        width_mm: 0.2,
+        locked,
+    };
+    h.publish(EventSource::EmbeddedRouter, BoardEvent::SegmentAdded(seg("a", false)), 1);
+    h.publish(EventSource::EmbeddedRouter, BoardEvent::SegmentAdded(seg("b", false)), 2);
+    h.publish(
+        EventSource::KiCad10Ipc,
+        BoardEvent::ItemsLocked { segments: vec![fnv1a64("b")], vias: vec![], footprints: vec!["C1".into()], locked: true },
+        3,
+    );
+    assert!(h.state().board.footprints["C1"].locked);
+    h.publish(EventSource::EmbeddedRouter, BoardEvent::NetRippedUp { net_id: net, net_name: String::new() }, 4);
+    let b = &h.state().board;
+    assert!(!b.segments.contains_key(&fnv1a64("a")));
+    assert!(b.segments[&fnv1a64("b")].locked, "locked track kept");
+
+    let marker = DrcMarker { kind: DrcKind::Edge, a: fnv1a64("b"), b: None, layer: LayerId::FCu, at: [1.0, 1.0], gap_mm: 0.1, required_mm: 0.3 };
+    h.publish(EventSource::EmbeddedRouter, BoardEvent::DrcReported { stage_id: None, markers: vec![marker.clone()] }, 5);
+    assert_eq!(h.state().meta.drc.as_ref().unwrap().1, vec![marker]);
+
+    h.publish(
+        EventSource::ClaudeCode,
+        BoardEvent::PlacementSuggested {
+            id: "s1".into(),
+            reference: "C1".into(),
+            x_mm: 5.0,
+            y_mm: 5.0,
+            rotation_deg: 90.0,
+            layer: LayerId::FCu,
+            reason: "closer to U1".into(),
+        },
+        6,
+    );
+    assert_eq!(h.state().meta.suggestions["s1"].status, SuggestionStatus::Pending);
+    h.publish(EventSource::EmbeddedRouter, BoardEvent::PlacementSuggestionResolved { id: "s1".into(), accepted: false }, 7);
+    assert_eq!(h.state().meta.suggestions["s1"].status, SuggestionStatus::Rejected);
+    // Scrubbing back before the report and forward again is deterministic.
+    let latest = h.latest_seq();
+    h.seek(latest - 3);
+    assert!(h.state().meta.drc.is_none() && h.state().meta.suggestions.is_empty());
+    h.seek(latest);
+    assert_eq!(h.state().meta.suggestions["s1"].status, SuggestionStatus::Rejected);
 }

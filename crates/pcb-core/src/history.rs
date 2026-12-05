@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::events::{BoardEvent, EventEnvelope, EventSource, Severity};
 use crate::model::{BoardSnapshot, ItemId, LayerId, NetId};
+use crate::rules::DrcMarker;
 use crate::ratsnest::{Airwire, RatsnestCache};
 use crate::spatial::{SpatialIndex, SpatialItem};
 
@@ -32,6 +33,27 @@ pub struct AnnotationState {
     pub text: String,
     pub severity: Severity,
     pub seq: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SuggestionStatus {
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+/// A placement Claude Code proposed (SPEC 11.10).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SuggestionState {
+    pub id: String,
+    pub reference: String,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub rotation_deg: f64,
+    pub layer: LayerId,
+    pub reason: String,
+    pub seq: u64,
+    pub status: SuggestionStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,6 +104,12 @@ pub struct StateMeta {
     /// `ZonesRefilled`), so zone drawing knows when to rebuild.
     #[serde(default)]
     pub zones_seq: Option<u64>,
+    /// Seq and markers of the latest `DrcReported`.
+    #[serde(default)]
+    pub drc: Option<(u64, Vec<DrcMarker>)>,
+    /// Placement suggestions by id.
+    #[serde(default)]
+    pub suggestions: BTreeMap<String, SuggestionState>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -203,16 +231,17 @@ impl BoardState {
                 }
             }
             BoardEvent::NetRippedUp { net_id, net_name } => {
+                // Locked copper stays (SPEC 11.7).
                 let segments: Vec<ItemId> = b
                     .segments
                     .values()
-                    .filter(|s| s.net_id == *net_id)
+                    .filter(|s| s.net_id == *net_id && !s.locked)
                     .map(|s| s.id)
                     .collect();
                 let vias: Vec<ItemId> = b
                     .vias
                     .values()
-                    .filter(|v| v.net_id == *net_id)
+                    .filter(|v| v.net_id == *net_id && !v.locked)
                     .map(|v| v.id)
                     .collect();
                 for id in &segments {
@@ -328,6 +357,54 @@ impl BoardState {
                 nets.dedup();
                 m.zones_seq = Some(seq);
                 Change::ZonesRefilled { nets }
+            }
+            BoardEvent::ItemsLocked { segments, vias, footprints, locked } => {
+                for id in segments {
+                    if let Some(s) = b.segments.get_mut(id) {
+                        s.locked = *locked;
+                        m.segment_seq.insert(*id, seq);
+                    }
+                }
+                for id in vias {
+                    if let Some(v) = b.vias.get_mut(id) {
+                        v.locked = *locked;
+                        m.via_seq.insert(*id, seq);
+                    }
+                }
+                for r in footprints {
+                    if let Some(f) = b.footprints.get_mut(r) {
+                        f.locked = *locked;
+                        m.footprint_seq.insert(r.clone(), seq);
+                    }
+                }
+                Change::None
+            }
+            BoardEvent::DrcReported { markers, .. } => {
+                m.drc = Some((seq, markers.clone()));
+                Change::None
+            }
+            BoardEvent::PlacementSuggested { id, reference, x_mm, y_mm, rotation_deg, layer, reason } => {
+                m.suggestions.insert(
+                    id.clone(),
+                    SuggestionState {
+                        id: id.clone(),
+                        reference: reference.clone(),
+                        x_mm: *x_mm,
+                        y_mm: *y_mm,
+                        rotation_deg: *rotation_deg,
+                        layer: *layer,
+                        reason: reason.clone(),
+                        seq,
+                        status: SuggestionStatus::Pending,
+                    },
+                );
+                Change::None
+            }
+            BoardEvent::PlacementSuggestionResolved { id, accepted } => {
+                if let Some(s) = m.suggestions.get_mut(id) {
+                    s.status = if *accepted { SuggestionStatus::Accepted } else { SuggestionStatus::Rejected };
+                }
+                Change::None
             }
         }
     }
@@ -652,6 +729,20 @@ impl BoardHistory {
             })
             .map(|e| (e.seq, e.event.kind()))
             .collect()
+    }
+
+    /// The state at `seq`, from the nearest snapshot at or before it,
+    /// without moving the view.
+    pub fn state_at(&self, seq: u64) -> BoardState {
+        let seq = seq.min(self.latest_seq());
+        let (mut s, from) = match self.snapshots.range(..=seq).next_back() {
+            Some((k, b)) => (BoardState { board: b.clone(), meta: self.metas[k].clone() }, *k),
+            None => (BoardState::default(), 0),
+        };
+        for e in &self.events[self.first_after(from)..self.first_after(seq)] {
+            s.apply(e);
+        }
+        s
     }
 
     /// Build a fresh state by applying events `..=seq` from scratch, with no

@@ -18,7 +18,9 @@ pub mod history;
 pub mod ids;
 pub mod kicad;
 pub mod model;
+pub mod placement;
 pub mod ratsnest;
+pub mod rules;
 pub mod spatial;
 pub mod transform;
 
@@ -28,7 +30,7 @@ pub use events::{
     WsClientMessage,
     WsServerMessage,
 };
-pub use history::{BoardHistory, BoardState, HistoryError, SNAPSHOT_INTERVAL};
+pub use history::{BoardHistory, BoardState, HistoryError, SuggestionState, SuggestionStatus, SNAPSHOT_INTERVAL};
 pub use kicad::{parse_kicad_pcb, write_kicad_pcb, ParseError};
 pub use model::{
     is_power_net_name, COPPER_LAYERS,
@@ -36,4 +38,5 @@ pub use model::{
     ZoneKeepout,
 };
 pub use ratsnest::{compute_ratsnest, Airwire};
+pub use rules::{DrcKind, DrcMarker, NetClass};
 pub use spatial::{SpatialIndex, SpatialItem};

@@ -67,9 +67,18 @@ fn default_layout() -> Layout<PanelId> {
     }
 }
 
+/// Phones and narrow windows start with only the board (SPEC 11.13).
+const NARROW_PX: f32 = 700.0;
+
+fn board_only() -> Layout<PanelId> {
+    Layout { root: Some(*tabs(PanelId::Canvas)), floating: Vec::new() }
+}
+
 pub struct PcbLiveApp {
     dock: Layout<PanelId>,
     view: ViewerState,
+    /// Whether the first frame has checked the window width.
+    sized: bool,
 }
 
 impl PcbLiveApp {
@@ -83,7 +92,7 @@ impl PcbLiveApp {
             ),
             None => (default_layout(), Persisted::default()),
         };
-        Self { dock, view: ViewerState::new(persisted, Some(cc.egui_ctx.clone())) }
+        Self { dock, view: ViewerState::new(persisted, Some(cc.egui_ctx.clone())), sized: false }
     }
 
     fn menu(&mut self, ui: &mut egui::Ui) {
@@ -123,6 +132,12 @@ impl PcbLiveApp {
 impl eframe::App for PcbLiveApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let time = ui.input(|i| i.time);
+        if !self.sized {
+            self.sized = true;
+            if ui.max_rect().width() < NARROW_PX {
+                self.dock = board_only();
+            }
+        }
         self.view.pump(time);
 
         egui::Panel::top("pcb-live-menu").show(ui, |ui| self.menu(ui));

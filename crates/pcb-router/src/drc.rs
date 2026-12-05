@@ -2,11 +2,13 @@
 //! on a shared layer. Pads count as their (rotated) rectangle, or their
 //! circle, which is what the router keeps clear of.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-use pcb_core::geometry::{dist, point_segment_distance, segment_segment_distance};
+use pcb_core::geometry::{dist, point_in_polygon, point_segment_distance, segment_segment_distance};
 use pcb_core::transform::board_to_local;
-use pcb_core::{BoardSnapshot, ItemId, LayerId, NetId, Pad, PadShape};
+use pcb_core::{BoardSnapshot, DrcKind, DrcMarker, ItemId, LayerId, NetId, Pad, PadShape};
+
+use crate::config::RouteConfig;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Violation {
@@ -32,10 +34,8 @@ struct Item<'a> {
     hi: [f64; 2],
 }
 
-/// Pairs of items on different nets (net 0 counts as different from all)
-/// that share a copper layer and are closer than `clearance` (with 1 µm of
-/// slack). With `only`, at least one item of each pair must be in it.
-pub fn clearance_violations(board: &BoardSnapshot, clearance: f64, only: Option<&BTreeSet<ItemId>>) -> Vec<Violation> {
+/// Copper items of the board, with their bounding boxes.
+fn board_items(board: &BoardSnapshot) -> Vec<Item<'_>> {
     let mut items: Vec<Item> = Vec::new();
     for s in board.segments.values() {
         let h = s.width_mm / 2.0;
@@ -64,41 +64,152 @@ pub fn clearance_violations(board: &BoardSnapshot, clearance: f64, only: Option<
         let (lo, hi) = p.bounds();
         items.push(Item { id: p.id, net: p.net_id, layers: p.copper_layers().collect(), shape: Shape::Pad(p), lo, hi });
     }
+    items
+}
 
+const CELL_MM: f64 = 2.0;
+
+/// Pairs of items closer than `required(a.net, b.net)`: different nets
+/// (net 0 counts as different from all) on a shared copper layer, not
+/// both pads. With `only`, at least one item of each pair must be in it.
+fn pairs(
+    items: &[Item],
+    required: &dyn Fn(NetId, NetId) -> f64,
+    max_required: f64,
+    only: Option<&BTreeSet<ItemId>>,
+) -> Vec<(usize, usize, f64, f64)> {
+    let cell = |v: f64| (v / CELL_MM).floor() as i64;
+    let pad = max_required / 2.0;
+    let cells_of = |it: &Item| {
+        let (x0, x1) = (cell(it.lo[0] - pad), cell(it.hi[0] + pad));
+        let (y0, y1) = (cell(it.lo[1] - pad), cell(it.hi[1] + pad));
+        (x0..=x1).flat_map(move |x| (y0..=y1).map(move |y| (x, y)))
+    };
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (i, it) in items.iter().enumerate() {
+        for c in cells_of(it) {
+            grid.entry(c).or_default().push(i);
+        }
+    }
     let slack = 1e-3;
+    let mut seen = vec![usize::MAX; items.len()];
     let mut out = Vec::new();
-    for i in 0..items.len() {
-        for j in i + 1..items.len() {
-            let (a, b) = (&items[i], &items[j]);
-            if a.net == b.net && a.net != 0 {
-                continue;
-            }
-            if let Some(o) = only {
-                if !o.contains(&a.id) && !o.contains(&b.id) {
+    for (i, a) in items.iter().enumerate() {
+        for c in cells_of(a) {
+            for &j in grid.get(&c).into_iter().flatten() {
+                if j <= i || seen[j] == i {
                     continue;
                 }
-            }
-            if a.lo[0] > b.hi[0] + clearance
-                || b.lo[0] > a.hi[0] + clearance
-                || a.lo[1] > b.hi[1] + clearance
-                || b.lo[1] > a.hi[1] + clearance
-            {
-                continue;
-            }
-            if !a.layers.iter().any(|l| b.layers.contains(l)) {
-                continue;
-            }
-            if matches!((&a.shape, &b.shape), (Shape::Pad(_), Shape::Pad(_))) {
-                continue; // footprint geometry, not the router's business
-            }
-            let gap = gap(&a.shape, &b.shape);
-            if gap < clearance - slack {
-                let at = [(a.lo[0] + a.hi[0] + b.lo[0] + b.hi[0]) / 4.0, (a.lo[1] + a.hi[1] + b.lo[1] + b.hi[1]) / 4.0];
-                out.push(Violation { a: a.id, b: b.id, gap_mm: gap, at });
+                seen[j] = i;
+                let b = &items[j];
+                if a.net == b.net && a.net != 0 {
+                    continue;
+                }
+                if let Some(o) = only {
+                    if !o.contains(&a.id) && !o.contains(&b.id) {
+                        continue;
+                    }
+                }
+                let req = required(a.net, b.net);
+                if a.lo[0] > b.hi[0] + req || b.lo[0] > a.hi[0] + req || a.lo[1] > b.hi[1] + req || b.lo[1] > a.hi[1] + req {
+                    continue;
+                }
+                if !a.layers.iter().any(|l| b.layers.contains(l)) {
+                    continue;
+                }
+                if matches!((&a.shape, &b.shape), (Shape::Pad(_), Shape::Pad(_))) {
+                    continue; // footprint geometry, not the router's business
+                }
+                let g = gap(&a.shape, &b.shape);
+                if g < req - slack {
+                    out.push((i, j, g, req));
+                }
             }
         }
     }
     out
+}
+
+/// Pairs of items on different nets that share a copper layer and are
+/// closer than `clearance` (with 1 µm of slack). With `only`, at least one
+/// item of each pair must be in it.
+pub fn clearance_violations(board: &BoardSnapshot, clearance: f64, only: Option<&BTreeSet<ItemId>>) -> Vec<Violation> {
+    let items = board_items(board);
+    pairs(&items, &|_, _| clearance, clearance, only)
+        .into_iter()
+        .map(|(i, j, gap_mm, _)| {
+            let (a, b) = (&items[i], &items[j]);
+            let at = [(a.lo[0] + a.hi[0] + b.lo[0] + b.hi[0]) / 4.0, (a.lo[1] + a.hi[1] + b.lo[1] + b.hi[1]) / 4.0];
+            Violation { a: a.id, b: b.id, gap_mm, at }
+        })
+        .collect()
+}
+
+/// The whole board (SPEC 11.9): copper clearance between nets (the larger
+/// of the two nets' class clearances) and tracks and vias closer than the
+/// edge clearance to the outline.
+pub fn check_board(board: &BoardSnapshot, cfg: &RouteConfig) -> Vec<DrcMarker> {
+    let items = board_items(board);
+    let classes = cfg.net_clearances(board);
+    let cl = |n: NetId| classes.get(&n).copied().unwrap_or(cfg.clearance_mm);
+    let max_required = classes.values().copied().fold(cfg.clearance_mm, f64::max);
+    let mut out: Vec<DrcMarker> = pairs(&items, &|a, b| cl(a).max(cl(b)), max_required, None)
+        .into_iter()
+        .map(|(i, j, gap_mm, required_mm)| {
+            let (a, b) = (&items[i], &items[j]);
+            let layer = a.layers.iter().copied().find(|l| b.layers.contains(l)).unwrap_or(LayerId::FCu);
+            DrcMarker { kind: DrcKind::Clearance, a: a.id, b: Some(b.id), layer, at: closest_between(&a.shape, &b.shape), gap_mm, required_mm }
+        })
+        .collect();
+    let outline = &board.outline;
+    if outline.len() >= 3 {
+        let edge = cfg.edge_clearance_mm;
+        let n = outline.len();
+        let edge_gap = |a: [f64; 2], b: [f64; 2]| {
+            if !point_in_polygon(a, outline) || !point_in_polygon(b, outline) {
+                return 0.0;
+            }
+            (0..n).map(|k| segment_segment_distance(a, b, outline[k], outline[(k + 1) % n])).fold(f64::INFINITY, f64::min)
+        };
+        for it in &items {
+            let (gap_mm, at) = match &it.shape {
+                Shape::Track { a, b, half } => ((edge_gap(*a, *b) - half).max(0.0), [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]),
+                Shape::Disc { c, r } => ((edge_gap(*c, *c) - r).max(0.0), *c),
+                Shape::Pad(_) => continue,
+            };
+            if gap_mm < edge - 1e-3 {
+                out.push(DrcMarker { kind: DrcKind::Edge, a: it.id, b: None, layer: it.layers[0], at, gap_mm, required_mm: edge });
+            }
+        }
+    }
+    out
+}
+
+/// A point between two shapes, for placing a marker.
+fn closest_between(a: &Shape, b: &Shape) -> [f64; 2] {
+    let centre = |s: &Shape| match s {
+        Shape::Track { a, b, .. } => [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0],
+        Shape::Disc { c, .. } => *c,
+        Shape::Pad(p) => p.position,
+    };
+    let near = |s: &Shape, q: [f64; 2]| match s {
+        Shape::Track { a, b, .. } => closest_on_segment(q, *a, *b),
+        _ => centre(s),
+    };
+    let cb = centre(b);
+    let pa = near(a, cb);
+    let pb = near(b, pa);
+    [(pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0]
+}
+
+fn closest_on_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dy * dy;
+    if l2 == 0.0 {
+        return a;
+    }
+    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+    [a[0] + t * dx, a[1] + t * dy]
 }
 
 fn gap(a: &Shape, b: &Shape) -> f64 {
@@ -119,7 +230,7 @@ fn gap(a: &Shape, b: &Shape) -> f64 {
 }
 
 /// Distance from the segment (a, b) to a pad's copper (0 when touching).
-fn pad_segment_distance(p: &Pad, a: [f64; 2], b: [f64; 2]) -> f64 {
+pub(crate) fn pad_segment_distance(p: &Pad, a: [f64; 2], b: [f64; 2]) -> f64 {
     if p.shape == PadShape::Circle {
         let r = p.size_mm[0].min(p.size_mm[1]) / 2.0;
         return (point_segment_distance(p.position, a, b) - r).max(0.0);

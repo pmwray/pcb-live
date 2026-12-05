@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use pcb_core::{
     compute_ratsnest, is_power_net_name, BoardEvent, BoardSnapshot, BridgeCommand, DemoBoardGenerator, EventSource,
-    LayerId, NetId, RouteOptions, RouterStatus, Severity,
+    LayerId, NetClass, NetId, RouteOptions, RouterStatus, Severity,
 };
+use pcb_core::placement::{check_placement, overlapping_pairs, PlacementIssue, ScoreIndex};
 use pcb_router::{RouteConfig, RouteSession, RouteSummary, RouterControl};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -28,6 +29,8 @@ pub struct RouteDefaults {
     /// Let `RerouteNets` and `auto_reroute` route power-named nets too.
     pub route_power_nets: bool,
     pub wavefront_interval: usize,
+    /// Per-net sizes when a request has none (SPEC 11.6).
+    pub net_classes: Vec<NetClass>,
 }
 
 impl Default for RouteDefaults {
@@ -42,6 +45,7 @@ impl Default for RouteDefaults {
             excluded_layers: vec![LayerId::In1Cu],
             route_power_nets: false,
             wavefront_interval: 250,
+            net_classes: NetClass::defaults(),
         }
     }
 }
@@ -68,6 +72,9 @@ pub struct StageRequest {
     /// from the WebSocket do; MCP tool calls do not, so a viewer left
     /// paused cannot hang Claude Code (a pause mid-run still applies).
     pub start_paused: bool,
+    pub net_classes: Option<Vec<NetClass>>,
+    /// Keep each net's copper that is still good (SPEC 11.8).
+    pub keep_valid_copper: Option<bool>,
 }
 
 impl StageRequest {
@@ -86,6 +93,8 @@ impl StageRequest {
             emit_wavefront: o.wavefront_interval != Some(0),
             wavefront_interval: o.wavefront_interval,
             start_paused: true,
+            net_classes: o.net_classes,
+            keep_valid_copper: o.keep_valid_copper,
             ..Default::default()
         }
     }
@@ -228,6 +237,8 @@ impl Engine {
             excluded_layers: req.excluded_layers.unwrap_or_else(|| d.excluded_layers.clone()),
             skip_power_nets: !req.route_power_nets.unwrap_or(d.route_power_nets),
             nets,
+            net_classes: req.net_classes.unwrap_or_else(|| d.net_classes.clone()),
+            keep_valid_copper: req.keep_valid_copper.unwrap_or(false),
             ..RouteConfig::default()
         };
         let control = RouterControl::new();
@@ -350,6 +361,10 @@ impl Engine {
             BridgeCommand::StepNet => self.with_running(RouterControl::step_net),
             BridgeCommand::StepWavefront => self.with_running(RouterControl::step_wavefront),
             BridgeCommand::CancelRoute => self.with_running(RouterControl::cancel),
+            BridgeCommand::RunDrc { options } => {
+                self.run_drc(options.unwrap_or_default(), source);
+                Ok(())
+            }
             BridgeCommand::SetWavefrontInterval { interval } => {
                 self.wavefront_interval.store(interval, Ordering::SeqCst);
                 if let Some((c, _)) = &*self.current() {
@@ -361,10 +376,88 @@ impl Engine {
     }
 
     /// Routed/unrouted nets, copper totals and where the open nets are
-    /// (`pcb_get_board_summary`).
+    /// (`pcb_get_board_summary`), plus placement suggestions, the placement
+    /// score and overlapping parts (SPEC 11.10).
     pub fn summary(&self) -> Value {
+        let (board, suggestions, drc) = self.hub.with_history(|h| {
+            let s = h.head();
+            (s.board.clone(), s.meta.suggestions.clone(), s.meta.drc.as_ref().map(|(_, m)| m.len()))
+        });
+        let mut v = board_summary(&board, self.hub.latest_seq());
+        let score = ScoreIndex::build(&board).score;
+        v["placement_score"] = json!({ "wire_mm": (score.wire_mm * 1000.0).round() / 1000.0, "crossings": score.crossings });
+        v["overlaps"] = json!(overlapping_pairs(&board));
+        v["suggestions"] = json!(suggestions.values().collect::<Vec<_>>());
+        v["drc_markers"] = json!(drc);
+        v
+    }
+
+    /// The route config for a DRC or route with these options.
+    fn drc_config(&self, o: &RouteOptions) -> RouteConfig {
+        let d = &self.defaults;
+        RouteConfig {
+            clearance_mm: o.clearance_mm.unwrap_or(d.clearance_mm),
+            net_classes: o.net_classes.clone().unwrap_or_else(|| d.net_classes.clone()),
+            ..RouteConfig::default()
+        }
+    }
+
+    /// Check the head board and publish `DrcReported` (SPEC 11.9).
+    pub fn run_drc(&self, options: RouteOptions, source: EventSource) -> usize {
         let board = self.hub.head_board();
-        board_summary(&board, self.hub.latest_seq())
+        let markers = pcb_router::drc::check_board(&board, &self.drc_config(&options));
+        let n = markers.len();
+        self.hub.publish(source, BoardEvent::DrcReported { stage_id: None, markers });
+        n
+    }
+
+    /// Publish a placement suggestion; returns its issues and the score
+    /// change it would make.
+    #[allow(clippy::too_many_arguments)]
+    pub fn suggest_placement(
+        &self,
+        id: &str,
+        reference: &str,
+        x_mm: f64,
+        y_mm: f64,
+        rotation_deg: f64,
+        layer: Option<LayerId>,
+        reason: &str,
+        source: EventSource,
+    ) -> EngineResult<Value> {
+        let board = self.hub.head_board();
+        let fp = board.footprints.get(reference).ok_or_else(|| format!("no footprint {reference}"))?;
+        let layer = layer.unwrap_or(fp.layer);
+        let mut moved = fp.clone();
+        let side = |l: LayerId| l == LayerId::FCu || l == LayerId::BCu;
+        if side(moved.layer) && side(layer) && moved.layer != layer {
+            moved.mirror_pads_to_other_side();
+        }
+        moved.position = [x_mm, y_mm];
+        moved.rotation_deg = rotation_deg;
+        moved.layer = layer;
+        moved.recompute_pads();
+        let issues = check_placement(&board, &moved, &Default::default());
+        let ix = ScoreIndex::build(&board);
+        let after = ix.with_moved(&board, std::slice::from_ref(&moved));
+        self.hub.publish(
+            source,
+            BoardEvent::PlacementSuggested {
+                id: id.into(),
+                reference: reference.into(),
+                x_mm,
+                y_mm,
+                rotation_deg,
+                layer,
+                reason: reason.into(),
+            },
+        );
+        Ok(json!({
+            "id": id,
+            "issues": PlacementIssue::describe(&issues),
+            "wire_mm_change": ((after.wire_mm - ix.score.wire_mm) * 1000.0).round() / 1000.0,
+            "crossings_change": after.crossings as i64 - ix.score.crossings as i64,
+        }))
     }
 }
 

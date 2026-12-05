@@ -452,3 +452,101 @@ These extend Sections 4.2, 6 and 9.4. Every frame and snapshot that was valid be
 - `sync_daemon.py` sends the same drawings, read from KiCad's footprint items.
 - Viewer: drawings are drawn over the copper. The side of the active copper layer is bright; the other side is dimmed. Each drawing layer gets a row in the Layers panel. Courtyards start hidden.
 
+
+## 11. Placement & Review Features (after Milestone 5)
+
+These build on Section 10. Every frame and snapshot that was valid before still parses: new fields are `#[serde(default)]`, new events and commands are new enum variants.
+
+### 11.0 Shared definitions
+- **Signal net:** a net other than net 0 whose name is not a power name (`is_power_net_name`). **Plane net:** a power-named net, or a net with 40 or more pads (as in the ratsnest).
+- **Courtyard:** the box, in the footprint's own frame, round its `F.CrtYd`/`B.CrtYd` drawings, turned into a rectangle on the board with the footprint's position and rotation. A footprint with no courtyard drawings uses the box round its pads and its other non-copper drawings, grown by 0.25 mm. Two courtyards overlap when their rectangles intersect with an area of more than 0.0001 mm² (separating-axis test).
+- **Viewer move:** a `FootprintMoved` the viewer publishes (Section 11.1–11.3, 11.10). Every viewer move is followed by a reroute of the moved parts' signal nets (power nets too when "Route power nets" is ticked), as in the existing move feature.
+
+### 11.1 Placement checks while dragging
+- `pcb_core::placement::check_placement(board, fp) -> Vec<PlacementIssue>` takes a footprint at its proposed pose (pads recomputed) and reports:
+  - `CourtyardOverlap { other }`: its courtyard overlaps the courtyard of another footprint on the same side (F.Cu or B.Cu). Through-hole parts count on both sides.
+  - `OffBoard`: a pad centre lies outside the board outline (`BoardSnapshot::outline`), or a courtyard corner lies outside it by more than 0.5 mm (connectors usually overhang the edge a little). No check when the board has no outline.
+  - `Locked`: the footprint is locked (Section 11.7).
+- While a drag is under way the ghost is drawn red, not yellow, when the list is not empty, and the issues are listed under the ghost's coordinate label (`overlaps U3, U7`, `off board`).
+- On release with issues: when **Allow overlaps** (toolbar toggle, default off, persisted) is off, the move is refused, the part stays where it was, and a notice names the issues. When it is on, the move is made and the notice is a warning.
+- Moves by Claude Code (`pcb_move_footprint`) are not checked; the summary tool reports overlaps (11.10).
+
+### 11.2 Undo and redo of viewer moves
+- The viewer keeps an undo stack of the moves it published. One entry is one gesture: a drag, a rotate, a flip, a group move, or an accepted suggestion. An entry lists, for each part, its pose before and after (`x`, `y`, rotation, side).
+- **Undo** (Ctrl+Z, toolbar button) publishes each part's "before" pose and reroutes as for any viewer move; the entry moves to the redo stack. **Redo** (Ctrl+Y or Ctrl+Shift+Z, toolbar button) publishes the "after" poses. A new move clears the redo stack.
+- Undo and redo are not refused by placement checks (they return to a pose that was already accepted). They are unavailable while viewing an earlier point in the timeline.
+- Both stacks are cleared when a `BoardLoaded` arrives. They hold at most 100 entries; the oldest is dropped first.
+- KiCad gets its own undo step for each of these moves through the sync daemon, as before.
+
+### 11.3 Several parts at once
+- The selection holds a set of footprints. **Shift+click** on a pad toggles that pad's footprint in the set. **Shift+drag** on empty board draws a box; releasing selects every footprint whose pad-and-drawing box is wholly inside it (adding to the set with Shift held). A plain click elsewhere clears the set as before. Esc clears it when no drag is under way.
+- Dragging any part of the set moves all of them by the same offset; the offset snaps so the grabbed part's origin lands on the grid.
+- **R** rotates the whole set 90° about the centre of the set's boxes snapped to the grid: each origin turns about that point and each rotation grows by 90°. **F** flips the whole set to the other side about the vertical line through that centre: each origin's x is mirrored, its rotation negated, its side swapped.
+- Placement checks run for each part against the parts not in the set.
+- Releasing publishes one `FootprintMoved` per part that changed, then one reroute covering the union of their signal nets. It is one undo entry.
+- The selection panel lists the parts in the set and the count; the Inspector shows the first one.
+
+### 11.4 Placement score
+- `pcb_core::placement::ScoreIndex::build(board)` holds `score: PlacementScore { wire_mm, crossings }` over the signal nets with two or more pads and fewer than 40, and `with_moved(board, moved)` gives the score with some parts at new poses:
+  - `wire_mm`: the sum, over nets, of the length of the minimum spanning tree (Prim) over the net's pad centres. Tracks are ignored, so the score measures placement, not routing.
+  - `crossings`: how many pairs of those tree edges, from different nets, cross (proper intersection; touching ends do not count).
+- The viewer shows the board's score in the bottom-right of the canvas: `Wire 412.3 mm  Crossings 37`. While dragging it shows the score with the ghost applied and the change in brackets, green when lower and red when higher: `Wire 399.9 mm (−12.4)  Crossings 34 (−3)`.
+- The score is cached per head seq. During a drag, only the edges of the moved parts' nets are recomputed, and only they are tested against the others.
+
+### 11.5 Before/after comparison per reroute
+- For every stage, the viewer computes `RouteMetrics { track_mm, vias, unrouted_nets, drc }` on the board as it was just before `StageStarted` and as it is at `StageCompleted`:
+  - `track_mm`: total length of all segments; `vias`: via count; `unrouted_nets`: signal nets with at least one airwire; `drc`: the count from the latest `DrcReported` at that point (11.9), or `—` when none.
+- The Router panel shows a **Last reroute** table for the latest completed stage: a row per metric with before, after and the change (green better, red worse). The heading names what caused it: `after moving J2, U3` when the stage's start follows viewer or Claude moves with no other stage between them, otherwise the stage label.
+- The table follows the timeline cursor: it shows the latest stage completed at or before the cursor.
+
+### 11.6 Net classes
+- A `NetClass { name, pattern, trace_width_mm, clearance_mm, via_diameter_mm, via_drill_mm }`. `pattern` is a comma-separated list of net-name globs (`*` any run, `?` one character, case-insensitive, matched against the full name and against the part after the last `/`). The special pattern `@power` matches every power-named net.
+- `RouteOptions` and `RouteConfig` gain `net_classes: Vec<NetClass>`. A net uses the first class whose pattern matches; nets with no match use the run's default width, clearance and via sizes.
+- The router builds one obstacle map per distinct (width, clearance, via size) in use, so each net keeps exactly its own clearance from everything else: a cell is blocked for a net when that net's track there would come closer than the larger of the two clearances to another net's copper. Tracks and vias are created with the class sizes.
+- The viewer's Routing parameters section has a **Net classes** table (add, remove, edit name, pattern and the four sizes). It is persisted, sent with every `RerouteNets`, and used by the embedded router. The default list is one class: `Power`, `@power`, 0.4 mm track, 0.2 mm clearance, 0.8/0.4 mm via.
+
+### 11.7 Locks
+- `TrackSegment`, `Via` and `Footprint` gain `#[serde(default)] locked: bool`. The KiCad parser reads `(locked yes)` / the `locked` flag and the writer writes it. The sync daemon reads it from KiCad.
+- New event `ItemsLocked { segments: Vec<ItemId>, vias: Vec<ItemId>, footprints: Vec<String>, locked: bool }` sets or clears the flag; unknown IDs are ignored.
+- Locked copper is never removed by a rip-up: `NetRippedUp` removes only the net's unlocked segments and vias (in `BoardHistory`, in the bridge and in KiCad), and the router keeps locked copper as part of the net it routes (11.8) and as an obstacle for every other net.
+- Locked footprints cannot be dragged, rotated or flipped in the viewer (`Locked` issue, always refused) and are not moved by group gestures.
+- Viewer: the Inspector has a **Lock**/**Unlock** button for the selected track, via, footprint or net (a net locks all its current segments and vias). Locked tracks and vias are drawn with a small padlock mark at their midpoint when zoomed in past 8 px/mm, and locked parts show a padlock beside their reference.
+- Embedded mode publishes `ItemsLocked` to its own history; remote mode sends it as `PublishEvent`. The sync daemon applies it to KiCad (one commit, `pcb-live lock`).
+
+### 11.8 Reroute only what broke
+- `RouteOptions` and `RouteConfig` gain `keep_valid_copper: bool` (default false: the old behaviour, which rips up whole nets).
+- With it on, for each net to route the router keeps the net's existing copper except:
+  1. unlocked segments and vias that violate clearance (with the larger of the two nets' class clearances) against other nets' copper or pads;
+  2. unlocked items in a connected group of the net's copper that touches no pad of the net;
+  3. unlocked dead ends: repeatedly, a segment with an end that touches no other copper of the net and no pad of the net.
+  Items are connected when a segment end lies within half the wider width of another segment, inside a via's diameter, or inside a pad of the net.
+- A neighbouring net whose unlocked copper now violates clearance against the nets being routed (for example a track a moved part's pad now sits on) is pruned the same way and routed in the same run.
+- The removed items are emitted as `SegmentRemoved` and `ViaRemoved` (not `NetRippedUp`) before the net is routed. The router then joins the net's remaining groups (each pad and each kept piece of copper belongs to one group): it starts from the group nearest the net's centre and routes to the other groups, using any cell of a group's pads or kept copper as a target.
+- A net whose copper already joins all its pads after pruning is counted as routed with no new copper.
+- Viewer moves send `keep_valid_copper: true` (the **Reroute only broken copper** checkbox, default on, persisted). Start Route and the MCP tools keep the default unless asked: `pcb_run_route_stage` and `pcb_move_footprint` gain an optional `keep_valid_copper` argument.
+
+### 11.9 DRC markers
+- `pcb_router::drc::check_board(board, cfg) -> Vec<DrcMarker>` checks the whole board with a uniform-grid broad phase (cells of 2 mm): copper clearance between items of different nets on a shared layer (the larger of the two nets' class clearances), and tracks and vias closer than `edge_clearance_mm` to the board outline (pads are left out: connectors sit on the edge by design). Pad-to-pad pairs are not checked (footprint geometry). `DrcMarker { kind: Clearance | Edge, a: ItemId, b: Option<ItemId>, layer: LayerId, at: [f64; 2], gap_mm, required_mm }`.
+- New event `DrcReported { stage_id: Option<String>, markers: Vec<DrcMarker> }`. Every router run (embedded and bridge) emits it just before `StageCompleted`, for the whole board, and `drc_violations` in `StageCompleted` becomes the number of markers. `StateMeta` gains `#[serde(default)] drc: Option<(u64, Vec<DrcMarker>)>` (seq and markers of the latest report). A `BoardLoaded` clears it.
+- New command `RunDrc { options: Option<RouteOptions> }`: the bridge checks its head board and publishes `DrcReported` with `stage_id: None`. The viewer's **Run DRC** button sends it in remote mode; in embedded mode it runs the check on a worker thread (native) or inline (web) and publishes the result to its own history.
+- Viewer: markers are drawn as red rings with a cross at `at`, on top of everything, while the **DRC** layer row in the Layers panel is ticked (default on). The Inspector's **DRC** section lists them (`Clearance F.Cu 0.08/0.127 mm P3 ↔ P4`); clicking a row centres the view on it and selects item `a`.
+
+### 11.10 Placement suggestions from Claude Code
+- New MCP tool `pcb_suggest_placement { id, reference, x_mm, y_mm, rotation_deg, layer?, reason }` (layer `F.Cu`/`B.Cu`, default the part's current side) emits `PlacementSuggested { id, reference, x_mm, y_mm, rotation_deg, layer, reason }`. A second suggestion with the same `id` replaces the first. The tool returns the suggestion's placement issues and its score change.
+- New event `PlacementSuggestionResolved { id, accepted: bool }`. `StateMeta` gains `#[serde(default)] suggestions: BTreeMap<String, SuggestionState { ..the suggestion.., seq, status: Pending | Accepted | Rejected }>`. A `BoardLoaded` clears them.
+- Viewer: pending suggestions are drawn as violet dashed ghosts (pads and courtyard) with an arrow from the part's current origin and a badge with the reason. The Inspector's **Suggestions** section lists pending ones with **Accept**, **Reject**, and **Accept all**/**Reject all**. Accept is a viewer move (with placement checks, reroute and an undo entry) followed by `PlacementSuggestionResolved { accepted: true }`; Reject publishes `accepted: false`.
+- `pcb_get_board_summary` gains `suggestions` (each with its status), `placement_score` and `overlaps` (pairs of footprints whose courtyards overlap). This is Section 6.2's tool list plus `pcb_suggest_placement`: seven tools.
+
+### 11.11 Find, and net highlight on hover
+- The toolbar has a **Find** box. Enter searches, case-insensitively: an exact footprint reference first, then an exact net name, then the first footprint reference or net name that starts with the text. A footprint is selected and centred (zoom kept unless it does not fit, then fitted with 20% margin); a net is selected and its pads and copper are fitted. No match shows a notice.
+- Hovering a pad, track or via lightly highlights its whole net (its copper at full brightness, others unchanged, airwires of the net brighter) while nothing on that net is selected. Plane nets are not highlighted on hover.
+
+### 11.12 Bottom view
+- A **Bottom view** toolbar toggle (shortcut **B**) shows the board as seen from underneath: the canvas mirrors x about the view centre, B.Cu becomes the active layer when the toggle turns on (and F.Cu when it turns off), and B-side drawings are bright. Every gesture works in this view; board coordinates shown and published are unchanged. In bottom view, F flips about the same board line and R turns the part clockwise on screen (still +90° in board terms).
+
+### 11.13 Phone and tablet (web viewer)
+- Touch: one-finger drag on a part (or a selected part's box) moves it; one-finger drag elsewhere pans; two-finger pinch zooms about the pinch centre. Mouse: left-drag on empty board also pans (Shift+left-drag draws a selection box), so panning no longer needs Space or the middle button (both still work).
+- The Inspector shows **Rotate 90°**, **Flip**, **Undo** and **Redo** buttons for the selected part(s), so every keyboard action has a button.
+- On the web, the default WebSocket URL is `ws://<page host>:9420` (the host the page was served from), not `127.0.0.1`.
+- `pcb-bridge --host 0.0.0.0` listens on every interface. The bridge has no authentication: only use it on a trusted network or a VPN such as Tailscale. The web viewer is served with `trunk serve --address 0.0.0.0` from `crates/pcb-viewer`.
+- Below 700 px of window width, the viewer starts with the side panels closed (they open from the View menu).

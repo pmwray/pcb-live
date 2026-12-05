@@ -29,6 +29,10 @@ old SWIG `pcbnew` bindings.
   `pcb_move_footprint` is moved in KiCad too, and flipped if its side
   changed. A burst of moves, such as a drag, becomes one commit, written once
   the bridge has been quiet for 0.1 s.
+- **Locks.** The snapshot carries KiCad's lock flags on tracks, vias and
+  footprints. An `ItemsLocked` from the viewer or Claude is written to KiCad
+  as one commit, "pcb-live lock" or "pcb-live unlock". A rip-up never removes
+  locked copper, in the bridge or in KiCad.
 - **Zone refills.** After each commit, KiCad refills its zones. The daemon
   sends the new fills to the bridge as `ZonesRefilled`, so the ratsnest and
   the viewer show the copper as poured now. Turn this off with

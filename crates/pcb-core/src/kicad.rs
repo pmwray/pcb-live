@@ -558,6 +558,7 @@ fn parse_footprint(v: &Value, layers: &LayerCtx, nets: &mut NetTable) -> Footpri
         layer,
         pads,
         graphics,
+        locked: is_locked(v),
     };
     fp.recompute_pads();
     fp
@@ -615,6 +616,12 @@ fn item_identity(uuid: Option<String>, fallback: impl FnOnce() -> String) -> (It
     }
 }
 
+/// `(locked yes)` (KiCad 7+) or a bare `locked` atom (older files).
+fn is_locked(v: &Value) -> bool {
+    child_text(v, "locked").is_some_and(|t| t == "yes")
+        || elems(v).into_iter().skip(1).any(|e| head_of(e).is_none() && atom(e).is_some_and(|a| a == "locked"))
+}
+
 fn layer_of(v: &Value) -> LayerId {
     child_text(v, "layer")
         .and_then(|n| LayerId::from_kicad_name(&n))
@@ -638,6 +645,7 @@ fn parse_segment(v: &Value, nets: &mut NetTable) -> TrackSegment {
         start,
         end,
         width_mm,
+        locked: is_locked(v),
     }
 }
 
@@ -662,6 +670,7 @@ fn parse_arc_track(v: &Value, nets: &mut NetTable) -> Vec<TrackSegment> {
             start: w[0],
             end: w[1],
             width_mm,
+            locked: is_locked(v),
         })
         .collect()
 }
@@ -695,6 +704,7 @@ fn parse_via(v: &Value, nets: &mut NetTable) -> Via {
         drill_mm,
         start_layer,
         end_layer,
+        locked: is_locked(v),
     }
 }
 
@@ -1039,6 +1049,9 @@ pub fn write_kicad_pcb(board: &BoardSnapshot) -> String {
         if let Some(u) = &fp.kicad_uuid {
             o.push_str(&format!("\t\t(uuid {})\n", quote(u)));
         }
+        if fp.locked {
+            o.push_str("\t\t(locked yes)\n");
+        }
         o.push_str(&format!(
             "\t\t(at {} {} {})\n\t\t(property \"Reference\" {})\n\t\t(property \"Value\" {})\n",
             fmt_num(fp.position[0]),
@@ -1075,9 +1088,11 @@ pub fn write_kicad_pcb(board: &BoardSnapshot) -> String {
         o.push_str("\t)\n");
     }
     let uuid = |id: ItemId, k: &Option<String>| k.clone().unwrap_or_else(|| synthetic_uuid(id));
+    let lock = |l: bool| if l { "\t\t(locked yes)\n" } else { "" };
     for s in board.segments.values() {
         o.push_str(&format!(
-            "\t(segment\n\t\t(start {} {})\n\t\t(end {} {})\n\t\t(width {})\n\t\t(layer {})\n\t\t(net {})\n\t\t(uuid {})\n\t)\n",
+            "\t(segment\n{}\t\t(start {} {})\n\t\t(end {} {})\n\t\t(width {})\n\t\t(layer {})\n\t\t(net {})\n\t\t(uuid {})\n\t)\n",
+            lock(s.locked),
             fmt_num(s.start[0]),
             fmt_num(s.start[1]),
             fmt_num(s.end[0]),
@@ -1090,7 +1105,8 @@ pub fn write_kicad_pcb(board: &BoardSnapshot) -> String {
     }
     for v in board.vias.values() {
         o.push_str(&format!(
-            "\t(via\n\t\t(at {} {})\n\t\t(size {})\n\t\t(drill {})\n\t\t(layers {})\n\t\t(net {})\n\t\t(uuid {})\n\t)\n",
+            "\t(via\n{}\t\t(at {} {})\n\t\t(size {})\n\t\t(drill {})\n\t\t(layers {})\n\t\t(net {})\n\t\t(uuid {})\n\t)\n",
+            lock(v.locked),
             fmt_num(v.position[0]),
             fmt_num(v.position[1]),
             fmt_num(v.diameter_mm),
