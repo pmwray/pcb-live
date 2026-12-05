@@ -653,12 +653,11 @@ impl ViewerState {
         for s in b.segments.values() {
             used.insert(s.layer);
         }
+        // A via's end layers only: a through-via spans every copper slot,
+        // including inner layers a 2- or 4-layer board does not have.
         for v in b.vias.values() {
-            for l in COPPER_LAYERS {
-                if v.on_layer(l) {
-                    used.insert(l);
-                }
-            }
+            used.insert(v.start_layer);
+            used.insert(v.end_layer);
         }
         COPPER_LAYERS.into_iter().filter(|l| used.contains(l)).collect()
     }

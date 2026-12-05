@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
-# Milestone 4 adds pcb-bridge here.
-members = ["crates/pcb-core", "crates/pcb-router", "crates/pcb-viewer"]
+members = ["crates/pcb-core", "crates/pcb-router", "crates/pcb-viewer", "crates/pcb-bridge"]
 # The vendored KiCadRoutingTools keeps its own Cargo project (build_router.py
 # builds the Python extension from it); pcb-router uses it as a path dependency.
 exclude = ["vendor"]
