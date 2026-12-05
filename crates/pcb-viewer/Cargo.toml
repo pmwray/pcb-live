@@ -1,0 +1,20 @@
+[package]
+name = "pcb-viewer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "pcb-live viewer: craft-ui + egui, native and wasm32"
+
+[dependencies]
+pcb-core.workspace = true
+egui.workspace = true
+eframe.workspace = true
+craft-ui = { workspace = true, features = ["serde"] }
+ewebsock.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures.workspace = true
+web-sys.workspace = true

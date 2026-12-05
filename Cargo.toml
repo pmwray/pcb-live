@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 # Later milestones add pcb-viewer, pcb-router and pcb-bridge here.
-members = ["crates/pcb-core"]
+members = ["crates/pcb-core", "crates/pcb-viewer"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,7 +12,10 @@ license = "MIT"
 [workspace.dependencies]
 egui = "0.36"
 eframe = { version = "0.36", default-features = false, features = ["default_fonts", "glow", "persistence"] }
-craft-ui = { git = "https://github.com/storytold/craft-libs", tag = "v0.1.0" }
+# craft-libs v0.1.0 (egui 0.36). The v0.1.0 tag was never pushed to GitHub, so this pins
+# the commit of `release/first-tag` ("Prepare the first coordinated craft-libs release"),
+# which craft-libs' README describes as the equivalent `rev` form of the tag.
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "244367fbafa13c08c69deacd729fec669f6487d1" }
 ewebsock = "0.8"
 rstar = "0.12"
 serde = { version = "1.0", features = ["derive"] }
@@ -24,3 +27,6 @@ tokio-tungstenite = "0.26"
 futures-util = "0.3"
 clap = { version = "4", features = ["derive"] }
 pcb-core = { path = "crates/pcb-core" }
+# wasm32 entry point for pcb-viewer (Trunk).
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement"] }

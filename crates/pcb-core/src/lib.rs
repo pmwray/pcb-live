@@ -30,6 +30,7 @@ pub use events::{
 pub use history::{BoardHistory, BoardState, HistoryError, SNAPSHOT_INTERVAL};
 pub use kicad::{parse_kicad_pcb, write_kicad_pcb, ParseError};
 pub use model::{
+    COPPER_LAYERS,
     BoardSnapshot, Footprint, ItemId, LayerId, NetId, Pad, PadShape, TrackSegment, Via,
 };
 pub use ratsnest::{compute_ratsnest, Airwire};

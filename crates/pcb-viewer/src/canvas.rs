@@ -1,0 +1,651 @@
+//! The PCB canvas: toolbar, culled layer-ordered painting, zoom/pan,
+//! selection and hover tooltips (SPEC 5.1).
+
+use egui::{
+    pos2, vec2, Align2, Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, Sense,
+    Shape, Stroke, StrokeKind, Ui,
+};
+use pcb_core::transform::local_to_board;
+use pcb_core::{LayerId, NetId, Pad, PadShape, SpatialItem, TrackSegment, Via};
+
+use crate::state::{DiffMode, SourceMode, ViewerState};
+use crate::theme;
+
+/// Board <-> screen mapping for one frame.
+#[derive(Clone, Copy)]
+struct View {
+    rect: Rect,
+    center: [f64; 2],
+    zoom: f32,
+}
+
+impl View {
+    fn screen_of(&self, p: [f64; 2]) -> Pos2 {
+        let c = self.rect.center();
+        pos2(
+            c.x + ((p[0] - self.center[0]) as f32) * self.zoom,
+            c.y + ((p[1] - self.center[1]) as f32) * self.zoom,
+        )
+    }
+
+    fn board_of(&self, s: Pos2) -> [f64; 2] {
+        let c = self.rect.center();
+        [
+            self.center[0] + ((s.x - c.x) / self.zoom) as f64,
+            self.center[1] + ((s.y - c.y) / self.zoom) as f64,
+        ]
+    }
+
+    fn visible(&self) -> ([f64; 2], [f64; 2]) {
+        (self.board_of(self.rect.min), self.board_of(self.rect.max))
+    }
+
+    fn len(&self, mm: f64) -> f32 {
+        mm as f32 * self.zoom
+    }
+}
+
+const MIN_ZOOM: f32 = 0.5;
+const MAX_ZOOM: f32 = 2000.0;
+const WAVEFRONT_FADE_S: f64 = 0.3;
+
+pub fn show(ui: &mut Ui, st: &mut ViewerState) {
+    toolbar(ui, st);
+    ui.separator();
+    let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+    let rect = response.rect;
+    if rect.width() < 2.0 || rect.height() < 2.0 {
+        return;
+    }
+    let time = ui.input(|i| i.time);
+
+    if st.camera.fit_pending {
+        fit(st, rect);
+    }
+
+    // ----- navigation ------------------------------------------------------
+    let space = ui.input(|i| i.key_down(Key::Space));
+    if response.hovered() {
+        let (scroll, zoom_delta, hover) =
+            ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta(), i.pointer.hover_pos()));
+        let factor = (scroll * 0.0015).exp() * zoom_delta;
+        if (factor - 1.0).abs() > 1e-4 {
+            if let Some(h) = hover {
+                let view = View { rect, center: st.camera.center, zoom: st.camera.zoom };
+                let anchor = view.board_of(h);
+                let z = (st.camera.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+                let c = rect.center();
+                st.camera.zoom = z;
+                st.camera.center = [
+                    anchor[0] - ((h.x - c.x) / z) as f64,
+                    anchor[1] - ((h.y - c.y) / z) as f64,
+                ];
+            }
+        }
+    }
+    let panning = response.dragged_by(PointerButton::Middle)
+        || (space && response.dragged_by(PointerButton::Primary));
+    if panning {
+        let d = response.drag_delta();
+        st.camera.center[0] -= (d.x / st.camera.zoom) as f64;
+        st.camera.center[1] -= (d.y / st.camera.zoom) as f64;
+    }
+    let view = View {
+        rect,
+        center: st.camera.center,
+        zoom: st.camera.zoom,
+    };
+
+    // ----- paint -----------------------------------------------------------
+    let painter = painter.with_clip_rect(rect);
+    painter.rect_filled(rect, CornerRadius::ZERO, theme::CANVAS_BG);
+    paint_outline_and_grid(&painter, &view, st);
+    paint_copper(&painter, &view, st);
+    paint_ratsnest(&painter, &view, st);
+    let fading = paint_wavefront(&painter, &view, st, time);
+    let badges = paint_annotations(&painter, &view, st);
+    if fading {
+        ui.ctx().request_repaint();
+    }
+
+    // ----- hover and selection ---------------------------------------------
+    let hover = response.hover_pos();
+    let tol = (5.0 / view.zoom) as f64;
+    let hovered_item = hover.and_then(|h| {
+        let b = &st.history.state().board;
+        st.history
+            .index()
+            .hit_test(b, view.board_of(h), tol, None)
+    });
+    if response.clicked() && !space {
+        let badge = hover.and_then(|h| badges.iter().find(|(r, _)| r.contains(h)).map(|(_, id)| id.clone()));
+        if let Some(id) = badge {
+            st.selection = crate::state::Selection {
+                annotation: Some(id),
+                ..Default::default()
+            };
+        } else {
+            st.select_item(hovered_item);
+        }
+    }
+    if let (Some(h), Some(item)) = (hover, hovered_item) {
+        if !panning {
+            let text = tooltip_text(st, item, view.board_of(h));
+            response.on_hover_text_at_pointer(text);
+        }
+    }
+
+    // ----- cursor readout --------------------------------------------------
+    if let Some(h) = hover {
+        let mut p = view.board_of(h);
+        if st.grid_snap {
+            let g = grid_step(view.zoom);
+            p = [(p[0] / g).round() * g, (p[1] / g).round() * g];
+        }
+        painter.text(
+            rect.left_bottom() + vec2(8.0, -8.0),
+            Align2::LEFT_BOTTOM,
+            format!("{:.3}, {:.3} mm   zoom {:.1} px/mm", p[0], p[1], view.zoom),
+            FontId::monospace(11.0),
+            Color32::from_gray(170),
+        );
+    }
+}
+
+fn toolbar(ui: &mut Ui, st: &mut ViewerState) {
+    let time = ui.input(|i| i.time);
+    ui.horizontal_wrapped(|ui| {
+        let (label, color) = st.connection_label();
+        egui::Frame::new()
+            .fill(theme::alpha(color, 0.25))
+            .stroke(Stroke::new(1.0, color))
+            .corner_radius(CornerRadius::same(9))
+            .inner_margin(egui::Margin::symmetric(8, 2))
+            .show(ui, |ui| {
+                ui.colored_label(color, label);
+            });
+
+        ui.add(egui::TextEdit::singleline(&mut st.ws_url).desired_width(170.0))
+            .on_hover_text("pcb-bridge WebSocket URL");
+        if st.link.is_some() {
+            if ui.button("Disconnect").clicked() {
+                st.disconnect(time);
+            }
+        } else if ui.button("Connect").clicked() {
+            let ctx = ui.ctx().clone();
+            st.connect(&ctx, time);
+        }
+        if st.mode == SourceMode::Remote && st.link.is_none() && ui.button("Demo").clicked() {
+            st.start_demo(time);
+        }
+        ui.separator();
+
+        let mut follow = st.follow_live;
+        if ui.toggle_value(&mut follow, "Follow Live").changed() {
+            st.follow_live = follow;
+            if follow {
+                st.history.follow_live();
+            }
+        }
+
+        let stages = st.history.head().meta.stages.clone();
+        let current = match st.diff {
+            DiffMode::Off => "Diff: off".to_string(),
+            DiffMode::LatestStage => "Diff: latest stage".to_string(),
+            DiffMode::Stage(i) => format!(
+                "Diff: {}",
+                stages.get(i).map_or("?", |s| s.label.as_str())
+            ),
+        };
+        egui::ComboBox::from_id_salt("diff-vs-stage")
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut st.diff, DiffMode::Off, "Off");
+                ui.selectable_value(&mut st.diff, DiffMode::LatestStage, "Latest stage");
+                for (i, s) in stages.iter().enumerate() {
+                    ui.selectable_value(
+                        &mut st.diff,
+                        DiffMode::Stage(i),
+                        format!("{} (from #{})", s.label, s.started_seq),
+                    );
+                }
+            });
+
+        if ui.button("Fit").on_hover_text("Fit to board").clicked() {
+            st.camera.fit_pending = true;
+        }
+        ui.toggle_value(&mut st.grid_snap, "Grid snap");
+    });
+}
+
+fn fit(st: &mut ViewerState, rect: Rect) {
+    let Some((lo, hi)) = st.history.state().board.bounds() else {
+        return;
+    };
+    let w = (hi[0] - lo[0]).max(1.0) as f32;
+    let h = (hi[1] - lo[1]).max(1.0) as f32;
+    let zoom = ((rect.width() - 40.0) / w).min((rect.height() - 40.0) / h);
+    st.camera.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+    st.camera.center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+    st.camera.fit_pending = false;
+}
+
+/// Grid spacing (mm) that keeps lines at least ~12 px apart.
+fn grid_step(zoom: f32) -> f64 {
+    for s in [0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 25.0, 50.0, 100.0] {
+        if s as f32 * zoom >= 12.0 {
+            return s;
+        }
+    }
+    100.0
+}
+
+fn is_convex(pts: &[Pos2]) -> bool {
+    let n = pts.len();
+    if n < 4 {
+        return n == 3;
+    }
+    let mut sign = 0.0f32;
+    for i in 0..n {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        let c = pts[(i + 2) % n];
+        let cross = (b - a).x * (c - b).y - (b - a).y * (c - b).x;
+        if cross.abs() > 1e-3 {
+            if sign == 0.0 {
+                sign = cross.signum();
+            } else if cross.signum() != sign {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn paint_outline_and_grid(p: &egui::Painter, v: &View, st: &ViewerState) {
+    let board = &st.history.state().board;
+    let outline: Vec<Pos2> = board.outline.iter().map(|q| v.screen_of(*q)).collect();
+    if outline.len() >= 3 && is_convex(&outline) {
+        p.add(Shape::convex_polygon(outline.clone(), theme::BOARD_FILL, Stroke::NONE));
+    }
+    if st.layers.show_grid {
+        let g = grid_step(v.zoom);
+        let (lo, hi) = v.visible();
+        let stroke = Stroke::new(1.0, theme::GRID);
+        let major = Stroke::new(1.0, theme::alpha(theme::GRID, 0.6));
+        let mut x = (lo[0] / g).floor() * g;
+        let mut n = 0;
+        while x <= hi[0] && n < 2000 {
+            let s = if ((x / (g * 10.0)).round() * g * 10.0 - x).abs() < g * 1e-3 { major } else { stroke };
+            p.vline(v.screen_of([x, 0.0]).x, v.rect.y_range(), s);
+            x += g;
+            n += 1;
+        }
+        let mut y = (lo[1] / g).floor() * g;
+        n = 0;
+        while y <= hi[1] && n < 2000 {
+            let s = if ((y / (g * 10.0)).round() * g * 10.0 - y).abs() < g * 1e-3 { major } else { stroke };
+            p.hline(v.rect.x_range(), v.screen_of([0.0, y]).y, s);
+            y += g;
+            n += 1;
+        }
+    }
+    if outline.len() >= 2 && st.layers.is_visible(LayerId::EdgeCuts) {
+        p.add(Shape::closed_line(
+            outline,
+            Stroke::new(1.5, theme::layer_color(LayerId::EdgeCuts)),
+        ));
+    }
+}
+
+/// Alpha and glow for an item given diff mode and the selected net.
+struct Look {
+    alpha: f32,
+    glow: bool,
+    selected: bool,
+}
+
+fn look(st: &ViewerState, base: Option<u64>, item: SpatialItem, net: NetId, layer_alpha: f32) -> Look {
+    let selected = st.selected_net().is_some_and(|n| n == net && n != 0);
+    match base {
+        Some(b) => {
+            let new = st.item_created(item).is_some_and(|s| s > b);
+            Look {
+                alpha: if new { 1.0 } else { 0.25 * layer_alpha.max(0.4) },
+                glow: new,
+                selected,
+            }
+        }
+        None => Look {
+            alpha: if selected { 1.0 } else { layer_alpha },
+            glow: false,
+            selected,
+        },
+    }
+}
+
+fn tint(c: Color32, look: &Look) -> Color32 {
+    let c = if look.selected { c.lerp_to_gamma(theme::HIGHLIGHT, 0.45) } else { c };
+    theme::alpha(c, look.alpha)
+}
+
+fn draw_segment(p: &egui::Painter, v: &View, s: &TrackSegment, color: Color32, glow: bool) {
+    let a = v.screen_of(s.start);
+    let b = v.screen_of(s.end);
+    let w = v.len(s.width_mm).max(1.0);
+    if glow {
+        p.line_segment([a, b], Stroke::new(w + 6.0, theme::alpha(theme::GLOW, 0.3)));
+    }
+    p.line_segment([a, b], Stroke::new(w, color));
+    if w > 3.0 {
+        p.circle_filled(a, w / 2.0, color);
+        p.circle_filled(b, w / 2.0, color);
+    }
+}
+
+fn pad_polygon(v: &View, pad: &Pad, grow: f64) -> Vec<Pos2> {
+    let hw = pad.size_mm[0] / 2.0 + grow;
+    let hh = pad.size_mm[1] / 2.0 + grow;
+    [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]
+        .into_iter()
+        .map(|c| v.screen_of(local_to_board(pad.position, pad.rotation_deg, c)))
+        .collect()
+}
+
+fn draw_pad(p: &egui::Painter, v: &View, pad: &Pad, color: Color32, glow: bool) {
+    let c = v.screen_of(pad.position);
+    let r = v.len(pad.size_mm[0].min(pad.size_mm[1]) / 2.0).max(1.0);
+    if glow {
+        p.circle_filled(c, r + 4.0 + v.len(pad.size_mm[0].max(pad.size_mm[1]) / 2.0) * 0.3, theme::alpha(theme::GLOW, 0.25));
+    }
+    match pad.shape {
+        PadShape::Circle => {
+            p.circle_filled(c, r, color);
+        }
+        PadShape::Oval if (pad.size_mm[0] - pad.size_mm[1]).abs() > 1e-6 => {
+            // Capsule: a rectangle between two end circles along the long axis.
+            let long_x = pad.size_mm[0] > pad.size_mm[1];
+            let half = (pad.size_mm[0].max(pad.size_mm[1]) - pad.size_mm[0].min(pad.size_mm[1])) / 2.0;
+            let (e1, e2) = if long_x { ([-half, 0.0], [half, 0.0]) } else { ([0.0, -half], [0.0, half]) };
+            let a = v.screen_of(local_to_board(pad.position, pad.rotation_deg, e1));
+            let b = v.screen_of(local_to_board(pad.position, pad.rotation_deg, e2));
+            p.line_segment([a, b], Stroke::new(r * 2.0, color));
+            p.circle_filled(a, r, color);
+            p.circle_filled(b, r, color);
+        }
+        _ => {
+            p.add(Shape::convex_polygon(pad_polygon(v, pad, 0.0), color, Stroke::NONE));
+        }
+    }
+}
+
+fn draw_via(p: &egui::Painter, v: &View, via: &Via, ring: Color32, glow: bool) {
+    let c = v.screen_of(via.position);
+    let r = v.len(via.diameter_mm / 2.0).max(1.5);
+    if glow {
+        p.circle_filled(c, r + 4.0, theme::alpha(theme::GLOW, 0.3));
+    }
+    p.circle_filled(c, r, ring);
+    p.circle_filled(c, v.len(via.drill_mm / 2.0).max(0.75), theme::DRILL);
+}
+
+fn paint_copper(p: &egui::Painter, v: &View, st: &ViewerState) {
+    let state = st.history.state();
+    let board = &state.board;
+    let index = st.history.index();
+    let (lo, hi) = v.visible();
+    let items = index.query_rect(lo, hi);
+    let base = st.diff_base();
+    let active = st.layers.active;
+
+    // Non-active copper layers bottom-up at 0.35, then the active layer at 0.95.
+    let mut order: Vec<LayerId> = st.board_layers().into_iter().rev().filter(|l| *l != active).collect();
+    order.push(active);
+    for layer in order {
+        if !st.layers.is_visible(layer) {
+            continue;
+        }
+        let layer_alpha = if layer == active { 0.95 } else { 0.35 };
+        let color = theme::layer_color(layer);
+        for item in &items {
+            if let SpatialItem::Segment(id) = item {
+                if let Some(s) = board.segments.get(id) {
+                    if s.layer == layer {
+                        let lk = look(st, base, *item, s.net_id, layer_alpha);
+                        draw_segment(p, v, s, tint(color, &lk), lk.glow);
+                    }
+                }
+            }
+        }
+    }
+
+    // Pads and vias above all copper.
+    for item in &items {
+        match item {
+            SpatialItem::Pad(id) => {
+                let Some(pad) = index.find_pad(board, *id) else { continue };
+                let copper: Vec<LayerId> = pad.copper_layers().collect();
+                let tht = copper.len() > 1;
+                let shown = copper.iter().any(|l| st.layers.is_visible(*l));
+                if !shown {
+                    continue;
+                }
+                let on_active = copper.contains(&active);
+                let base_color = if tht {
+                    theme::THT_PAD
+                } else {
+                    theme::layer_color(copper.first().copied().unwrap_or(LayerId::FCu))
+                };
+                let lk = look(st, base, *item, pad.net_id, if on_active || tht { 0.9 } else { 0.5 });
+                draw_pad(p, v, pad, tint(base_color, &lk), lk.glow);
+                if tht {
+                    p.circle_filled(v.screen_of(pad.position), v.len(pad.size_mm[0].min(pad.size_mm[1]) * 0.3).max(0.75), theme::DRILL);
+                }
+            }
+            SpatialItem::Via(id) => {
+                let Some(via) = board.vias.get(id) else { continue };
+                let shown = pcb_core::COPPER_LAYERS
+                    .iter()
+                    .any(|l| via.on_layer(*l) && st.layers.is_visible(*l));
+                if !shown {
+                    continue;
+                }
+                let lk = look(st, base, *item, via.net_id, 0.9);
+                draw_via(p, v, via, tint(theme::VIA_RING, &lk), lk.glow);
+            }
+            SpatialItem::Segment(_) => {}
+        }
+    }
+
+    // Selected item outline.
+    if let Some(item) = st.selection.item {
+        let stroke = Stroke::new(2.0, theme::HIGHLIGHT);
+        match item {
+            SpatialItem::Pad(id) => {
+                if let Some(pad) = index.find_pad(board, id) {
+                    let poly = pad_polygon(v, pad, 0.05);
+                    p.add(Shape::closed_line(poly, stroke));
+                }
+            }
+            SpatialItem::Via(id) => {
+                if let Some(via) = board.vias.get(&id) {
+                    p.circle_stroke(v.screen_of(via.position), v.len(via.diameter_mm / 2.0) + 3.0, stroke);
+                }
+            }
+            SpatialItem::Segment(id) => {
+                if let Some(s) = board.segments.get(&id) {
+                    p.line_segment([v.screen_of(s.start), v.screen_of(s.end)], Stroke::new(1.0, Color32::BLACK));
+                }
+            }
+        }
+    }
+    if let Some(fp) = st.selection.footprint.as_ref().and_then(|r| board.footprints.get(r)) {
+        let mut r = Rect::NOTHING;
+        for pad in &fp.pads {
+            let (a, b) = pad.bounds();
+            r = r.union(Rect::from_two_pos(v.screen_of(a), v.screen_of(b)));
+        }
+        if r.is_positive() {
+            p.rect_stroke(r.expand(4.0), CornerRadius::same(2), Stroke::new(1.0, theme::alpha(theme::HIGHLIGHT, 0.7)), StrokeKind::Outside);
+            p.text(r.left_top() - vec2(0.0, 4.0), Align2::LEFT_BOTTOM, &fp.reference, FontId::proportional(12.0), theme::HIGHLIGHT);
+        }
+    }
+}
+
+/// Nets with this many pads or more count as plane nets, whose airwires are
+/// hidden unless "plane ratsnest" is on (planes are not modelled).
+const PLANE_NET_PADS: usize = 40;
+
+/// Power-style net names (GND, +3V3, VCC, ...) also count as plane nets.
+pub fn is_power_name(name: &str) -> bool {
+    let n = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
+    n.starts_with('+')
+        || ["GND", "AGND", "DGND", "VCC", "VDD", "VSS", "VEE"]
+            .iter()
+            .any(|p| n == *p || n.starts_with(&format!("{p}_")))
+}
+
+fn paint_ratsnest(p: &egui::Painter, v: &View, st: &mut ViewerState) {
+    if !st.layers.show_ratsnest {
+        return;
+    }
+    let show_planes = st.layers.show_plane_ratsnest;
+    let pads_per_net: std::collections::BTreeMap<NetId, usize> =
+        st.net_stats().iter().map(|(n, s)| (*n, s.pads)).collect();
+    let selected = st.selected_net();
+    let plane_names: std::collections::BTreeSet<NetId> = st
+        .history
+        .state()
+        .board
+        .nets
+        .iter()
+        .filter(|(_, n)| is_power_name(n))
+        .map(|(id, _)| *id)
+        .collect();
+    let rn = st.history.ratsnest();
+    let (lo, hi) = v.visible();
+    let stroke = Stroke::new(1.0, theme::alpha(theme::RATSNEST, 0.7));
+    let sel_stroke = Stroke::new(1.5, theme::HIGHLIGHT);
+    for (net, wires) in rn {
+        let plane = pads_per_net.get(net).copied().unwrap_or(0) >= PLANE_NET_PADS
+            || plane_names.contains(net);
+        if !show_planes && plane && selected != Some(*net) {
+            continue;
+        }
+        let s = if selected == Some(*net) { sel_stroke } else { stroke };
+        for w in wires {
+            let minx = w.from[0].min(w.to[0]);
+            let maxx = w.from[0].max(w.to[0]);
+            let miny = w.from[1].min(w.to[1]);
+            let maxy = w.from[1].max(w.to[1]);
+            if maxx < lo[0] || minx > hi[0] || maxy < lo[1] || miny > hi[1] {
+                continue;
+            }
+            p.extend(Shape::dashed_line(&[v.screen_of(w.from), v.screen_of(w.to)], s, 5.0, 3.0));
+        }
+    }
+}
+
+/// Returns whether the overlay is still fading (needs another frame).
+fn paint_wavefront(p: &egui::Painter, v: &View, st: &mut ViewerState, time: f64) -> bool {
+    let Some(w) = st.history.state().meta.wavefront.clone() else {
+        return false;
+    };
+    let seen = match st.wavefront_seen {
+        Some((seq, t)) if seq == w.seq => t,
+        _ => {
+            st.wavefront_seen = Some((w.seq, time));
+            time
+        }
+    };
+    let a = (1.0 - (time - seen) / WAVEFRONT_FADE_S) as f32;
+    if a <= 0.0 || !st.layers.show_wavefront {
+        return false;
+    }
+    let cell = (v.len(0.1)).clamp(2.0, 8.0);
+    let fill = theme::alpha(theme::WAVEFRONT, 0.35 * a);
+    for c in &w.explored_cells {
+        let s = v.screen_of([c[0] as f64, c[1] as f64]);
+        p.rect_filled(Rect::from_center_size(s, vec2(cell, cell)), CornerRadius::ZERO, fill);
+    }
+    if w.active_path.len() >= 2 {
+        let pts: Vec<Pos2> = w.active_path.iter().map(|c| v.screen_of([c[0] as f64, c[1] as f64])).collect();
+        p.add(Shape::line(pts, Stroke::new(2.0, theme::alpha(theme::ACTIVE_PATH, a))));
+    }
+    true
+}
+
+/// Paints annotation badges; returns their hit rectangles.
+fn paint_annotations(p: &egui::Painter, v: &View, st: &ViewerState) -> Vec<(Rect, String)> {
+    let mut hits = Vec::new();
+    if !st.layers.show_annotations {
+        return hits;
+    }
+    for a in st.history.state().meta.annotations.values() {
+        let at = v.screen_of([a.x_mm, a.y_mm]);
+        if !v.rect.expand(200.0).contains(at) {
+            continue;
+        }
+        let color = theme::severity_color(a.severity);
+        let selected = st.selection.annotation.as_deref() == Some(a.id.as_str());
+        let galley = p.layout_no_wrap(a.text.clone(), FontId::proportional(12.0), Color32::WHITE);
+        let box_rect = Rect::from_min_size(at + vec2(12.0, -10.0), galley.size() + vec2(12.0, 6.0));
+        p.line_segment([at, box_rect.left_center()], Stroke::new(1.0, color));
+        p.circle_filled(at, 5.0, color);
+        p.circle_stroke(at, 5.0, Stroke::new(1.0, Color32::BLACK));
+        p.rect_filled(box_rect, CornerRadius::same(4), Color32::from_black_alpha(200));
+        p.rect_stroke(
+            box_rect,
+            CornerRadius::same(4),
+            Stroke::new(if selected { 2.0 } else { 1.0 }, color),
+            StrokeKind::Inside,
+        );
+        p.galley(box_rect.min + vec2(6.0, 3.0), galley, Color32::WHITE);
+        hits.push((box_rect.union(Rect::from_center_size(at, vec2(12.0, 12.0))), a.id.clone()));
+    }
+    hits
+}
+
+fn tooltip_text(st: &ViewerState, item: SpatialItem, at: [f64; 2]) -> String {
+    let state = st.history.state();
+    let b = &state.board;
+    let net_name = |n: NetId| b.net_name(n).filter(|s| !s.is_empty()).unwrap_or("(no net)").to_string();
+    let coords = format!("{:.3}, {:.3} mm", at[0], at[1]);
+    match item {
+        SpatialItem::Segment(id) => match b.segments.get(&id) {
+            Some(s) => format!(
+                "Track  {}\nLayer  {}\nWidth  {:.3} mm\n{coords}",
+                net_name(s.net_id),
+                s.layer.kicad_name().unwrap_or("?"),
+                s.width_mm
+            ),
+            None => coords,
+        },
+        SpatialItem::Via(id) => match b.vias.get(&id) {
+            Some(v) => format!(
+                "Via  {}\n{} – {}\n⌀ {:.3} / drill {:.3} mm\n{coords}",
+                net_name(v.net_id),
+                v.start_layer.kicad_name().unwrap_or("?"),
+                v.end_layer.kicad_name().unwrap_or("?"),
+                v.diameter_mm,
+                v.drill_mm
+            ),
+            None => coords,
+        },
+        SpatialItem::Pad(id) => match st.history.index().find_pad(b, id) {
+            Some(p) => format!(
+                "Pad  {}.{}\nNet  {}\nLayer  {}\nSize  {:.3} × {:.3} mm\n{coords}",
+                p.footprint_ref,
+                p.pad_number,
+                net_name(p.net_id),
+                p.copper_layers()
+                    .filter_map(|l| l.kicad_name())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                p.size_mm[0],
+                p.size_mm[1]
+            ),
+            None => coords,
+        },
+    }
+}
