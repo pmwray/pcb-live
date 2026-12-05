@@ -18,7 +18,7 @@ pub struct ZoneSpans {
     pub rows: Vec<Vec<[f32; 2]>>,
 }
 
-/// Spans of every filled zone, rebuilt when a different board is loaded.
+/// Spans of every filled zone, rebuilt when the zones change.
 #[derive(Debug, Default)]
 pub struct ZoneCache {
     key: Option<(u64, usize)>,
@@ -26,10 +26,10 @@ pub struct ZoneCache {
 }
 
 impl ZoneCache {
-    /// Rebuild for `board` if `loaded_seq` (the `BoardLoaded` it came from)
-    /// changed. Zones only change with a new board.
-    pub fn update(&mut self, loaded_seq: Option<u64>, board: &BoardSnapshot) {
-        let key = loaded_seq.map(|s| (s, board.zones.len()));
+    /// Rebuild for `board` if `zones_seq` (the event that last changed its
+    /// zones: `BoardLoaded` or `ZonesRefilled`) changed.
+    pub fn update(&mut self, zones_seq: Option<u64>, board: &BoardSnapshot) {
+        let key = zones_seq.map(|s| (s, board.zones.len()));
         if key == self.key {
             return;
         }

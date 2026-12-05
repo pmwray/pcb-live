@@ -102,7 +102,7 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     paint_outline_and_grid(&painter, &view, st);
     {
         let h = &st.history;
-        st.zone_cache.update(h.state().meta.loaded_seq, &h.state().board);
+        st.zone_cache.update(h.state().meta.zones_seq, &h.state().board);
     }
     paint_copper(&painter, &view, st);
     paint_keepouts(&painter, &view, st);

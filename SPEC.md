@@ -436,3 +436,11 @@ These extend Sections 4.2, 6 and 9.4. Every frame and snapshot that was valid be
   - The pause also holds while the router is idle: the next route started from the WebSocket starts paused.
   - MCP tool calls start unpaused, so a viewer left paused cannot hang Claude Code. A pause during the run still applies.
 - New server message `RouterState(RouterStatus { running, paused, stage_id })`. It is sent after `ReplayComplete`, and whenever the router starts, finishes, pauses or resumes.
+
+### 10.3 KiCad sync (`ZonesRefilled`, `sync_daemon.py`)
+- New event `ZonesRefilled { zones: Vec<Zone> }`. Each listed zone replaces the zone with the same `id`, or is added. Zones not listed are unchanged. `StateMeta` gains `#[serde(default)] zones_seq: Option<u64>`: the seq of the `BoardLoaded` or `ZonesRefilled` that last changed a zone. The ratsnest recomputes the nets of the zones that changed, and the viewer redraws its fills when `zones_seq` changes.
+- After each commit, `sync_daemon.py` refills KiCad's zones (`board.refill_zones()`) and publishes the new fills as `ZonesRefilled`. `--no-refill` turns this off.
+- A `FootprintMoved` from any other source (the viewer, `pcb_move_footprint`) is applied to KiCad. Footprints whose layer changed are flipped first. Moves are coalesced until the bridge has been quiet for 0.1 s, then written as one commit named `pcb-live move <refs>`. The poses KiCad reports back become the poll's baseline, so the move is not echoed back.
+- `ViaPlaced` with layers other than F.Cu to B.Cu creates a blind via (one outer layer) or a buried via (inner layers only) with those drill layers.
+- A KiCad arc track reaches the bridge as chords. When one chord is removed or replaced, the daemon deletes the arc and adds the remaining chords as straight tracks with the same IDs.
+- KiCad answers "busy" while it refills zones or runs DRC. The daemon skips polls while KiCad is busy and retries writes for up to 60 s. A write KiCad refuses makes the daemon resend KiCad's board as `BoardLoaded`, so the bridge matches KiCad again.

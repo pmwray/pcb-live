@@ -74,6 +74,9 @@ fn every_event_round_trips() {
     events.push(BoardEvent::AnnotationCleared { id: None });
     events.push(BoardEvent::SegmentRemoved { segment_id: u64::MAX });
     events.push(BoardEvent::ViaRemoved { via_id: 7 });
+    events.push(BoardEvent::ZonesRefilled {
+        zones: DemoBoardGenerator::new().board().zones.into_values().collect(),
+    });
     for (i, event) in events.into_iter().enumerate() {
         let env = EventEnvelope {
             seq: i as u64 + 1,

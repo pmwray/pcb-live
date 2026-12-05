@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{BoardSnapshot, ItemId, LayerId, NetId, TrackSegment, Via};
+use crate::model::{BoardSnapshot, ItemId, LayerId, NetId, TrackSegment, Via, Zone};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventSource {
@@ -89,6 +89,12 @@ pub enum BoardEvent {
     AnnotationCleared {
         id: Option<String>, // None clears all annotations
     },
+
+    /// KiCad refilled its zones (SPEC 10.3): each listed zone replaces the
+    /// zone with the same `id`, or is added. Zones not listed are unchanged.
+    ZonesRefilled {
+        zones: Vec<Zone>,
+    },
 }
 
 impl BoardEvent {
@@ -107,6 +113,7 @@ impl BoardEvent {
             BoardEvent::SearchWavefront { .. } => "SearchWavefront",
             BoardEvent::AnnotationAdded { .. } => "AnnotationAdded",
             BoardEvent::AnnotationCleared { .. } => "AnnotationCleared",
+            BoardEvent::ZonesRefilled { .. } => "ZonesRefilled",
         }
     }
 
@@ -154,6 +161,7 @@ impl BoardEvent {
                 Some(id) => format!("AnnotationCleared {id}"),
                 None => "AnnotationCleared (all)".to_string(),
             },
+            BoardEvent::ZonesRefilled { zones } => format!("ZonesRefilled ({} zones)", zones.len()),
         }
     }
 }

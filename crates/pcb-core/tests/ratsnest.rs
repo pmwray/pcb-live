@@ -204,3 +204,40 @@ fn a_spoke_touching_pad_edges_connects_without_covering_centres() {
     short.zones.insert(z.id, z);
     assert_eq!(island_counts(&short)[&p0], 2);
 }
+
+#[test]
+fn zones_refilled_updates_the_ratsnest_and_seeks_back() {
+    let mut b0 = DemoBoardGenerator::new().board();
+    let net = b0
+        .nets
+        .keys()
+        .copied()
+        .find(|n| {
+            let ps: Vec<_> = b0.pads().filter(|p| p.net_id == *n).collect();
+            *n != 0 && ps.len() >= 2 && ps.iter().all(|p| !p.on_layer(LayerId::BCu))
+        })
+        .expect("a net of SMD pads");
+    let (lo, hi) = b0.bounds().unwrap();
+    // The zone exists but was never filled.
+    let mut zone = fill(net, LayerId::FCu, rect(lo, hi));
+    zone.filled.clear();
+    b0.zones.insert(zone.id, zone.clone());
+
+    let mut h = BoardHistory::new();
+    h.publish(EventSource::KiCad10Ipc, BoardEvent::BoardLoaded(b0), 0);
+    let loaded = h.state().meta.zones_seq;
+    let open = h.ratsnest()[&net].len();
+    assert!(open >= 1);
+
+    zone.filled = vec![rect(lo, hi)];
+    let env = h.publish(EventSource::KiCad10Ipc, BoardEvent::ZonesRefilled { zones: vec![zone.clone()] }, 1);
+    assert_eq!(h.state().meta.zones_seq, Some(env.seq));
+    assert_ne!(h.state().meta.zones_seq, loaded);
+    assert!(!h.ratsnest().contains_key(&net), "the pour joins the net");
+    assert_eq!(h.state().board.zones[&zone.id].filled.len(), 1);
+
+    h.seek(env.seq - 1);
+    assert_eq!(h.ratsnest()[&net].len(), open);
+    assert!(h.state().board.zones[&zone.id].filled.is_empty());
+    assert_eq!(h.state().meta.zones_seq, loaded);
+}

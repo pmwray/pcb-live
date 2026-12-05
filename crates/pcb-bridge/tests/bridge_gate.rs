@@ -160,6 +160,7 @@ fn kind(e: &BoardEvent) -> &'static str {
         BoardEvent::SearchWavefront { .. } => "SearchWavefront",
         BoardEvent::AnnotationAdded { .. } => "AnnotationAdded",
         BoardEvent::AnnotationCleared { .. } => "AnnotationCleared",
+        BoardEvent::ZonesRefilled { .. } => "ZonesRefilled",
     }
 }
 

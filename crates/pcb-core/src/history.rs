@@ -78,6 +78,10 @@ pub struct StateMeta {
     pub wavefront: Option<WavefrontOverlay>,
     /// Seq of each net's latest rip-up.
     pub ripped_up: BTreeMap<NetId, u64>,
+    /// Seq of the event that last changed any zone (`BoardLoaded` or
+    /// `ZonesRefilled`), so zone drawing knows when to rebuild.
+    #[serde(default)]
+    pub zones_seq: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -97,6 +101,7 @@ pub enum Change {
     ViaUpserted { id: ItemId, old_net: Option<NetId>, net: NetId },
     ViaRemoved { id: ItemId, net: NetId },
     NetRippedUp { net: NetId, segments: Vec<ItemId>, vias: Vec<ItemId> },
+    ZonesRefilled { nets: Vec<NetId> },
 }
 
 impl BoardState {
@@ -119,6 +124,7 @@ impl BoardState {
                     via_seq: b.vias.keys().map(|k| (*k, seq)).collect(),
                     pad_seq: b.pads().map(|p| (p.id, seq)).collect(),
                     footprint_seq: b.footprints.keys().map(|k| (k.clone(), seq)).collect(),
+                    zones_seq: Some(seq),
                     ..StateMeta::default()
                 };
                 Change::Reloaded
@@ -310,6 +316,19 @@ impl BoardState {
                 }
                 Change::None
             }
+            BoardEvent::ZonesRefilled { zones } => {
+                let mut nets = Vec::new();
+                for z in zones {
+                    if let Some(old) = b.zones.insert(z.id, z.clone()) {
+                        nets.push(old.net_id);
+                    }
+                    nets.push(z.net_id);
+                }
+                nets.sort_unstable();
+                nets.dedup();
+                m.zones_seq = Some(seq);
+                Change::ZonesRefilled { nets }
+            }
         }
     }
 
@@ -378,6 +397,11 @@ fn follow_change(state: &BoardState, change: &Change, index: &mut SpatialIndex, 
                 index.remove(SpatialItem::Via(*id));
             }
             rn.mark(*net);
+        }
+        Change::ZonesRefilled { nets } => {
+            for n in nets {
+                rn.mark(*n);
+            }
         }
     }
 }

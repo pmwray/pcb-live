@@ -1,0 +1,39 @@
+[project]
+name = "pcb-live-kicad10-sync"
+version = "0.1.0"
+description = "Sync a running KiCad 10 PCB editor with pcb-live's pcb-bridge over the KiCad IPC API"
+requires-python = ">=3.11"
+dependencies = [
+    "kicad-python>=0.9.3",
+    "websockets>=13",
+]
+
+[project.optional-dependencies]
+dev = ["mypy>=1.10", "pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+pcb-live-sync = "sync_daemon:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["sync_daemon"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["sync_daemon.py", "tests"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["kipy", "kipy.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
