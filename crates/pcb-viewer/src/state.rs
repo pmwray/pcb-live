@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pcb_core::{
-    BoardEvent, BoardHistory, BridgeCommand, EventSource, ItemId, LayerId, NetId, SpatialItem,
+    BoardEvent, BoardHistory, BridgeCommand, EventSource, Footprint, ItemId, LayerId, NetId, SpatialItem,
     RouteOptions, RouterStatus, WsClientMessage, WsServerMessage, COPPER_LAYERS,
 };
 use serde::{Deserialize, Serialize};
@@ -151,6 +151,40 @@ pub struct Selection {
     pub annotation: Option<String>,
 }
 
+/// A footprint being dragged on the canvas. Nothing is published until the
+/// drag ends, so the history only ever sees the final position.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FootprintDrag {
+    pub reference: String,
+    /// Footprint origin minus the press point, so the part doesn't jump to
+    /// the pointer.
+    pub grab: [f64; 2],
+    pub position: [f64; 2],
+    pub rotation_deg: f64,
+    pub layer: LayerId,
+}
+
+/// `fp` placed at a new position, rotation and side, pads recomputed: what
+/// `FootprintMoved` would make of it (used for the drag preview).
+pub fn placed(fp: &Footprint, position: [f64; 2], rotation_deg: f64, layer: LayerId) -> Footprint {
+    let mut f = fp.clone();
+    let side = |l: LayerId| l == LayerId::FCu || l == LayerId::BCu;
+    if side(f.layer) && side(layer) && f.layer != layer {
+        f.mirror_pads_to_other_side();
+    }
+    f.position = position;
+    f.rotation_deg = rotation_deg;
+    f.layer = layer;
+    f.recompute_pads();
+    f
+}
+
+/// Rotation in [0, 360).
+fn norm_deg(d: f64) -> f64 {
+    let r = d.rem_euclid(360.0);
+    if (r - 360.0).abs() < 1e-9 { 0.0 } else { r }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffMode {
     Off,
@@ -205,6 +239,8 @@ pub struct RouteStatus {
 #[cfg(not(target_arch = "wasm32"))]
 pub struct LiveRouter {
     pub handle: pcb_router::RouterHandle,
+    /// The nets this run routes; `None`: every unfinished net.
+    pub nets: Option<BTreeSet<NetId>>,
     /// Events the speed limit lets through, carried between frames.
     budget: f64,
 }
@@ -247,6 +283,8 @@ pub struct ViewerState {
     pub net_filter: String,
     /// Scroll the event log to the cursor on the next frame.
     pub log_scroll_to_cursor: bool,
+    /// The footprint being dragged, if any.
+    pub drag: Option<FootprintDrag>,
 }
 
 /// Persisted part of the viewer state.
@@ -292,6 +330,7 @@ impl ViewerState {
             zone_cache: Default::default(),
             net_filter: String::new(),
             log_scroll_to_cursor: false,
+            drag: None,
         };
         s.start_demo(0.0);
         s
@@ -462,7 +501,7 @@ impl ViewerState {
         match self.mode {
             SourceMode::Embedded => {
                 #[cfg(not(target_arch = "wasm32"))]
-                self.spawn_router(time);
+                self.spawn_router(time, None);
                 #[cfg(target_arch = "wasm32")]
                 {
                     let _ = time;
@@ -482,7 +521,7 @@ impl ViewerState {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn spawn_router(&mut self, time: f64) {
+    fn spawn_router(&mut self, time: f64, nets: Option<BTreeSet<NetId>>) {
         self.stop_router();
         self.route_runs += 1;
         let board = self.history.head().board.clone();
@@ -497,6 +536,7 @@ impl ViewerState {
             via_cost: p.via_cost.round() as i32,
             skip_power_nets: !p.route_power_nets,
             excluded_layers: p.excluded_layers.iter().filter_map(|n| LayerId::from_kicad_name(n)).collect(),
+            nets: nets.as_ref().map(|n| n.iter().copied().collect()),
             ..Default::default()
         };
         self.control = pcb_router::RouterControl::new();
@@ -508,8 +548,12 @@ impl ViewerState {
             }
         });
         self.route_status = RouteStatus { running: true, ..Default::default() };
-        self.live = Some(LiveRouter { handle, budget: 0.0 });
-        self.notice(time, "Embedded router started", false);
+        let what = match &nets {
+            Some(n) => format!("Embedded router started on {} net(s)", n.len()),
+            None => "Embedded router started".to_string(),
+        };
+        self.live = Some(LiveRouter { handle, nets, budget: 0.0 });
+        self.notice(time, what, false);
     }
 
     /// Cancel a running embedded router (its queued events are dropped).
@@ -699,6 +743,126 @@ impl ViewerState {
         }
     }
 
+    // ----- moving footprints -----------------------------------------------
+
+    /// Parts can be moved on the live board only: in embedded mode, or
+    /// while connected to a bridge.
+    pub fn can_move_parts(&self) -> bool {
+        self.history.cursor_seq >= self.history.latest_seq()
+            && (self.mode == SourceMode::Embedded || self.bridge_connected())
+    }
+
+    /// Start dragging `reference`, grabbed at board point `press`.
+    pub fn begin_drag(&mut self, reference: &str, press: [f64; 2]) -> bool {
+        let Some(fp) = self.history.head().board.footprints.get(reference) else { return false };
+        self.drag = Some(FootprintDrag {
+            reference: reference.to_string(),
+            grab: [fp.position[0] - press[0], fp.position[1] - press[1]],
+            position: fp.position,
+            rotation_deg: fp.rotation_deg,
+            layer: fp.layer,
+        });
+        true
+    }
+
+    /// The dragged footprint where it would land, for the preview.
+    pub fn drag_preview(&self) -> Option<Footprint> {
+        let d = self.drag.as_ref()?;
+        let fp = self.history.head().board.footprints.get(&d.reference)?;
+        Some(placed(fp, d.position, d.rotation_deg, d.layer))
+    }
+
+    pub fn rotate_drag(&mut self) {
+        if let Some(d) = &mut self.drag {
+            d.rotation_deg = norm_deg(d.rotation_deg + 90.0);
+        }
+    }
+
+    /// Flip to the other side, mirrored left to right about the origin.
+    pub fn flip_drag(&mut self) {
+        if let Some(d) = &mut self.drag {
+            d.layer = d.layer.flip_side();
+            d.rotation_deg = norm_deg(-d.rotation_deg);
+        }
+    }
+
+    /// Publish the drag's end position (if it changed) and reroute.
+    pub fn finish_drag(&mut self, time: f64) {
+        let Some(d) = self.drag.take() else { return };
+        self.move_footprint(time, &d.reference, d.position, d.rotation_deg, d.layer);
+    }
+
+    /// Rotate (R) or flip (F) the selected footprint in place.
+    pub fn turn_selected(&mut self, time: f64, flip: bool) {
+        let Some(r) = self.selection.footprint.clone() else { return };
+        if !self.begin_drag(&r, [0.0, 0.0]) {
+            return;
+        }
+        if flip { self.flip_drag() } else { self.rotate_drag() }
+        self.finish_drag(time);
+    }
+
+    /// Move a footprint and reroute the signal nets on its pads: with the
+    /// embedded router, or by asking the bridge (whose sync daemon, if
+    /// running, moves the part in KiCad too).
+    pub fn move_footprint(&mut self, time: f64, reference: &str, position: [f64; 2], rotation_deg: f64, layer: LayerId) {
+        let board = &self.history.head().board;
+        let Some(fp) = board.footprints.get(reference) else { return };
+        let same = (fp.position[0] - position[0]).abs() < 1e-6
+            && (fp.position[1] - position[1]).abs() < 1e-6
+            && (norm_deg(fp.rotation_deg) - norm_deg(rotation_deg)).abs() < 1e-6
+            && fp.layer == layer;
+        if same {
+            return;
+        }
+        let power = self.router.route_power_nets;
+        let nets: BTreeMap<NetId, String> = fp
+            .pads
+            .iter()
+            .filter(|p| p.net_id != 0)
+            .filter_map(|p| board.net_name(p.net_id).map(|n| (p.net_id, n.to_string())))
+            .filter(|(_, n)| !n.is_empty() && (power || !pcb_core::is_power_net_name(n)))
+            .collect();
+        let event = BoardEvent::FootprintMoved {
+            reference: reference.to_string(),
+            x_mm: position[0],
+            y_mm: position[1],
+            rotation_deg,
+            layer,
+        };
+        match self.mode {
+            SourceMode::Embedded => {
+                self.publish(time, EventSource::EmbeddedRouter, event);
+                if nets.is_empty() {
+                    self.notice(time, format!("Moved {reference}; no signal nets to reroute"), false);
+                    return;
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    // A run already going is restarted with these nets added,
+                    // so a quick second move doesn't drop the first reroute.
+                    let mine: BTreeSet<NetId> = nets.keys().copied().collect();
+                    let merged = match self.live.as_ref().map(|l| l.nets.clone()) {
+                        Some(None) => None,
+                        Some(Some(prev)) => Some(prev.union(&mine).copied().collect()),
+                        None => Some(mine),
+                    };
+                    self.spawn_router(time, merged);
+                }
+            }
+            SourceMode::Remote => {
+                if !self.bridge_connected() {
+                    return;
+                }
+                self.send(WsClientMessage::PublishEvent { source: EventSource::EmbeddedRouter, event });
+                if !nets.is_empty() {
+                    let options = Some(self.router.to_options());
+                    self.bridge_command(BridgeCommand::RerouteNets { net_names: nets.into_values().collect(), options });
+                }
+            }
+        }
+    }
+
     // ----- derived data ----------------------------------------------------
 
     pub fn diff_base(&self) -> Option<u64> {
@@ -852,5 +1016,75 @@ mod tests {
         // Older saved settings without the field still load, with the default.
         let old: RouterParams = serde_json::from_str(r#"{"via_cost": 10.0}"#).unwrap();
         assert_eq!(old.excluded_layers, vec!["In1.Cu".to_string()]);
+    }
+
+    #[test]
+    fn placed_rotates_and_flips_pads() {
+        let st = ViewerState::new(Persisted::default(), None);
+        let fp = st.history.head().board.footprints.values().find(|f| f.pads.len() >= 2).unwrap().clone();
+        let turned = placed(&fp, fp.position, fp.rotation_deg + 90.0, fp.layer);
+        for (a, b) in fp.pads.iter().zip(&turned.pads) {
+            let da = [a.position[0] - fp.position[0], a.position[1] - fp.position[1]];
+            let db = [b.position[0] - fp.position[0], b.position[1] - fp.position[1]];
+            assert!(((da[0].hypot(da[1])) - db[0].hypot(db[1])).abs() < 1e-9, "rotation keeps pad distances");
+        }
+        let flipped = placed(&fp, fp.position, -fp.rotation_deg, fp.layer.flip_side());
+        assert_eq!(flipped.layer, fp.layer.flip_side());
+        for (a, b) in fp.pads.iter().zip(&flipped.pads) {
+            // Mirrored left to right about the origin.
+            assert!((a.position[0] - fp.position[0] + (b.position[0] - fp.position[0])).abs() < 1e-9);
+            assert!((a.position[1] - b.position[1]).abs() < 1e-9);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn moving_a_part_publishes_and_reroutes_its_nets() {
+        let mut st = ViewerState::new(Persisted::default(), None);
+        st.stop_router();
+        let board = st.history.head().board.clone();
+        let fp = board
+            .footprints
+            .values()
+            .find(|f| f.pads.iter().any(|p| board.net_name(p.net_id).is_some_and(|n| !n.is_empty() && !pcb_core::is_power_net_name(n))))
+            .unwrap();
+        let reference = fp.reference.clone();
+        let target = [fp.position[0] + 1.0, fp.position[1] - 2.0];
+
+        assert!(st.begin_drag(&reference, fp.position));
+        st.rotate_drag();
+        st.drag.as_mut().unwrap().position = target;
+        let ghost = st.drag_preview().unwrap();
+        assert_eq!(ghost.position, target);
+        st.finish_drag(1.0);
+        assert!(st.drag.is_none());
+
+        let moved = &st.history.head().board.footprints[&reference];
+        assert_eq!(moved.position, target);
+        assert!((moved.rotation_deg - norm_deg(fp.rotation_deg + 90.0)).abs() < 1e-9);
+
+        let expected: BTreeSet<NetId> = fp
+            .pads
+            .iter()
+            .filter(|p| board.net_name(p.net_id).is_some_and(|n| !n.is_empty() && !pcb_core::is_power_net_name(n)))
+            .map(|p| p.net_id)
+            .collect();
+        let live = st.live.as_ref().expect("reroute started");
+        assert_eq!(live.nets.as_ref(), Some(&expected));
+
+        // A second move while that runs reroutes both parts' nets.
+        let other = board.footprints.values().find(|f| f.reference != reference && f.pads.iter().any(|p| p.net_id != 0 && !expected.contains(&p.net_id) && board.net_name(p.net_id).is_some_and(|n| !pcb_core::is_power_net_name(n))));
+        if let Some(o) = other {
+            st.move_footprint(2.0, &o.reference.clone(), [o.position[0] + 0.5, o.position[1]], o.rotation_deg, o.layer);
+            let nets = st.live.as_ref().unwrap().nets.clone().unwrap();
+            assert!(nets.is_superset(&expected) && nets.len() > expected.len());
+        }
+        st.stop_router();
+
+        // Dropping a part where it was publishes nothing.
+        let seq = st.history.latest_seq();
+        let here = st.history.head().board.footprints[&reference].clone();
+        st.move_footprint(3.0, &reference, here.position, here.rotation_deg, here.layer);
+        assert_eq!(st.history.latest_seq(), seq);
     }
 }

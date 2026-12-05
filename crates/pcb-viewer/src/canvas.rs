@@ -96,6 +96,8 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
         zoom: st.camera.zoom,
     };
 
+    move_gesture(ui, &response, &view, st, space, time);
+
     // ----- paint -----------------------------------------------------------
     let painter = painter.with_clip_rect(rect);
     painter.rect_filled(rect, CornerRadius::ZERO, theme::CANVAS_BG);
@@ -110,6 +112,7 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     paint_ratsnest(&painter, &view, st);
     let fading = paint_wavefront(&painter, &view, st, time);
     let badges = paint_annotations(&painter, &view, st);
+    paint_drag(&painter, &view, st);
     if fading {
         ui.ctx().request_repaint();
     }
@@ -135,7 +138,7 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
         }
     }
     if let (Some(h), Some(item)) = (hover, hovered_item) {
-        if !panning {
+        if !panning && st.drag.is_none() {
             let text = tooltip_text(st, item, view.board_of(h));
             response.on_hover_text_at_pointer(text);
         }
@@ -156,6 +159,152 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
             Color32::from_gray(170),
         );
     }
+}
+
+/// Drag the selected footprint (or a part grabbed by a pad); R rotates,
+/// F flips, Esc cancels. Releasing publishes the move and reroutes its nets.
+fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut ViewerState, space: bool, time: f64) {
+    let typing = ui.ctx().egui_wants_keyboard_input();
+    let (r_key, f_key, esc) = if typing {
+        (false, false, false)
+    } else {
+        ui.input(|i| (i.key_pressed(Key::R), i.key_pressed(Key::F), i.key_pressed(Key::Escape)))
+    };
+    let tol = (5.0 / view.zoom) as f64;
+
+    if st.drag.is_none() && response.drag_started_by(PointerButton::Primary) && !space && st.can_move_parts() {
+        if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
+            let b = view.board_of(origin);
+            if let Some(reference) = grabbable_footprint(st, b, tol) {
+                if st.selection.footprint.as_deref() != Some(reference.as_str()) {
+                    let pad = st.history.index().hit_test(&st.history.state().board, b, tol, None);
+                    st.select_item(pad);
+                }
+                st.begin_drag(&reference, b);
+            }
+        }
+    }
+
+    if st.drag.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        if esc || !st.can_move_parts() {
+            st.drag = None;
+            return;
+        }
+        if r_key {
+            st.rotate_drag();
+        }
+        if f_key {
+            st.flip_drag();
+        }
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        if let (Some(h), Some(d)) = (pointer, st.drag.as_mut()) {
+            let b = view.board_of(h);
+            let mut pos = [b[0] + d.grab[0], b[1] + d.grab[1]];
+            if st.grid_snap {
+                let g = grid_step(view.zoom);
+                pos = [(pos[0] / g).round() * g, (pos[1] / g).round() * g];
+            }
+            d.position = pos;
+        }
+        if response.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
+            st.finish_drag(time);
+        }
+        return;
+    }
+
+    if response.hovered() && st.can_move_parts() {
+        if let Some(h) = response.hover_pos() {
+            let b = view.board_of(h);
+            let over_selected = grabbable_footprint(st, b, tol)
+                .is_some_and(|r| st.selection.footprint.as_deref() == Some(r.as_str()));
+            if over_selected && !space {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
+        if r_key || f_key {
+            st.turn_selected(time, f_key);
+        }
+    }
+}
+
+/// The footprint a press at `b` grabs: the one whose pad is under it, or
+/// the selected one if `b` is inside its outline box.
+fn grabbable_footprint(st: &ViewerState, b: [f64; 2], tol: f64) -> Option<String> {
+    let board = &st.history.state().board;
+    if let Some(SpatialItem::Pad(id)) = st.history.index().hit_test(board, b, tol, None) {
+        return st.history.index().find_pad(board, id).map(|p| p.footprint_ref.clone());
+    }
+    let fp = board.footprints.get(st.selection.footprint.as_deref()?)?;
+    let (lo, hi) = footprint_box(fp);
+    (b[0] >= lo[0] && b[0] <= hi[0] && b[1] >= lo[1] && b[1] <= hi[1]).then(|| fp.reference.clone())
+}
+
+/// Board-space box round a footprint's pads and non-copper drawings.
+fn footprint_box(fp: &pcb_core::Footprint) -> ([f64; 2], [f64; 2]) {
+    let mut pts = vec![fp.position];
+    for pad in &fp.pads {
+        let (a, b) = pad.bounds();
+        pts.extend([a, b]);
+    }
+    for g in fp.graphics.iter().filter(|g| !g.layer.is_copper() && g.layer != LayerId::EdgeCuts) {
+        pts.extend(g.board_points(fp).0);
+    }
+    let lo = pts.iter().fold([f64::INFINITY; 2], |m, q| [m[0].min(q[0]), m[1].min(q[1])]);
+    let hi = pts.iter().fold([f64::NEG_INFINITY; 2], |m, q| [m[0].max(q[0]), m[1].max(q[1])]);
+    (lo, hi)
+}
+
+/// The dragged footprint where it would land, with airwires from its pads
+/// to the nearest pad of the same net.
+fn paint_drag(p: &egui::Painter, v: &View, st: &ViewerState) {
+    let (Some(d), Some(fp)) = (st.drag.as_ref(), st.drag_preview()) else { return };
+    let board = &st.history.head().board;
+    let ghost = theme::alpha(theme::HIGHLIGHT, 0.55);
+    for g in fp.graphics.iter().filter(|g| !g.layer.is_copper() && g.layer != LayerId::EdgeCuts) {
+        let (pts, closed) = g.board_points(&fp);
+        let pts: Vec<Pos2> = pts.into_iter().map(|q| v.screen_of(q)).collect();
+        let stroke = Stroke::new(v.len(g.width_mm).max(1.0), theme::alpha(theme::HIGHLIGHT, 0.4));
+        p.add(if closed { Shape::closed_line(pts, stroke) } else { Shape::line(pts, stroke) });
+    }
+    for pad in &fp.pads {
+        draw_pad(p, v, pad, ghost, false);
+    }
+    // Airwires to the rest of the net, plane nets left out as in the ratsnest.
+    let mut others: std::collections::BTreeMap<NetId, Vec<[f64; 2]>> = Default::default();
+    let mine: std::collections::BTreeSet<NetId> = fp.pads.iter().map(|q| q.net_id).filter(|n| *n != 0).collect();
+    for f in board.footprints.values().filter(|f| f.reference != d.reference) {
+        for q in f.pads.iter().filter(|q| mine.contains(&q.net_id)) {
+            others.entry(q.net_id).or_default().push(q.position);
+        }
+    }
+    let stroke = Stroke::new(1.0, theme::alpha(theme::HIGHLIGHT, 0.8));
+    for pad in fp.pads.iter().filter(|q| q.net_id != 0) {
+        let Some(list) = others.get(&pad.net_id) else { continue };
+        let plane = list.len() >= PLANE_NET_PADS
+            || board.net_name(pad.net_id).is_some_and(pcb_core::is_power_net_name);
+        if plane && !st.layers.show_plane_ratsnest {
+            continue;
+        }
+        let near = list.iter().min_by(|a, b| {
+            pcb_core::geometry::dist(**a, pad.position).total_cmp(&pcb_core::geometry::dist(**b, pad.position))
+        });
+        if let Some(q) = near {
+            p.extend(Shape::dashed_line(&[v.screen_of(pad.position), v.screen_of(*q)], stroke, 5.0, 3.0));
+        }
+    }
+    let (lo, hi) = footprint_box(&fp);
+    let side = fp.layer.kicad_name().unwrap_or("?");
+    // Beside the part, kept inside the canvas.
+    let at = v.screen_of([hi[0], lo[1]]) + vec2(6.0, 0.0);
+    let at = pos2(at.x.min(v.rect.right() - 260.0).max(v.rect.left() + 4.0), at.y.clamp(v.rect.top() + 4.0, v.rect.bottom() - 20.0));
+    p.text(
+        at,
+        Align2::LEFT_TOP,
+        format!("{}  {:.3}, {:.3}  {:.0}°  {side}", fp.reference, d.position[0], d.position[1], d.rotation_deg),
+        FontId::monospace(11.0),
+        theme::HIGHLIGHT,
+    );
 }
 
 fn toolbar(ui: &mut Ui, st: &mut ViewerState) {
