@@ -12,6 +12,13 @@ pub fn layer_color(l: LayerId) -> Color32 {
         LayerId::In4Cu => Color32::from_rgb(219, 98, 139),
         LayerId::BCu => Color32::from_rgb(77, 127, 196),
         LayerId::EdgeCuts => Color32::from_rgb(208, 210, 205),
+        LayerId::FSilkS => Color32::from_rgb(242, 237, 161),
+        LayerId::BSilkS => Color32::from_rgb(232, 178, 167),
+        LayerId::FFab => Color32::from_rgb(175, 175, 175),
+        LayerId::BFab => Color32::from_rgb(88, 93, 132),
+        // F.CrtYd and B.CrtYd.
+        LayerId::Other(31) => Color32::from_rgb(255, 38, 226),
+        LayerId::Other(29) => Color32::from_rgb(38, 233, 255),
         _ => Color32::GRAY,
     }
 }

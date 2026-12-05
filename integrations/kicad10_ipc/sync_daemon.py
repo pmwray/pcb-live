@@ -248,6 +248,27 @@ class RawPad:
 
 
 @dataclass
+class RawGraphic:
+    """A footprint drawing in board coordinates. ``points`` by ``kind``:
+    Line [start, end], Arc [start, mid, end], Circle [center, a point on it],
+    Rect [start, end], Poly [corners...]."""
+
+    layer: str
+    kind: str  # "Line" | "Arc" | "Circle" | "Rect" | "Poly"
+    points: list[Point]
+    width: float = 0.0
+    filled: bool = False
+
+
+_GRAPHIC_FIELDS = {
+    "Line": ("start", "end"),
+    "Arc": ("start", "mid", "end"),
+    "Circle": ("center", "end"),
+    "Rect": ("start", "end"),
+}
+
+
+@dataclass
 class RawFootprint:
     uuid: str
     reference: str
@@ -256,6 +277,7 @@ class RawFootprint:
     rotation_deg: float
     layer: str
     pads: list[RawPad] = field(default_factory=list)
+    graphics: list[RawGraphic] = field(default_factory=list)
 
 
 @dataclass
@@ -462,6 +484,17 @@ def build_snapshot(raw: RawBoard) -> tuple[dict[str, Any], BoardIndex]:
                 "shape": p.shape if p.shape in _PAD_SHAPES else "Rect",
                 "layers": [j for j in (layer_to_json(n) for n in p.layers) if j is not None],
             })
+        graphics = []
+        for g in fp.graphics:
+            glayer = layer_to_json(g.layer)
+            if glayer is None:
+                continue
+            lpts = [list(board_to_local(fp.position, fp.rotation_deg, q)) for q in g.points]
+            if g.kind == "Poly":
+                shape: dict[str, Any] = {"Poly": {"points": lpts}}
+            else:
+                shape = {g.kind: dict(zip(_GRAPHIC_FIELDS[g.kind], lpts))}
+            graphics.append({"layer": glayer, "shape": shape, "width_mm": g.width, "filled": g.filled})
         footprints[ref] = {
             "reference": ref,
             "kicad_uuid": fp.uuid or None,
@@ -470,6 +503,7 @@ def build_snapshot(raw: RawBoard) -> tuple[dict[str, Any], BoardIndex]:
             "rotation_deg": normalize_deg(fp.rotation_deg),
             "layer": layer_to_json(fp.layer) or "FCu",
             "pads": pads,
+            "graphics": graphics,
         }
         if fp.uuid:
             idx.ref_by_uuid[fp.uuid] = ref
@@ -1050,6 +1084,7 @@ class KipyPort:
                     shape=shapes.get(cu.shape, "Rect") if cu is not None else "Rect",
                     layers=[n for n in (self._layer(layer) for layer in ps.layers) if n not in absent],
                 ))
+            rec.graphics = self._footprint_graphics(fp)
             raw.footprints.append(rec)
         for t in b.get_tracks():
             raw.tracks.append(RawTrack(
@@ -1126,6 +1161,32 @@ class KipyPort:
                 keepout=keepout,
             ))
         return zones
+
+    def _footprint_graphics(self, fp: Any) -> list[RawGraphic]:
+        from kipy.board_types import (
+            BoardArc, BoardCircle, BoardPolygon, BoardRectangle, BoardSegment, BoardShape, to_concrete_board_shape,
+        )
+
+        out: list[RawGraphic] = []
+        for item in fp.definition.items:
+            if not isinstance(item, BoardShape):
+                continue
+            s = to_concrete_board_shape(item)
+            if isinstance(s, BoardSegment):
+                kind, pts = "Line", [self._mm(s.start), self._mm(s.end)]
+            elif isinstance(s, BoardArc):
+                kind, pts = "Arc", [self._mm(s.start), self._mm(s.mid), self._mm(s.end)]
+            elif isinstance(s, BoardCircle):
+                kind, pts = "Circle", [self._mm(s.center), self._mm(s.radius_point)]
+            elif isinstance(s, BoardRectangle):
+                kind, pts = "Rect", [self._mm(s.top_left), self._mm(s.bottom_right)]
+            elif isinstance(s, BoardPolygon) and s.polygons:
+                kind, pts = "Poly", self._poly(s.polygons[0].outline)
+            else:
+                continue
+            attrs = s.attributes
+            out.append(RawGraphic(self._layer(s.layer), kind, pts, attrs.stroke.width / 1e6, bool(attrs.fill.filled)))
+        return out
 
     @_busy_as_kicadbusy
     def refill_zones(self) -> list[RawZone]:

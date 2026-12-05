@@ -126,7 +126,7 @@ impl LayerView {
         l.kicad_name()
             .and_then(|n| self.visible.get(n))
             .copied()
-            .unwrap_or(true)
+            .unwrap_or_else(|| visible_by_default(l))
     }
 
     pub fn set_visible(&mut self, l: LayerId, v: bool) {
@@ -134,6 +134,12 @@ impl LayerView {
             self.visible.insert(n.to_string(), v);
         }
     }
+}
+
+/// Courtyards start hidden: they crowd the view and mostly matter for
+/// placement checks. Every other layer starts shown.
+fn visible_by_default(l: LayerId) -> bool {
+    !matches!(l.kicad_name(), Some("F.CrtYd" | "B.CrtYd"))
 }
 
 /// What the user clicked.
@@ -761,6 +767,20 @@ impl ViewerState {
             used.insert(v.end_layer);
         }
         COPPER_LAYERS.into_iter().filter(|l| used.contains(l)).collect()
+    }
+
+    /// Layers that footprint drawings use, front then back: silkscreen,
+    /// fab, courtyard, then any others.
+    pub fn drawing_layers(&self) -> Vec<LayerId> {
+        let b = &self.history.state().board;
+        let used: BTreeSet<LayerId> = b.footprints.values().flat_map(|f| f.graphics.iter().map(|g| g.layer)).collect();
+        let rank = |l: &LayerId| {
+            let order = ["F.SilkS", "B.SilkS", "F.Fab", "B.Fab", "F.CrtYd", "B.CrtYd"];
+            l.kicad_name().and_then(|n| order.iter().position(|o| *o == n)).unwrap_or(order.len())
+        };
+        let mut v: Vec<LayerId> = used.into_iter().filter(|l| !l.is_copper()).collect();
+        v.sort_by_key(|l| (rank(l), *l));
+        v
     }
 
     /// Select whatever is under `item`, plus its net and footprint.

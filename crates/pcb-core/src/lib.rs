@@ -32,7 +32,8 @@ pub use history::{BoardHistory, BoardState, HistoryError, SNAPSHOT_INTERVAL};
 pub use kicad::{parse_kicad_pcb, write_kicad_pcb, ParseError};
 pub use model::{
     is_power_net_name, COPPER_LAYERS,
-    BoardSnapshot, Footprint, ItemId, LayerId, NetId, Pad, PadShape, TrackSegment, Via, Zone, ZoneKeepout,
+    BoardSnapshot, Footprint, FpGraphic, GraphicShape, ItemId, LayerId, NetId, Pad, PadShape, TrackSegment, Via, Zone,
+    ZoneKeepout,
 };
 pub use ratsnest::{compute_ratsnest, Airwire};
 pub use spatial::{SpatialIndex, SpatialItem};

@@ -444,3 +444,11 @@ These extend Sections 4.2, 6 and 9.4. Every frame and snapshot that was valid be
 - `ViaPlaced` with layers other than F.Cu to B.Cu creates a blind via (one outer layer) or a buried via (inner layers only) with those drill layers.
 - A KiCad arc track reaches the bridge as chords. When one chord is removed or replaced, the daemon deletes the arc and adds the remaining chords as straight tracks with the same IDs.
 - KiCad answers "busy" while it refills zones or runs DRC. The daemon skips polls while KiCad is busy and retries writes for up to 60 s. A write KiCad refuses makes the daemon resend KiCad's board as `BoardLoaded`, so the bridge matches KiCad again.
+
+### 10.4 Footprint drawings
+- `Footprint` gains `#[serde(default)] graphics: Vec<FpGraphic { layer, shape, width_mm, filled }>`. `GraphicShape` is `Line`, `Arc { start, mid, end }`, `Circle { center, end }`, `Rect` or `Poly`. Coordinates are footprint-local, like `Pad::local_position`.
+- The parser reads `fp_line`, `fp_arc`, `fp_circle`, `fp_rect` and `fp_poly`, and the writer writes them back, so a round trip is exact. Text is not modelled.
+- A `FootprintMoved` that changes side mirrors the drawings (local x negated) and swaps their layers, as it does for pads.
+- `sync_daemon.py` sends the same drawings, read from KiCad's footprint items.
+- Viewer: drawings are drawn over the copper. The side of the active copper layer is bright; the other side is dimmed. Each drawing layer gets a row in the Layers panel. Courtyards start hidden.
+

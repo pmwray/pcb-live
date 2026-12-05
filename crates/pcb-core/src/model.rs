@@ -320,6 +320,84 @@ pub struct Footprint {
     pub rotation_deg: f64,
     pub layer: LayerId,
     pub pads: Vec<Pad>,
+    /// Silkscreen, fab, courtyard and other drawings, in the footprint's own
+    /// frame (like `Pad::local_position`).
+    #[serde(default)]
+    pub graphics: Vec<FpGraphic>,
+}
+
+/// One footprint drawing, kept as KiCad describes it so a `.kicad_pcb`
+/// round trip is exact. Coordinates are footprint-local:
+/// `board = local_to_board(fp.position, fp.rotation_deg, local)`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum GraphicShape {
+    Line { start: [f64; 2], end: [f64; 2] },
+    Arc { start: [f64; 2], mid: [f64; 2], end: [f64; 2] },
+    /// A circle through `end`.
+    Circle { center: [f64; 2], end: [f64; 2] },
+    /// Opposite corners, axis-aligned in the footprint's frame.
+    Rect { start: [f64; 2], end: [f64; 2] },
+    Poly { points: Vec<[f64; 2]> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FpGraphic {
+    pub layer: LayerId,
+    pub shape: GraphicShape,
+    pub width_mm: f64,
+    pub filled: bool,
+}
+
+impl GraphicShape {
+    /// The outline as points in the footprint's frame, and whether it closes.
+    /// Arcs and circles are sampled at 5° or finer.
+    pub fn local_points(&self) -> (Vec<[f64; 2]>, bool) {
+        match self {
+            GraphicShape::Line { start, end } => (vec![*start, *end], false),
+            GraphicShape::Arc { start, mid, end } => (crate::geometry::arc_points(*start, *mid, *end), false),
+            GraphicShape::Circle { center, end } => {
+                let mut pts = crate::geometry::arc_points_center(*center, *end, *end, None, Some(360.0));
+                pts.pop();
+                (pts, true)
+            }
+            GraphicShape::Rect { start: a, end: b } => (vec![*a, [b[0], a[1]], *b, [a[0], b[1]]], true),
+            GraphicShape::Poly { points } => (points.clone(), true),
+        }
+    }
+
+    /// Mirror across the footprint's local Y axis (x -> -x).
+    pub fn mirror_x(&mut self) {
+        let m = |p: &mut [f64; 2]| p[0] = -p[0];
+        match self {
+            GraphicShape::Line { start, end } | GraphicShape::Rect { start, end } => {
+                m(start);
+                m(end);
+            }
+            GraphicShape::Arc { start, mid, end } => {
+                m(start);
+                m(mid);
+                m(end);
+            }
+            GraphicShape::Circle { center, end } => {
+                m(center);
+                m(end);
+            }
+            GraphicShape::Poly { points } => points.iter_mut().for_each(m),
+        }
+    }
+}
+
+impl FpGraphic {
+    /// Board-space outline for this drawing of `fp`, and whether it closes.
+    pub fn board_points(&self, fp: &Footprint) -> (Vec<[f64; 2]>, bool) {
+        let (pts, closed) = self.shape.local_points();
+        (
+            pts.into_iter()
+                .map(|p| transform::local_to_board(fp.position, fp.rotation_deg, p))
+                .collect(),
+            closed,
+        )
+    }
 }
 
 impl Footprint {
@@ -328,10 +406,10 @@ impl Footprint {
         transform::recompute_footprint_pads(self);
     }
 
-    /// Mirror the footprint's pads to the other side of the board: local X
-    /// is negated, local angles are negated and pad layers swap sides. This
-    /// is how a `FootprintMoved` that changes `layer` between F.Cu and B.Cu
-    /// is applied.
+    /// Mirror the footprint's pads and drawings to the other side of the
+    /// board: local X is negated, local angles are negated and layers swap
+    /// sides. This is how a `FootprintMoved` that changes `layer` between
+    /// F.Cu and B.Cu is applied.
     pub fn mirror_pads_to_other_side(&mut self) {
         for pad in &mut self.pads {
             pad.local_position[0] = -pad.local_position[0];
@@ -339,6 +417,10 @@ impl Footprint {
             for l in &mut pad.layers {
                 *l = l.flip_side();
             }
+        }
+        for g in &mut self.graphics {
+            g.shape.mirror_x();
+            g.layer = g.layer.flip_side();
         }
     }
 }

@@ -178,3 +178,77 @@ fn real_board_if_provided() {
 }
 
 
+
+/// A footprint with one drawing of each kind, in both KiCad 10's
+/// `(stroke (width ..))` form and the older bare `(width ..)`.
+const DRAWINGS: &str = r#"(kicad_pcb
+	(layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+	(footprint "test:U"
+		(layer "F.Cu")
+		(uuid "22222222-0000-0000-0000-000000000001")
+		(at 10 20 90)
+		(property "Reference" "U1")
+		(fp_line (start -1 -2) (end 1 -2) (stroke (width 0.12) (type solid)) (layer "F.SilkS"))
+		(fp_rect (start -1.5 -2.5) (end 1.5 2.5) (stroke (width 0.05) (type default)) (fill no) (layer "F.CrtYd"))
+		(fp_circle (center 0 0) (end 0.5 0) (width 0.1) (layer "F.Fab"))
+		(fp_arc (start -1 2) (mid 0 3) (end 1 2) (stroke (width 0.12) (type solid)) (layer "F.SilkS"))
+		(fp_poly (pts (xy -1.2 -2.2) (xy -0.8 -2.2) (xy -1.2 -1.8)) (stroke (width 0) (type solid)) (fill yes) (layer "F.SilkS"))
+		(fp_line (start 0 0) (end 1 1) (stroke (width 0.1) (type solid)) (layer "Unknown.Layer"))
+		(fp_text user "${REFERENCE}" (at 0 0) (layer "F.Fab"))
+		(pad "1" smd rect (at 0 -1 90) (size 1 1) (layers "F.Cu"))
+	)
+)"#;
+
+#[test]
+fn footprint_drawings_are_parsed_moved_and_flipped() {
+    use pcb_core::{BoardEvent, BoardHistory, EventSource, GraphicShape};
+    let b = parse_kicad_pcb(DRAWINGS, "drawings").unwrap();
+    let u1 = &b.footprints["U1"];
+    let kinds: Vec<(&str, String)> = u1
+        .graphics
+        .iter()
+        .map(|g| {
+            let k = match g.shape {
+                GraphicShape::Line { .. } => "line",
+                GraphicShape::Rect { .. } => "rect",
+                GraphicShape::Circle { .. } => "circle",
+                GraphicShape::Arc { .. } => "arc",
+                GraphicShape::Poly { .. } => "poly",
+            };
+            (k, g.layer.kicad_name().unwrap().to_string())
+        })
+        .collect();
+    // The unknown layer and the text are skipped.
+    assert_eq!(
+        kinds,
+        [("line", "F.SilkS"), ("rect", "F.CrtYd"), ("circle", "F.Fab"), ("arc", "F.SilkS"), ("poly", "F.SilkS")]
+            .map(|(k, l)| (k, l.to_string()))
+    );
+    assert_eq!(u1.graphics[0].width_mm, 0.12);
+    assert_eq!(u1.graphics[2].width_mm, 0.1, "bare (width ..) is read too");
+    assert!(u1.graphics[4].filled && !u1.graphics[1].filled);
+
+    // Drawings turn with the footprint, like pads: local (-1, -2) at 90°
+    // about (10, 20) lands at (8, 21).
+    let (pts, closed) = u1.graphics[0].board_points(u1);
+    assert!(!closed);
+    assert!(close(pts[0], [8.0, 21.0]), "{pts:?}");
+    let (circle, closed) = u1.graphics[2].board_points(u1);
+    assert!(closed && circle.iter().all(|p| ((p[0] - 10.0).hypot(p[1] - 20.0) - 0.5).abs() < 1e-9));
+
+    // Written and read back unchanged.
+    let again = parse_kicad_pcb(&write_kicad_pcb(&b), "drawings").unwrap();
+    assert_eq!(b, again);
+
+    // Moving to the back mirrors the drawings and swaps their layers.
+    let mut h = BoardHistory::new();
+    h.publish(EventSource::KiCad10Ipc, BoardEvent::BoardLoaded(b.clone()), 0);
+    let mv = |layer| BoardEvent::FootprintMoved { reference: "U1".into(), x_mm: 10.0, y_mm: 20.0, rotation_deg: 90.0, layer };
+    h.publish(EventSource::ClaudeCode, mv(LayerId::BCu), 1);
+    let back = &h.state().board.footprints["U1"];
+    assert_eq!(back.graphics[0].layer, LayerId::BSilkS);
+    assert_eq!(back.graphics[1].layer.kicad_name(), Some("B.CrtYd"));
+    assert_eq!(back.graphics[0].shape, GraphicShape::Line { start: [1.0, -2.0], end: [-1.0, -2.0] });
+    h.publish(EventSource::ClaudeCode, mv(LayerId::FCu), 2);
+    assert_eq!(h.state().board.footprints["U1"].graphics, u1.graphics, "flipping twice is a no-op");
+}

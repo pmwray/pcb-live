@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 
 use crate::events::{BoardEvent, EventEnvelope, EventSource, Severity};
 use crate::ids::{fnv1a64, pad_id};
-use crate::model::{BoardSnapshot, Footprint, LayerId, NetId, Pad, PadShape, TrackSegment, Via};
+use crate::model::{BoardSnapshot, Footprint, FpGraphic, GraphicShape, LayerId, NetId, Pad, PadShape, TrackSegment, Via};
 use crate::ratsnest::island_counts;
-use crate::transform::normalize_deg;
+use crate::transform::{self, normalize_deg};
 
 const W: f64 = 50.0;
 const H: f64 = 40.0;
@@ -54,6 +54,27 @@ struct PadSpec {
     net: String,
 }
 
+/// A fab body outline and a courtyard around the pads, in the footprint's
+/// frame, the way library footprints draw them.
+fn outlines(pads: &[Pad]) -> Vec<FpGraphic> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in pads {
+        let r = transform::rotated_half_extents(p.size_mm, p.local_rotation_deg);
+        for k in 0..2 {
+            lo[k] = lo[k].min(p.local_position[k] - r[k]);
+            hi[k] = hi[k].max(p.local_position[k] + r[k]);
+        }
+    }
+    if !lo[0].is_finite() {
+        return Vec::new();
+    }
+    let rect = |grow: f64| GraphicShape::Rect { start: [lo[0] - grow, lo[1] - grow], end: [hi[0] + grow, hi[1] + grow] };
+    vec![
+        FpGraphic { layer: LayerId::FFab, shape: rect(0.1), width_mm: 0.1, filled: false },
+        FpGraphic { layer: LayerId::from_kicad_name("F.CrtYd").unwrap(), shape: rect(0.5), width_mm: 0.05, filled: false },
+    ]
+}
+
 fn footprint(
     reference: &str,
     value: &str,
@@ -92,7 +113,8 @@ fn footprint(
                 ]
             },
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let graphics = outlines(&pads);
     let mut fp = Footprint {
         reference: reference.to_string(),
         kicad_uuid: Some(uuid),
@@ -101,6 +123,7 @@ fn footprint(
         rotation_deg: rot,
         layer: LayerId::FCu,
         pads,
+        graphics,
     };
     fp.recompute_pads();
     fp

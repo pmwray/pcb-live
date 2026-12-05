@@ -32,8 +32,8 @@ use lexpr::Value;
 use crate::geometry::{arc_points, arc_points_center, chain_outline};
 use crate::ids::{fnv1a64, item_id_from_uuid, pad_id, parse_synthetic_uuid, synthetic_uuid};
 use crate::model::{
-    BoardSnapshot, Footprint, ItemId, LayerId, NetId, Pad, PadShape, TrackSegment, Via, Zone, ZoneKeepout,
-    COPPER_LAYERS,
+    BoardSnapshot, Footprint, FpGraphic, GraphicShape, ItemId, LayerId, NetId, Pad, PadShape, TrackSegment, Via, Zone,
+    ZoneKeepout, COPPER_LAYERS,
 };
 use crate::transform::normalize_deg;
 
@@ -548,6 +548,7 @@ fn parse_footprint(v: &Value, layers: &LayerCtx, nets: &mut NetTable) -> Footpri
             layers: pad_layers,
         });
     }
+    let graphics = elems(v).into_iter().filter_map(parse_fp_graphic).collect();
     let mut fp = Footprint {
         reference,
         kicad_uuid,
@@ -556,9 +557,51 @@ fn parse_footprint(v: &Value, layers: &LayerCtx, nets: &mut NetTable) -> Footpri
         rotation_deg,
         layer,
         pads,
+        graphics,
     };
     fp.recompute_pads();
     fp
+}
+
+/// An `fp_line`, `fp_arc`, `fp_circle`, `fp_rect` or `fp_poly`, in the
+/// footprint's frame. `None` for other items and unknown layers.
+fn parse_fp_graphic(v: &Value) -> Option<FpGraphic> {
+    let head = head_of(v)?;
+    if !matches!(head, "fp_line" | "fp_arc" | "fp_circle" | "fp_rect" | "fp_poly") {
+        return None;
+    }
+    let layer = LayerId::from_kicad_name(&child_text(v, "layer")?)?;
+    let width_mm = child(v, "stroke")
+        .and_then(|s| child_num(s, "width"))
+        .or_else(|| child_num(v, "width"))
+        .unwrap_or(0.0);
+    let filled = child_text(v, "fill").is_some_and(|f| f == "yes" || f == "solid");
+    let shape = match head {
+        "fp_line" => GraphicShape::Line { start: child_xy(v, "start")?, end: child_xy(v, "end")? },
+        "fp_rect" => GraphicShape::Rect { start: child_xy(v, "start")?, end: child_xy(v, "end")? },
+        "fp_circle" => GraphicShape::Circle { center: child_xy(v, "center")?, end: child_xy(v, "end")? },
+        "fp_arc" => {
+            let s = child_xy(v, "start")?;
+            let e = child_xy(v, "end")?;
+            match child_xy(v, "mid") {
+                Some(mid) => GraphicShape::Arc { start: s, mid, end: e },
+                // KiCad 5: (start <centre>) (end <arc start>) (angle <deg>).
+                None => {
+                    let pts = arc_points_center(s, e, e, None, Some(child_num(v, "angle")?));
+                    GraphicShape::Arc { start: pts[0], mid: pts[pts.len() / 2], end: *pts.last()? }
+                }
+            }
+        }
+        _ => GraphicShape::Poly {
+            points: children(child(v, "pts")?, "xy")
+                .filter_map(|xy| {
+                    let n = nums(xy);
+                    (n.len() >= 2).then(|| [n[0], n[1]])
+                })
+                .collect(),
+        },
+    };
+    Some(FpGraphic { layer, shape, width_mm, filled })
 }
 
 /// ID and kept UUID for a track or via.
@@ -909,6 +952,29 @@ pub fn parse_kicad_pcb_file(path: &std::path::Path) -> Result<BoardSnapshot, Box
 // ---------------------------------------------------------------------------
 // Writer
 
+fn write_fp_graphic(o: &mut String, g: &FpGraphic) {
+    let xy = |name: &str, p: [f64; 2]| format!("({name} {} {})", fmt_num(p[0]), fmt_num(p[1]));
+    let (head, geom) = match &g.shape {
+        GraphicShape::Line { start, end } => ("fp_line", format!("{} {}", xy("start", *start), xy("end", *end))),
+        GraphicShape::Rect { start, end } => ("fp_rect", format!("{} {}", xy("start", *start), xy("end", *end))),
+        GraphicShape::Circle { center, end } => ("fp_circle", format!("{} {}", xy("center", *center), xy("end", *end))),
+        GraphicShape::Arc { start, mid, end } => (
+            "fp_arc",
+            format!("{} {} {}", xy("start", *start), xy("mid", *mid), xy("end", *end)),
+        ),
+        GraphicShape::Poly { points } => (
+            "fp_poly",
+            format!("(pts {})", points.iter().map(|p| xy("xy", *p)).collect::<Vec<_>>().join(" ")),
+        ),
+    };
+    o.push_str(&format!(
+        "\t\t({head} {geom} (stroke (width {}) (type solid)) (fill {}) (layer {}))\n",
+        fmt_num(g.width_mm),
+        if g.filled { "yes" } else { "no" },
+        quote(g.layer.kicad_name().unwrap_or("Cmts.User"))
+    ));
+}
+
 fn fmt_num(x: f64) -> String {
     // Rust's float Display is the shortest text that parses back to the
     // same f64, and never uses exponents.
@@ -1002,6 +1068,9 @@ pub fn write_kicad_pcb(board: &BoardSnapshot) -> String {
                 p.net_id,
                 quote(board.net_name(p.net_id).unwrap_or(""))
             ));
+        }
+        for g in &fp.graphics {
+            write_fp_graphic(&mut o, g);
         }
         o.push_str("\t)\n");
     }

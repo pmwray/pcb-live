@@ -13,6 +13,7 @@ pub fn layers_and_nets(ui: &mut Ui, st: &mut ViewerState) {
     ui.heading("Layers");
     let mut layers = st.board_layers();
     layers.push(LayerId::EdgeCuts);
+    layers.extend(st.drawing_layers().into_iter().filter(|l| *l != LayerId::EdgeCuts));
     egui::Grid::new("layer-table").num_columns(4).spacing([6.0, 3.0]).show(ui, |ui| {
         for l in layers {
             let mut vis = st.layers.is_visible(l);

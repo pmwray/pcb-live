@@ -105,6 +105,7 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
         st.zone_cache.update(h.state().meta.zones_seq, &h.state().board);
     }
     paint_copper(&painter, &view, st);
+    paint_footprint_drawings(&painter, &view, st);
     paint_keepouts(&painter, &view, st);
     paint_ratsnest(&painter, &view, st);
     let fading = paint_wavefront(&painter, &view, st, time);
@@ -428,6 +429,40 @@ fn paint_zone_fills(p: &egui::Painter, v: &View, st: &ViewerState, layer: LayerI
 
 /// Keep-out areas: a dashed outline (once per KiCad zone, on its first
 /// visible layer).
+/// Footprint outlines: silkscreen, fab, courtyard and the rest, over the
+/// copper the way KiCad draws them. The side being worked on (the active
+/// copper layer's) is bright; the other side is dimmed.
+fn paint_footprint_drawings(p: &egui::Painter, v: &View, st: &ViewerState) {
+    let board = &st.history.state().board;
+    let back_active = st.layers.active == LayerId::BCu;
+    let (lo, hi) = v.visible();
+    let shown = |q: [f64; 2], m: f64| q[0] >= lo[0] - m && q[0] <= hi[0] + m && q[1] >= lo[1] - m && q[1] <= hi[1] + m;
+    for fp in board.footprints.values() {
+        // Most parts are well under 40 mm across; skip those far off screen.
+        if !shown(fp.position, 40.0) {
+            continue;
+        }
+        for g in &fp.graphics {
+            if g.layer == LayerId::EdgeCuts || !st.layers.is_visible(g.layer) {
+                continue;
+            }
+            let back = matches!(g.layer.kicad_name(), Some(n) if n.starts_with("B."));
+            let a = if back == back_active { 0.9 } else { 0.45 };
+            let color = theme::alpha(theme::layer_color(g.layer), a);
+            let (pts, closed) = g.board_points(fp);
+            let pts: Vec<Pos2> = pts.into_iter().map(|q| v.screen_of(q)).collect();
+            let stroke = Stroke::new(v.len(g.width_mm).max(1.0), color);
+            if g.filled && pts.len() >= 3 {
+                p.add(Shape::convex_polygon(pts, color, stroke));
+            } else if closed {
+                p.add(Shape::closed_line(pts, stroke));
+            } else {
+                p.add(Shape::line(pts, stroke));
+            }
+        }
+    }
+}
+
 fn paint_keepouts(p: &egui::Painter, v: &View, st: &ViewerState) {
     let board = &st.history.state().board;
     let mut drawn = std::collections::BTreeSet::new();
@@ -544,6 +579,12 @@ fn paint_copper(p: &egui::Painter, v: &View, st: &ViewerState) {
         for pad in &fp.pads {
             let (a, b) = pad.bounds();
             r = r.union(Rect::from_two_pos(v.screen_of(a), v.screen_of(b)));
+        }
+        // The body and courtyard too, not just the pads.
+        for g in fp.graphics.iter().filter(|g| !g.layer.is_copper() && g.layer != LayerId::EdgeCuts) {
+            for q in g.board_points(fp).0 {
+                r = r.union(Rect::from_min_max(v.screen_of(q), v.screen_of(q)));
+            }
         }
         if r.is_positive() {
             p.rect_stroke(r.expand(4.0), CornerRadius::same(2), Stroke::new(1.0, theme::alpha(theme::HIGHLIGHT, 0.7)), StrokeKind::Outside);
