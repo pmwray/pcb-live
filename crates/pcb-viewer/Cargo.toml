@@ -8,6 +8,7 @@ description = "pcb-live viewer: craft-ui + egui, native and wasm32"
 
 [dependencies]
 pcb-core.workspace = true
+pcb-router.workspace = true
 egui.workspace = true
 eframe.workspace = true
 craft-ui = { workspace = true, features = ["serde"] }

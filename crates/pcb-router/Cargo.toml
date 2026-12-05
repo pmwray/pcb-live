@@ -1,0 +1,17 @@
+[package]
+name = "pcb-router"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Live hook around KiCadRoutingTools' rust_router: stepping control, wavefront and track events (WASM-safe)"
+
+[dependencies]
+pcb-core = { path = "../pcb-core" }
+# No pyo3, numpy or mimalloc: a pure Rust library on native and wasm32 (SPEC 9.3).
+grid_router = { path = "../../vendor/KiCadRoutingTools/rust_router", default-features = false }
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+crossbeam-channel.workspace = true

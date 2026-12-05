@@ -83,7 +83,7 @@ impl PcbLiveApp {
             ),
             None => (default_layout(), Persisted::default()),
         };
-        Self { dock, view: ViewerState::new(persisted) }
+        Self { dock, view: ViewerState::new(persisted, Some(cc.egui_ctx.clone())) }
     }
 
     fn menu(&mut self, ui: &mut egui::Ui) {
@@ -149,7 +149,7 @@ impl eframe::App for PcbLiveApp {
             }
         });
 
-        if self.view.mode == crate::state::SourceMode::Embedded && self.view.demo.playing && !self.view.demo.finished() {
+        if self.view.router_running() && !self.view.is_paused() {
             ui.ctx().request_repaint();
         } else if self.view.layers.show_wavefront {
             // Let the wavefront fade finish.

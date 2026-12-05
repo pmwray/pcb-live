@@ -496,14 +496,6 @@ fn paint_copper(p: &egui::Painter, v: &View, st: &ViewerState) {
 /// hidden unless "plane ratsnest" is on (planes are not modelled).
 const PLANE_NET_PADS: usize = 40;
 
-/// Power-style net names (GND, +3V3, VCC, ...) also count as plane nets.
-pub fn is_power_name(name: &str) -> bool {
-    let n = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
-    n.starts_with('+')
-        || ["GND", "AGND", "DGND", "VCC", "VDD", "VSS", "VEE"]
-            .iter()
-            .any(|p| n == *p || n.starts_with(&format!("{p}_")))
-}
 
 fn paint_ratsnest(p: &egui::Painter, v: &View, st: &mut ViewerState) {
     if !st.layers.show_ratsnest {
@@ -519,7 +511,7 @@ fn paint_ratsnest(p: &egui::Painter, v: &View, st: &mut ViewerState) {
         .board
         .nets
         .iter()
-        .filter(|(_, n)| is_power_name(n))
+        .filter(|(_, n)| pcb_core::is_power_net_name(n))
         .map(|(id, _)| *id)
         .collect();
     let rn = st.history.ratsnest();

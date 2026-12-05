@@ -32,8 +32,9 @@ impl Default for Camera {
     }
 }
 
-/// Router parameters for the embedded router (used from Milestone 3).
+/// Parameters for the embedded router (KiCadRoutingTools' rust_router).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RouterParams {
     pub trace_width_mm: f64,
     pub clearance_mm: f64,
@@ -42,6 +43,27 @@ pub struct RouterParams {
     pub via_cost: f64,
     /// Emit a `SearchWavefront` every N iterations (0 = off).
     pub wavefront_interval: usize,
+    /// Also route GND, +3V3 and other power-named nets (normally planes).
+    pub route_power_nets: bool,
+    /// Copper layers the router must not use, by KiCad name (e.g. a plane
+    /// layer kept free of signals). Defaults to `In1.Cu`; harmless on
+    /// 2-layer boards.
+    pub excluded_layers: Vec<String>,
+}
+
+impl RouterParams {
+    pub fn layer_allowed(&self, l: LayerId) -> bool {
+        l.kicad_name().is_none_or(|n| !self.excluded_layers.iter().any(|e| e == n))
+    }
+
+    pub fn set_layer_allowed(&mut self, l: LayerId, allowed: bool) {
+        let Some(name) = l.kicad_name() else { return };
+        self.excluded_layers.retain(|e| e != name);
+        if !allowed {
+            self.excluded_layers.push(name.to_string());
+            self.excluded_layers.sort();
+        }
+    }
 }
 
 impl Default for RouterParams {
@@ -51,8 +73,10 @@ impl Default for RouterParams {
             clearance_mm: 0.127,
             via_diameter_mm: 0.6,
             via_drill_mm: 0.3,
-            via_cost: 10.0,
+            via_cost: 50.0,
             wavefront_interval: 250,
+            route_power_nets: false,
+            excluded_layers: vec!["In1.Cu".into()],
         }
     }
 }
@@ -146,6 +170,25 @@ pub struct Notice {
     pub error: bool,
 }
 
+/// What the embedded router has reported in the current run.
+#[derive(Clone, Debug, Default)]
+pub struct RouteStatus {
+    pub running: bool,
+    pub nets_total: Option<u64>,
+    pub segments: usize,
+    pub vias: usize,
+    /// `(routed, unrouted, drc violations)` from `StageCompleted`.
+    pub completed: Option<(usize, usize, usize)>,
+}
+
+/// The embedded router running on a worker thread (native only).
+#[cfg(not(target_arch = "wasm32"))]
+pub struct LiveRouter {
+    pub handle: pcb_router::RouterHandle,
+    /// Events the speed limit lets through, carried between frames.
+    budget: f64,
+}
+
 pub struct ViewerState {
     pub history: BoardHistory,
     pub camera: Camera,
@@ -158,6 +201,15 @@ pub struct ViewerState {
     pub ws_url: String,
     pub mode: SourceMode,
     pub demo: DemoPlayer,
+    /// Pause/step state shared with the embedded router.
+    pub control: pcb_router::RouterControl,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub live: Option<LiveRouter>,
+    pub route_status: RouteStatus,
+    /// For waking the UI from the router thread.
+    pub egui_ctx: Option<egui::Context>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    route_runs: u64,
     pub link: Option<WsLink>,
     pub notices: Vec<Notice>,
     /// Remote `ReplayComplete` seq, once received.
@@ -183,7 +235,8 @@ pub struct Persisted {
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:9420";
 
 impl ViewerState {
-    pub fn new(p: Persisted) -> Self {
+    /// `ctx` lets the router thread wake the UI.
+    pub fn new(p: Persisted, ctx: Option<egui::Context>) -> Self {
         let mut s = Self {
             history: BoardHistory::new(),
             camera: Camera::default(),
@@ -196,6 +249,12 @@ impl ViewerState {
             ws_url: p.ws_url.unwrap_or_else(|| DEFAULT_WS_URL.to_string()),
             mode: SourceMode::Embedded,
             demo: DemoPlayer::new(),
+            control: pcb_router::RouterControl::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            live: None,
+            route_status: RouteStatus::default(),
+            egui_ctx: ctx,
+            route_runs: 0,
             link: None,
             notices: Vec::new(),
             replay_complete: None,
@@ -245,8 +304,10 @@ impl ViewerState {
         }
     }
 
-    /// Reset to the demo board and start playing the routing script.
+    /// Reset to the demo board and route it: natively with the embedded
+    /// router, on the web with the scripted demo (no threads there).
     pub fn start_demo(&mut self, time: f64) {
+        self.stop_router();
         self.link = None;
         self.mode = SourceMode::Embedded;
         self.history = BoardHistory::new();
@@ -254,14 +315,20 @@ impl ViewerState {
         self.diff = DiffMode::Off;
         self.follow_live = true;
         self.demo.rewind();
-        self.demo.playing = true;
         self.camera.fit_pending = true;
         self.publish(time, EventSource::DemoGenerator, DemoPlayer::board_event());
+        if cfg!(target_arch = "wasm32") {
+            self.demo.playing = true;
+        } else {
+            self.demo.playing = false;
+            self.start_route(time);
+        }
     }
 
     pub fn connect(&mut self, ctx: &egui::Context, time: f64) {
         match WsLink::connect(&self.ws_url, ctx) {
             Ok(link) => {
+                self.stop_router();
                 self.link = Some(link);
                 self.mode = SourceMode::Remote;
                 self.demo.playing = false;
@@ -293,6 +360,7 @@ impl ViewerState {
         self.last_time = Some(time);
         match self.mode {
             SourceMode::Embedded => {
+                self.pump_router(time, dt);
                 let due = self.demo.poll(dt);
                 for e in due {
                     self.publish(time, EventSource::DemoGenerator, e);
@@ -342,13 +410,20 @@ impl ViewerState {
 
     // ----- router controls -------------------------------------------------
 
+    /// Route every unfinished net of the latest board.
     pub fn start_route(&mut self, time: f64) {
         match self.mode {
             SourceMode::Embedded => {
-                if self.demo.finished() {
-                    self.start_demo(time);
-                } else {
-                    self.demo.playing = true;
+                #[cfg(not(target_arch = "wasm32"))]
+                self.spawn_router(time);
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let _ = time;
+                    if self.demo.finished() {
+                        self.start_demo(time);
+                    } else {
+                        self.demo.playing = true;
+                    }
                 }
             }
             SourceMode::Remote => {
@@ -358,8 +433,148 @@ impl ViewerState {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn spawn_router(&mut self, time: f64) {
+        self.stop_router();
+        self.route_runs += 1;
+        let board = self.history.head().board.clone();
+        let p = &self.router;
+        let cfg = pcb_router::RouteConfig {
+            stage_id: format!("embedded-route-{}-{}", self.history.latest_seq(), self.route_runs),
+            label: "Embedded router (rust_router)".into(),
+            trace_width_mm: p.trace_width_mm,
+            clearance_mm: p.clearance_mm,
+            via_diameter_mm: p.via_diameter_mm,
+            via_drill_mm: p.via_drill_mm,
+            via_cost: p.via_cost.round() as i32,
+            skip_power_nets: !p.route_power_nets,
+            excluded_layers: p.excluded_layers.iter().filter_map(|n| LayerId::from_kicad_name(n)).collect(),
+            ..Default::default()
+        };
+        self.control = pcb_router::RouterControl::new();
+        self.control.set_wavefront_interval(p.wavefront_interval);
+        let ctx = self.egui_ctx.clone();
+        let handle = pcb_router::spawn_router(board, cfg, self.control.clone(), 16, move || {
+            if let Some(c) = &ctx {
+                c.request_repaint();
+            }
+        });
+        self.route_status = RouteStatus { running: true, ..Default::default() };
+        self.live = Some(LiveRouter { handle, budget: 0.0 });
+        self.notice(time, "Embedded router started", false);
+    }
+
+    /// Cancel a running embedded router (its queued events are dropped).
+    pub fn stop_router(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(live) = self.live.take() {
+            live.handle.control.cancel();
+        }
+        self.route_status.running = false;
+    }
+
+    /// Feed router events into the history at the speed-slider rate.
+    fn pump_router(&mut self, time: f64, dt: f64) {
+        #[cfg(target_arch = "wasm32")]
+        let _ = (time, dt);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(live) = self.live.as_mut() else { return };
+            self.control.set_wavefront_interval(self.router.wavefront_interval);
+            let rate = self.demo.rate;
+            live.budget = (live.budget + dt * rate).min(rate.max(1.0));
+            let mut due = Vec::new();
+            while live.budget >= 1.0 {
+                match live.handle.events.try_recv() {
+                    Ok(e) => {
+                        due.push(e);
+                        live.budget -= 1.0;
+                    }
+                    Err(_) => {
+                        live.budget = live.budget.min(1.0);
+                        break;
+                    }
+                }
+            }
+            let done = due.is_empty() && live.handle.is_finished() && live.handle.events.is_empty();
+            for e in due {
+                self.note_router_event(&e);
+                self.publish(time, EventSource::EmbeddedRouter, e);
+            }
+            if done {
+                self.live = None;
+                self.route_status.running = false;
+            }
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    fn note_router_event(&mut self, e: &BoardEvent) {
+        let s = &mut self.route_status;
+        match e {
+            BoardEvent::StageStarted { metadata, .. } => {
+                s.nets_total = metadata.get("nets").and_then(|n| n.as_u64());
+            }
+            BoardEvent::SegmentAdded(_) => s.segments += 1,
+            BoardEvent::ViaPlaced(_) => s.vias += 1,
+            BoardEvent::StageCompleted { routed_nets, unrouted_nets, drc_violations, .. } => {
+                s.completed = Some((*routed_nets, *unrouted_nets, *drc_violations));
+            }
+            _ => {}
+        }
+    }
+
+    pub fn router_running(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.live.is_some() {
+            return true;
+        }
+        self.mode == SourceMode::Embedded && self.demo.playing && !self.demo.finished()
+    }
+
+    pub fn is_paused(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.live.is_some() && self.control.is_paused();
+        #[cfg(target_arch = "wasm32")]
+        !self.demo.playing
+    }
+
+    /// Whether Pause/Step act on something: a running router natively, the
+    /// unfinished scripted demo on the web.
+    pub fn can_step(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.live.is_some();
+        #[cfg(target_arch = "wasm32")]
+        (self.mode == SourceMode::Embedded && !self.demo.finished())
+    }
+
     pub fn toggle_pause(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.live.is_some() {
+            self.control.set_paused(!self.control.is_paused());
+            return;
+        }
         self.demo.playing = !self.demo.playing;
+    }
+
+    pub fn step_net(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.live.is_some() {
+            self.control.step_net();
+            return;
+        }
+        self.demo.playing = false;
+        self.demo.step_net();
+    }
+
+    pub fn step_wavefront(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.live.is_some() {
+            self.control.step_wavefront();
+            return;
+        }
+        self.demo.playing = false;
+        self.demo.step_wavefront();
     }
 
     pub fn rip_up_selected(&mut self, time: f64) {
@@ -497,5 +712,25 @@ impl ViewerState {
 
     pub fn segment(&self, id: ItemId) -> Option<&pcb_core::TrackSegment> {
         self.history.state().board.segments.get(&id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layer_toggles_round_trip() {
+        let mut p = RouterParams::default();
+        assert!(!p.layer_allowed(LayerId::In1Cu), "In1.Cu is excluded by default");
+        assert!(p.layer_allowed(LayerId::FCu));
+        p.set_layer_allowed(LayerId::BCu, false);
+        p.set_layer_allowed(LayerId::In1Cu, true);
+        assert_eq!(p.excluded_layers, vec!["B.Cu".to_string()]);
+        p.set_layer_allowed(LayerId::BCu, false);
+        assert_eq!(p.excluded_layers.len(), 1, "no duplicates");
+        // Older saved settings without the field still load, with the default.
+        let old: RouterParams = serde_json::from_str(r#"{"via_cost": 10.0}"#).unwrap();
+        assert_eq!(old.excluded_layers, vec!["In1.Cu".to_string()]);
     }
 }

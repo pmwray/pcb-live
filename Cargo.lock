@@ -358,6 +358,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-channel"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -893,6 +902,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c4ee00b289aba7a9e5306d57c2d05499b2e5dc427f84ac708bd2c090212cf3e"
 dependencies = [
  "gl_generator",
+]
+
+[[package]]
+name = "grid_router"
+version = "0.24.3"
+dependencies = [
+ "rustc-hash",
 ]
 
 [[package]]
@@ -1654,6 +1670,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pcb-router"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "grid_router",
+ "pcb-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pcb-viewer"
 version = "0.1.0"
 dependencies = [
@@ -1662,6 +1689,7 @@ dependencies = [
  "egui",
  "ewebsock",
  "pcb-core",
+ "pcb-router",
  "serde",
  "serde_json",
  "wasm-bindgen-futures",
@@ -1927,6 +1955,12 @@ dependencies = [
  "num-traits",
  "smallvec",
 ]
+
+[[package]]
+name = "rustc-hash"
+version = "2.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
 
 [[package]]
 name = "rustc_version"

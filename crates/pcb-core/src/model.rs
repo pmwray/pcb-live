@@ -28,6 +28,18 @@ pub enum LayerId {
 }
 
 /// Copper layers in stack order, top to bottom.
+/// Whether a net name looks like a power or plane net (GND, +3V3, VCC, ...).
+/// Such nets are usually left to copper planes, so the ratsnest hides them
+/// and the embedded router skips them by default. Hierarchical prefixes
+/// (`/sheet/GND`) are ignored.
+pub fn is_power_net_name(name: &str) -> bool {
+    let n = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
+    n.starts_with('+')
+        || ["GND", "AGND", "DGND", "PGND", "VCC", "VDD", "VSS", "VEE"]
+            .iter()
+            .any(|p| n == *p || n.starts_with(&format!("{p}_")))
+}
+
 pub const COPPER_LAYERS: [LayerId; 6] = [
     LayerId::FCu,
     LayerId::In1Cu,

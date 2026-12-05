@@ -1,7 +1,10 @@
 [workspace]
 resolver = "2"
-# Later milestones add pcb-viewer, pcb-router and pcb-bridge here.
-members = ["crates/pcb-core", "crates/pcb-viewer"]
+# Milestone 4 adds pcb-bridge here.
+members = ["crates/pcb-core", "crates/pcb-router", "crates/pcb-viewer"]
+# The vendored KiCadRoutingTools keeps its own Cargo project (build_router.py
+# builds the Python extension from it); pcb-router uses it as a path dependency.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -27,6 +30,7 @@ tokio-tungstenite = "0.26"
 futures-util = "0.3"
 clap = { version = "4", features = ["derive"] }
 pcb-core = { path = "crates/pcb-core" }
+pcb-router = { path = "crates/pcb-router" }
 # wasm32 entry point for pcb-viewer (Trunk).
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement"] }

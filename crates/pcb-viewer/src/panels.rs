@@ -124,20 +124,23 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
     ui.heading("Router");
     let embedded = st.mode == SourceMode::Embedded;
     ui.horizontal_wrapped(|ui| {
-        if ui.button("▶ Start Route").clicked() {
+        if ui.button("▶ Start Route").on_hover_text("Route every unfinished net of the latest board").clicked() {
             st.start_route(time);
         }
-        let label = if st.demo.playing { "⏸ Pause" } else { "⏵ Resume" };
-        if ui.add_enabled(embedded, egui::Button::new(label)).clicked() {
+        let can = embedded && st.can_step();
+        let label = if st.is_paused() { "⏵ Resume" } else { "⏸ Pause" };
+        if ui.add_enabled(can, egui::Button::new(label)).clicked() {
             st.toggle_pause();
         }
-        if ui.add_enabled(embedded, egui::Button::new("Step Net")).clicked() {
-            st.demo.playing = false;
-            st.demo.step_net();
+        if ui.add_enabled(can, egui::Button::new("Step Net")).on_hover_text("Pause, then finish the current net").clicked() {
+            st.step_net();
         }
-        if ui.add_enabled(embedded, egui::Button::new("Step Wavefront")).clicked() {
-            st.demo.playing = false;
-            st.demo.step_wavefront();
+        if ui
+            .add_enabled(can, egui::Button::new("Step Wavefront"))
+            .on_hover_text("Pause, then run to the next search wavefront")
+            .clicked()
+        {
+            st.step_wavefront();
         }
         if ui
             .add_enabled(st.selection.net.is_some(), egui::Button::new("Rip Up Selected Net"))
@@ -147,14 +150,39 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
         }
     });
     if embedded {
-        let (done, total) = st.demo.progress();
-        ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!(
-            "Demo router: {done}/{total} events{}",
-            if st.demo.finished() { " (done)" } else { "" }
-        )));
+        if cfg!(target_arch = "wasm32") {
+            let (done, total) = st.demo.progress();
+            ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!(
+                "Scripted demo: {done}/{total} events{}",
+                if st.demo.finished() { " (done)" } else { "" }
+            )));
+            ui.label(RichText::new("The web build plays a recorded route; the live router runs natively or through pcb-bridge.").small().weak());
+        } else {
+            let rs = st.route_status.clone();
+            let state = if rs.running {
+                if st.is_paused() { "paused" } else { "routing" }
+            } else if rs.completed.is_some() {
+                "done"
+            } else {
+                "idle"
+            };
+            let mut text = format!("rust_router: {state} · {} tracks · {} vias", rs.segments, rs.vias);
+            if let Some(n) = rs.nets_total {
+                text += &format!(" · {n} nets");
+            }
+            ui.label(RichText::new(text).monospace());
+            if let Some((routed, unrouted, drc)) = rs.completed {
+                let color = if unrouted == 0 && drc == 0 {
+                    Color32::from_rgb(70, 190, 100)
+                } else {
+                    Color32::from_rgb(230, 170, 40)
+                };
+                ui.label(RichText::new(format!("{routed} routed, {unrouted} unrouted, {drc} DRC")).color(color));
+            }
+        }
         ui.horizontal(|ui| {
             ui.label("Speed");
-            ui.add(egui::Slider::new(&mut st.demo.rate, 1.0..=500.0).logarithmic(true).suffix(" ev/s"));
+            ui.add(egui::Slider::new(&mut st.demo.rate, 1.0..=5000.0).logarithmic(true).suffix(" ev/s"));
         });
     } else {
         ui.label(RichText::new("Commands go to pcb-bridge.").small().weak());
@@ -164,6 +192,7 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
     egui::CollapsingHeader::new("Routing parameters")
         .default_open(true)
         .show(ui, |ui| {
+            let copper: Vec<LayerId> = st.board_layers().into_iter().filter(LayerId::is_copper).collect();
             let r = &mut st.router;
             egui::Grid::new("router-params").num_columns(2).show(ui, |ui| {
                 ui.label("Trace width");
@@ -179,14 +208,25 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
                 ui.add(egui::DragValue::new(&mut r.via_drill_mm).speed(0.005).range(0.1..=4.0).suffix(" mm"));
                 ui.end_row();
                 ui.label("Via cost");
-                ui.add(egui::DragValue::new(&mut r.via_cost).speed(0.1).range(0.0..=1000.0));
+                ui.add(egui::DragValue::new(&mut r.via_cost).speed(0.5).range(0.0..=1000.0).suffix(" steps"))
+                    .on_hover_text("Detour, in grid steps, a via is worth avoiding");
                 ui.end_row();
                 ui.label("Wavefront every");
                 ui.add(egui::DragValue::new(&mut r.wavefront_interval).speed(5).range(0..=100_000).suffix(" it"))
                     .on_hover_text("Emit a SearchWavefront every N iterations (0 = off)");
                 ui.end_row();
             });
-            ui.label(RichText::new("Used by the embedded router (Milestone 3).").small().weak());
+            ui.checkbox(&mut r.route_power_nets, "Route power nets (GND, +3V3, ...)");
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Route on:").on_hover_text("Untick a layer to keep the router off it (e.g. a GND plane)");
+                for l in copper.iter().copied() {
+                    let mut on = r.layer_allowed(l);
+                    if ui.checkbox(&mut on, l.kicad_name().unwrap_or("?")).changed() {
+                        r.set_layer_allowed(l, on);
+                    }
+                }
+            });
+            ui.label(RichText::new("Applied at the next Start Route; the wavefront interval applies live.").small().weak());
         });
 
     ui.separator();
