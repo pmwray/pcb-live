@@ -235,6 +235,34 @@ impl Via {
     }
 }
 
+/// What a keep-out zone forbids.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ZoneKeepout {
+    pub tracks: bool,
+    pub vias: bool,
+    pub copper_pour: bool,
+}
+
+/// A copper zone (or keep-out area) on one copper layer. KiCad zones that
+/// span several layers become one `Zone` per layer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Zone {
+    pub id: ItemId,
+    pub kicad_uuid: Option<String>,
+    /// 0 for keep-outs and unconnected pours.
+    pub net_id: NetId,
+    pub name: String,
+    pub layer: LayerId,
+    /// The zone's outline as drawn.
+    pub outline: Vec<[f64; 2]>,
+    /// The poured copper, as KiCad last filled it: one polygon per
+    /// connected area, holes joined to the outside by zero-width slits
+    /// (even-odd fill). Empty if the zone was never filled.
+    pub filled: Vec<Vec<[f64; 2]>>,
+    /// `Some` for a rule area (keep-out), which has no copper.
+    pub keepout: Option<ZoneKeepout>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pad {
     pub id: ItemId,
@@ -323,6 +351,10 @@ pub struct BoardSnapshot {
     pub footprints: BTreeMap<String, Footprint>,
     pub segments: BTreeMap<ItemId, TrackSegment>,
     pub vias: BTreeMap<ItemId, Via>,
+    /// Copper zones and keep-outs (an amendment to SPEC 4.2; absent in
+    /// older snapshots).
+    #[serde(default)]
+    pub zones: BTreeMap<ItemId, Zone>,
 }
 
 impl BoardSnapshot {

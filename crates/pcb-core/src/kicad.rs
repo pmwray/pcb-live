@@ -32,7 +32,7 @@ use lexpr::Value;
 use crate::geometry::{arc_points, arc_points_center, chain_outline};
 use crate::ids::{fnv1a64, item_id_from_uuid, pad_id, parse_synthetic_uuid, synthetic_uuid};
 use crate::model::{
-    BoardSnapshot, Footprint, ItemId, LayerId, NetId, Pad, PadShape, TrackSegment, Via,
+    BoardSnapshot, Footprint, ItemId, LayerId, NetId, Pad, PadShape, TrackSegment, Via, Zone, ZoneKeepout,
     COPPER_LAYERS,
 };
 use crate::transform::normalize_deg;
@@ -124,6 +124,108 @@ fn split_top_level(text: &str) -> Result<Vec<(&str, &str)>, ParseError> {
         i += 1;
     }
     Err(ParseError::Unbalanced(bytes.len()))
+}
+
+/// Byte ranges and heads of the direct children of one item `(head ...)`.
+fn child_blocks(item: &str) -> Vec<(&str, std::ops::Range<usize>)> {
+    let bytes = item.as_bytes();
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if in_str {
+            match c {
+                b'\\' => i += 1,
+                b'"' => in_str = false,
+                _ => {}
+            }
+        } else {
+            match c {
+                b'"' => in_str = true,
+                b'(' => {
+                    depth += 1;
+                    if depth == 2 {
+                        start = i;
+                    }
+                }
+                b')' => {
+                    if depth == 2 {
+                        let h = &item[start + 1..=i];
+                        let end = h.find(|c: char| c.is_whitespace() || c == '(' || c == ')').unwrap_or(h.len());
+                        out.push((&h[..end], start..i + 1));
+                    }
+                    depth = depth.saturating_sub(1);
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A zone's polygon blocks, read without lexpr: lexpr builds and drops
+/// long lists recursively, and one filled plane has tens of thousands of
+/// points, enough to overflow the stack.
+struct ZonePolygons {
+    /// The zone text with the polygon blocks removed.
+    rest: String,
+    outline: Vec<[f64; 2]>,
+    /// `(layer name, points)` of each `filled_polygon`.
+    fills: Vec<(String, Vec<[f64; 2]>)>,
+}
+
+fn split_zone(item: &str) -> ZonePolygons {
+    let mut rest = String::with_capacity(item.len().min(4096));
+    let mut outline = Vec::new();
+    let mut fills = Vec::new();
+    let mut last = 0;
+    for (head, range) in child_blocks(item) {
+        if head != "polygon" && head != "filled_polygon" {
+            continue;
+        }
+        let block = &item[range.clone()];
+        let pts = scan_xy(block);
+        if head == "polygon" {
+            if outline.is_empty() {
+                outline = pts;
+            }
+        } else {
+            fills.push((scan_layer(block).unwrap_or_default(), pts));
+        }
+        rest.push_str(&item[last..range.start]);
+        last = range.end;
+    }
+    rest.push_str(&item[last..]);
+    ZonePolygons { rest, outline, fills }
+}
+
+/// Every `(xy x y)` in `text`, in order.
+fn scan_xy(text: &str) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    let mut s = text;
+    while let Some(k) = s.find("(xy") {
+        s = &s[k + 3..];
+        let mut toks = s.split(|c: char| c.is_whitespace() || c == ')').filter(|t| !t.is_empty());
+        if let (Some(x), Some(y)) = (toks.next(), toks.next()) {
+            if let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>()) {
+                out.push([x, y]);
+            }
+        }
+    }
+    out
+}
+
+/// The first `(layer "name")` in `text`.
+fn scan_layer(text: &str) -> Option<String> {
+    let k = text.find("(layer")?;
+    let s = text[k + 6..].trim_start();
+    let s = s.strip_prefix('"').unwrap_or(s);
+    let end = s.find(['"', ')', ' '])?;
+    Some(s[..end].to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -553,6 +655,52 @@ fn parse_via(v: &Value, nets: &mut NetTable) -> Via {
     }
 }
 
+/// A `(zone ...)`: one [`Zone`] per copper layer, with that layer's fill.
+fn parse_zone(v: &Value, polys: ZonePolygons, layers: &LayerCtx, nets: &mut NetTable) -> Vec<Zone> {
+    let mut on = Vec::new();
+    if let Some(l) = child_text(v, "layer") {
+        layers.expand(&l, &mut on);
+    }
+    if let Some(ls) = child(v, "layers") {
+        for n in elems(ls).into_iter().skip(1).filter_map(atom) {
+            layers.expand(&n, &mut on);
+        }
+    }
+    on.retain(LayerId::is_copper);
+    on.dedup();
+    let net_id = match net_ref(v) {
+        NetRef::None => child_text(v, "net_name").map_or(0, |n| nets.resolve(&NetRef::Name(n))),
+        r => nets.resolve(&r),
+    };
+    let name = child_text(v, "name").unwrap_or_default();
+    let outline = polys.outline;
+    let keepout = child(v, "keepout").map(|k| {
+        let banned = |what: &str| child_text(k, what).is_some_and(|s| s == "not_allowed");
+        ZoneKeepout { tracks: banned("tracks"), vias: banned("vias"), copper_pour: banned("copperpour") }
+    });
+    let uuid = uuid_of(v);
+    let fills: Vec<(LayerId, Vec<[f64; 2]>)> = polys
+        .fills
+        .into_iter()
+        .filter_map(|(l, pts)| Some((LayerId::from_kicad_name(&l)?, pts)))
+        .collect();
+    on.into_iter()
+        .map(|layer| {
+            let key = format!("zone:{}:{layer:?}", uuid.clone().unwrap_or_else(|| format!("{net_id}:{outline:?}")));
+            Zone {
+                id: fnv1a64(&key),
+                kicad_uuid: uuid.clone(),
+                net_id,
+                name: name.clone(),
+                layer,
+                outline: outline.clone(),
+                filled: fills.iter().filter(|(l, _)| *l == layer).map(|(_, p)| p.clone()).collect(),
+                keepout,
+            }
+        })
+        .collect()
+}
+
 /// An Edge.Cuts graphic as a polyline, and whether it is closed.
 fn edge_piece(head: &str, v: &Value) -> Option<(Vec<[f64; 2]>, bool)> {
     if child_text(v, "layer").as_deref() != Some("Edge.Cuts") {
@@ -600,16 +748,26 @@ fn edge_piece(head: &str, v: &Value) -> Option<(Vec<[f64; 2]>, bool)> {
 
 const PARSED_HEADS: &[&str] = &[
     "layers", "net", "footprint", "module", "segment", "arc", "via", "gr_line", "gr_rect",
-    "gr_arc", "gr_circle", "gr_poly",
+    "gr_arc", "gr_circle", "gr_poly", "zone",
 ];
 
 /// Parse the text of a `.kicad_pcb` file (KiCad 8, 9 or 10).
 pub fn parse_kicad_pcb(text: &str, board_name: &str) -> Result<BoardSnapshot, ParseError> {
     let mut parsed: Vec<(&str, Value)> = Vec::new();
+    let mut zone_polys: Vec<ZonePolygons> = Vec::new();
     for (head, item) in split_top_level(text)? {
         if !PARSED_HEADS.contains(&head) {
             continue;
         }
+        let owned;
+        let item = if head == "zone" {
+            let mut zp = split_zone(item);
+            owned = std::mem::take(&mut zp.rest);
+            zone_polys.push(zp);
+            owned.as_str()
+        } else {
+            item
+        };
         let v = lexpr::from_str(&mark_numbers(item)).map_err(|e| ParseError::Syntax {
             item: head.to_string(),
             message: e.to_string(),
@@ -667,6 +825,7 @@ pub fn parse_kicad_pcb(text: &str, board_name: &str) -> Result<BoardSnapshot, Pa
         ..BoardSnapshot::default()
     };
     let mut edges = Vec::new();
+    let mut zone_polys = zone_polys.into_iter();
     for (head, v) in &parsed {
         match *head {
             "footprint" | "module" => {
@@ -697,6 +856,12 @@ pub fn parse_kicad_pcb(text: &str, board_name: &str) -> Result<BoardSnapshot, Pa
             "via" => {
                 let via = parse_via(v, &mut table);
                 board.vias.insert(via.id, via);
+            }
+            "zone" => {
+                let polys = zone_polys.next().expect("one polygon set per zone");
+                for z in parse_zone(v, polys, &layers, &mut table) {
+                    board.zones.insert(z.id, z);
+                }
             }
             h if h.starts_with("gr_") => {
                 if let Some(piece) = edge_piece(h, v) {
@@ -788,6 +953,7 @@ pub fn write_kicad_pcb(board: &BoardSnapshot) -> String {
         let used = board.pads().any(|p| p.on_layer(l))
             || board.segments.values().any(|s| s.layer == l)
             || board.vias.values().any(|v| v.on_layer(l))
+            || board.zones.values().any(|z| z.layer == l)
             || l == LayerId::FCu
             || l == LayerId::BCu;
         if used {
@@ -864,6 +1030,43 @@ pub fn write_kicad_pcb(board: &BoardSnapshot) -> String {
             v.net_id,
             quote(&uuid(v.id, &v.kicad_uuid))
         ));
+    }
+    let pts = |o: &mut String, pts: &[[f64; 2]]| {
+        o.push_str("(pts");
+        for p in pts {
+            o.push_str(&format!(" (xy {} {})", fmt_num(p[0]), fmt_num(p[1])));
+        }
+        o.push(')');
+    };
+    for z in board.zones.values() {
+        let layer = quote(z.layer.kicad_name().unwrap_or("F.Cu"));
+        o.push_str(&format!("\t(zone\n\t\t(net {})\n\t\t(layer {layer})\n", z.net_id));
+        if let Some(u) = &z.kicad_uuid {
+            o.push_str(&format!("\t\t(uuid {})\n", quote(u)));
+        }
+        if !z.name.is_empty() {
+            o.push_str(&format!("\t\t(name {})\n", quote(&z.name)));
+        }
+        if let Some(k) = z.keepout {
+            let rule = |banned: bool| if banned { "not_allowed" } else { "allowed" };
+            o.push_str(&format!(
+                "\t\t(keepout (tracks {}) (vias {}) (copperpour {}))\n",
+                rule(k.tracks),
+                rule(k.vias),
+                rule(k.copper_pour)
+            ));
+        }
+        if !z.outline.is_empty() {
+            o.push_str("\t\t(polygon ");
+            pts(&mut o, &z.outline);
+            o.push_str(")\n");
+        }
+        for f in &z.filled {
+            o.push_str(&format!("\t\t(filled_polygon (layer {layer}) "));
+            pts(&mut o, f);
+            o.push_str(")\n");
+        }
+        o.push_str("\t)\n");
     }
     if !board.outline.is_empty() {
         o.push_str("\t(gr_poly\n\t\t(pts");

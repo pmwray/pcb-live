@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pcb_core::{
     BoardEvent, BoardHistory, BridgeCommand, EventSource, ItemId, LayerId, NetId, SpatialItem,
-    WsClientMessage, WsServerMessage, COPPER_LAYERS,
+    RouteOptions, RouterStatus, WsClientMessage, WsServerMessage, COPPER_LAYERS,
 };
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +52,20 @@ pub struct RouterParams {
 }
 
 impl RouterParams {
+    /// These settings as a bridge route request.
+    pub fn to_options(&self) -> RouteOptions {
+        RouteOptions {
+            trace_width_mm: Some(self.trace_width_mm),
+            clearance_mm: Some(self.clearance_mm),
+            via_diameter_mm: Some(self.via_diameter_mm),
+            via_drill_mm: Some(self.via_drill_mm),
+            via_cost: Some(self.via_cost),
+            excluded_layers: Some(self.excluded_layers.iter().filter_map(|n| LayerId::from_kicad_name(n)).collect()),
+            route_power_nets: Some(self.route_power_nets),
+            wavefront_interval: Some(self.wavefront_interval),
+        }
+    }
+
     pub fn layer_allowed(&self, l: LayerId) -> bool {
         l.kicad_name().is_none_or(|n| !self.excluded_layers.iter().any(|e| e == n))
     }
@@ -206,6 +220,10 @@ pub struct ViewerState {
     #[cfg(not(target_arch = "wasm32"))]
     pub live: Option<LiveRouter>,
     pub route_status: RouteStatus,
+    /// The bridge's router, from its `RouterState` messages (remote mode).
+    pub bridge_router: RouterStatus,
+    /// Wavefront interval last sent to the bridge.
+    sent_wavefront_interval: Option<usize>,
     /// For waking the UI from the router thread.
     pub egui_ctx: Option<egui::Context>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -218,6 +236,8 @@ pub struct ViewerState {
     pub wavefront_seen: Option<(u64, f64)>,
     pub last_time: Option<f64>,
     stats_cache: Option<(u64, BTreeMap<NetId, NetStats>)>,
+    /// Zone fills as drawable spans.
+    pub zone_cache: crate::zones::ZoneCache,
     pub net_filter: String,
     /// Scroll the event log to the cursor on the next frame.
     pub log_scroll_to_cursor: bool,
@@ -253,6 +273,8 @@ impl ViewerState {
             #[cfg(not(target_arch = "wasm32"))]
             live: None,
             route_status: RouteStatus::default(),
+            bridge_router: RouterStatus::default(),
+            sent_wavefront_interval: None,
             egui_ctx: ctx,
             route_runs: 0,
             link: None,
@@ -261,6 +283,7 @@ impl ViewerState {
             wavefront_seen: None,
             last_time: None,
             stats_cache: None,
+            zone_cache: Default::default(),
             net_filter: String::new(),
             log_scroll_to_cursor: false,
         };
@@ -333,6 +356,8 @@ impl ViewerState {
                 self.mode = SourceMode::Remote;
                 self.demo.playing = false;
                 self.replay_complete = None;
+                self.bridge_router = RouterStatus::default();
+                self.route_status = RouteStatus::default();
                 self.notice(time, format!("Connecting to {}", self.ws_url), false);
             }
             Err(e) => self.notice(time, format!("Cannot connect to {}: {e}", self.ws_url), true),
@@ -367,10 +392,16 @@ impl ViewerState {
                 }
             }
             SourceMode::Remote => {
+                let interval = self.router.wavefront_interval;
+                if self.bridge_connected() && self.sent_wavefront_interval != Some(interval) {
+                    self.sent_wavefront_interval = Some(interval);
+                    self.bridge_command(BridgeCommand::SetWavefrontInterval { interval });
+                }
                 let events = self.link.as_mut().map(|l| l.poll()).unwrap_or_default();
                 for ev in events {
                     match ev {
                         LinkEvent::Opened => {
+                            self.sent_wavefront_interval = None;
                             // The hub replays from its latest BoardLoaded; start clean.
                             self.history = BoardHistory::new();
                             self.selection = Selection::default();
@@ -381,6 +412,9 @@ impl ViewerState {
                             if matches!(env.event, BoardEvent::BoardLoaded(_)) {
                                 self.camera.fit_pending = true;
                             }
+                            if self.bridge_router.running {
+                                self.note_router_event(&env.event);
+                            }
                             if let Err(e) = self.history.append(env) {
                                 self.notice(time, format!("Dropped event: {e}"), true);
                             } else {
@@ -390,6 +424,13 @@ impl ViewerState {
                         LinkEvent::Message(WsServerMessage::ReplayComplete { latest_seq }) => {
                             self.replay_complete = Some(latest_seq);
                             self.notice(time, format!("Replay complete at seq {latest_seq}"), false);
+                        }
+                        LinkEvent::Message(WsServerMessage::RouterState(status)) => {
+                            if status.running && !self.bridge_router.running {
+                                self.route_status = RouteStatus { running: true, ..Default::default() };
+                            }
+                            self.route_status.running = status.running;
+                            self.bridge_router = status;
                         }
                         LinkEvent::Message(WsServerMessage::Error { message }) => {
                             self.notice(time, format!("Bridge error: {message}"), true);
@@ -428,7 +469,8 @@ impl ViewerState {
             }
             SourceMode::Remote => {
                 let nets = self.unrouted_net_names();
-                self.send(WsClientMessage::Command(BridgeCommand::RerouteNets { net_names: nets }));
+                let options = Some(self.router.to_options());
+                self.send(WsClientMessage::Command(BridgeCommand::RerouteNets { net_names: nets, options }));
             }
         }
     }
@@ -508,7 +550,6 @@ impl ViewerState {
         }
     }
 
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn note_router_event(&mut self, e: &BoardEvent) {
         let s = &mut self.route_status;
         match e {
@@ -524,7 +565,19 @@ impl ViewerState {
         }
     }
 
+    /// Connected to a bridge, whose router the controls drive.
+    pub fn bridge_connected(&self) -> bool {
+        self.mode == SourceMode::Remote && self.link.as_ref().is_some_and(|l| l.status == LinkStatus::Connected)
+    }
+
+    fn bridge_command(&mut self, cmd: BridgeCommand) {
+        self.send(WsClientMessage::Command(cmd));
+    }
+
     pub fn router_running(&self) -> bool {
+        if self.mode == SourceMode::Remote {
+            return self.bridge_router.running;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.live.is_some() {
             return true;
@@ -533,15 +586,30 @@ impl ViewerState {
     }
 
     pub fn is_paused(&self) -> bool {
+        if self.mode == SourceMode::Remote {
+            return self.bridge_router.paused;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         return self.live.is_some() && self.control.is_paused();
         #[cfg(target_arch = "wasm32")]
         !self.demo.playing
     }
 
-    /// Whether Pause/Step act on something: a running router natively, the
-    /// unfinished scripted demo on the web.
+    /// Whether Pause/Resume does something. On a bridge it also works
+    /// while idle: the next route then starts paused, ready to step.
+    pub fn can_pause(&self) -> bool {
+        if self.mode == SourceMode::Remote {
+            return self.bridge_connected();
+        }
+        self.can_step()
+    }
+
+    /// Whether Step acts on something: a running router (embedded or on
+    /// the bridge), or the unfinished scripted demo on the web.
     pub fn can_step(&self) -> bool {
+        if self.mode == SourceMode::Remote {
+            return self.bridge_connected() && self.bridge_router.running;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         return self.live.is_some();
         #[cfg(target_arch = "wasm32")]
@@ -549,6 +617,11 @@ impl ViewerState {
     }
 
     pub fn toggle_pause(&mut self) {
+        if self.mode == SourceMode::Remote {
+            let paused = !self.bridge_router.paused;
+            self.bridge_command(BridgeCommand::SetRouterPaused { paused });
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.live.is_some() {
             self.control.set_paused(!self.control.is_paused());
@@ -557,7 +630,28 @@ impl ViewerState {
         self.demo.playing = !self.demo.playing;
     }
 
+    /// Stop the running route (embedded or on the bridge); what is routed stays.
+    pub fn cancel_route(&mut self) {
+        if self.mode == SourceMode::Remote {
+            self.bridge_command(BridgeCommand::CancelRoute);
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(live) = &self.live {
+            // Cancelling (not dropping) lets StageCompleted still arrive.
+            live.handle.control.cancel();
+            self.control.set_paused(false);
+        }
+    }
+
     pub fn step_net(&mut self) {
+        if self.mode == SourceMode::Remote {
+            if !self.bridge_router.paused {
+                self.bridge_command(BridgeCommand::SetRouterPaused { paused: true });
+            }
+            self.bridge_command(BridgeCommand::StepNet);
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.live.is_some() {
             self.control.step_net();
@@ -568,6 +662,13 @@ impl ViewerState {
     }
 
     pub fn step_wavefront(&mut self) {
+        if self.mode == SourceMode::Remote {
+            if !self.bridge_router.paused {
+                self.bridge_command(BridgeCommand::SetRouterPaused { paused: true });
+            }
+            self.bridge_command(BridgeCommand::StepWavefront);
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if self.live.is_some() {
             self.control.step_wavefront();

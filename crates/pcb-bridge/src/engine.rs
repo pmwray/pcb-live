@@ -2,12 +2,12 @@
 //! Every change goes through the hub as a `BoardEvent`.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use pcb_core::{
     compute_ratsnest, is_power_net_name, BoardEvent, BoardSnapshot, BridgeCommand, DemoBoardGenerator, EventSource,
-    LayerId, NetId, Severity,
+    LayerId, NetId, RouteOptions, RouterStatus, Severity,
 };
 use pcb_router::{RouteConfig, RouteSession, RouteSummary, RouterControl};
 use serde::Serialize;
@@ -55,9 +55,40 @@ pub struct StageRequest {
     pub nets: Vec<String>,
     pub trace_width_mm: Option<f64>,
     pub clearance_mm: Option<f64>,
+    pub via_diameter_mm: Option<f64>,
+    pub via_drill_mm: Option<f64>,
     pub via_cost: Option<i32>,
     pub excluded_layers: Option<Vec<LayerId>>,
+    /// With no explicit nets, include power nets.
+    pub route_power_nets: Option<bool>,
     pub emit_wavefront: bool,
+    /// Wavefront interval when `emit_wavefront` (default: the bridge's).
+    pub wavefront_interval: Option<usize>,
+    /// Start paused if the router is paused (`SetRouterPaused`). Routes
+    /// from the WebSocket do; MCP tool calls do not, so a viewer left
+    /// paused cannot hang Claude Code (a pause mid-run still applies).
+    pub start_paused: bool,
+}
+
+impl StageRequest {
+    /// A WebSocket route request with the client's settings.
+    pub fn from_options(nets: Vec<String>, o: RouteOptions) -> Self {
+        Self {
+            label: Some("Reroute".into()),
+            nets,
+            trace_width_mm: o.trace_width_mm,
+            clearance_mm: o.clearance_mm,
+            via_diameter_mm: o.via_diameter_mm,
+            via_drill_mm: o.via_drill_mm,
+            via_cost: o.via_cost.map(|c| c.round() as i32),
+            excluded_layers: o.excluded_layers,
+            route_power_nets: o.route_power_nets,
+            emit_wavefront: o.wavefront_interval != Some(0),
+            wavefront_interval: o.wavefront_interval,
+            start_paused: true,
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,13 +110,61 @@ pub struct Engine {
     /// One routing run at a time; later requests queue behind it.
     route_lock: tokio::sync::Mutex<()>,
     runs: AtomicU64,
+    /// Pause requested by a client; applies to the running route and to
+    /// routes started from the WebSocket.
+    paused: AtomicBool,
+    wavefront_interval: AtomicUsize,
+    /// Control of the running route, if any.
+    current: Mutex<Option<(RouterControl, String)>>,
 }
 
 pub type EngineResult<T> = Result<T, String>;
 
 impl Engine {
     pub fn new(hub: Arc<Hub>, defaults: RouteDefaults) -> Self {
-        Self { hub, defaults, route_lock: tokio::sync::Mutex::new(()), runs: AtomicU64::new(0) }
+        let wavefront_interval = AtomicUsize::new(defaults.wavefront_interval);
+        Self {
+            hub,
+            defaults,
+            route_lock: tokio::sync::Mutex::new(()),
+            runs: AtomicU64::new(0),
+            paused: AtomicBool::new(false),
+            wavefront_interval,
+            current: Mutex::new(None),
+        }
+    }
+
+    fn current(&self) -> std::sync::MutexGuard<'_, Option<(RouterControl, String)>> {
+        self.current.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Broadcast the router state: the running route's real pause state,
+    /// or the requested one when idle.
+    fn report_state(&self) {
+        let status = match &*self.current() {
+            Some((c, stage)) => RouterStatus { running: true, paused: c.is_paused(), stage_id: Some(stage.clone()) },
+            None => RouterStatus { running: false, paused: self.paused.load(Ordering::SeqCst), stage_id: None },
+        };
+        self.hub.set_router_status(status);
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::SeqCst);
+        if let Some((c, _)) = &*self.current() {
+            c.set_paused(paused);
+        }
+        self.report_state();
+    }
+
+    /// Step commands and cancel act on the running route only.
+    fn with_running(&self, f: impl FnOnce(&RouterControl)) -> EngineResult<()> {
+        match &*self.current() {
+            Some((c, _)) => {
+                f(c);
+                Ok(())
+            }
+            None => Err("no route is running".into()),
+        }
     }
 
     /// Parse a `.kicad_pcb` (off the async threads) and publish it.
@@ -143,18 +222,22 @@ impl Engine {
             label: req.label.unwrap_or_else(|| "pcb-bridge route".into()),
             trace_width_mm: req.trace_width_mm.unwrap_or(d.trace_width_mm),
             clearance_mm: req.clearance_mm.unwrap_or(d.clearance_mm),
-            via_diameter_mm: d.via_diameter_mm,
-            via_drill_mm: d.via_drill_mm,
+            via_diameter_mm: req.via_diameter_mm.unwrap_or(d.via_diameter_mm),
+            via_drill_mm: req.via_drill_mm.unwrap_or(d.via_drill_mm),
             via_cost: req.via_cost.unwrap_or(d.via_cost),
             excluded_layers: req.excluded_layers.unwrap_or_else(|| d.excluded_layers.clone()),
-            skip_power_nets: !d.route_power_nets,
+            skip_power_nets: !req.route_power_nets.unwrap_or(d.route_power_nets),
             nets,
             ..RouteConfig::default()
         };
         let control = RouterControl::new();
-        control.set_wavefront_interval(if req.emit_wavefront { d.wavefront_interval.max(1) } else { 0 });
+        let interval = req.wavefront_interval.unwrap_or_else(|| self.wavefront_interval.load(Ordering::SeqCst));
+        control.set_wavefront_interval(if req.emit_wavefront { interval.max(1) } else { 0 });
+        control.set_paused(req.start_paused && self.paused.load(Ordering::SeqCst));
+        *self.current() = Some((control.clone(), stage_id.clone()));
+        self.report_state();
         let hub = self.hub.clone();
-        let (summary, completed_seq) = tokio::task::spawn_blocking(move || {
+        let run = tokio::task::spawn_blocking(move || {
             let mut session = RouteSession::new(&board, cfg);
             let mut completed_seq = 0;
             let mut obs = |e: BoardEvent| {
@@ -167,8 +250,10 @@ impl Engine {
             let summary: RouteSummary = pcb_router::run(&mut session, &control, &mut obs);
             (summary, completed_seq)
         })
-        .await
-        .map_err(|e| format!("router thread failed: {e}"))?;
+        .await;
+        *self.current() = None;
+        self.report_state();
+        let (summary, completed_seq) = run.map_err(|e| format!("router thread failed: {e}"))?;
         Ok(StageResult {
             stage_id,
             routed_nets: summary.routed_nets,
@@ -182,18 +267,17 @@ impl Engine {
         })
     }
 
-    /// Reroute named nets, leaving power nets to their planes unless the
-    /// bridge was told otherwise.
-    pub async fn reroute(&self, names: &[String], source: EventSource) -> EngineResult<StageResult> {
-        let nets: Vec<String> = names
-            .iter()
-            .filter(|n| self.defaults.route_power_nets || !is_power_net_name(n))
-            .cloned()
-            .collect();
-        if nets.is_empty() {
-            return Err("nothing to reroute (only power nets given)".into());
+    /// Reroute named nets (all unfinished ones when `req.nets` is empty),
+    /// leaving power nets to their planes unless asked otherwise.
+    pub async fn reroute(&self, mut req: StageRequest, source: EventSource) -> EngineResult<StageResult> {
+        if !req.nets.is_empty() {
+            let power = req.route_power_nets.unwrap_or(self.defaults.route_power_nets);
+            req.nets.retain(|n| power || !is_power_net_name(n));
+            if req.nets.is_empty() {
+                return Err("nothing to reroute (only power nets given)".into());
+            }
         }
-        self.run_stage(StageRequest { label: Some("Reroute".into()), nets, ..Default::default() }, source).await
+        self.run_stage(req, source).await
     }
 
     pub fn rip_up(&self, names: &[String], source: EventSource) -> EngineResult<Vec<String>> {
@@ -250,10 +334,27 @@ impl Engine {
     /// Run a `BridgeCommand` from a WebSocket client.
     pub async fn command(&self, cmd: BridgeCommand, source: EventSource) -> EngineResult<()> {
         match cmd {
-            BridgeCommand::RerouteNets { net_names } => self.reroute(&net_names, source).await.map(|_| ()),
+            BridgeCommand::RerouteNets { net_names, options } => self
+                .reroute(StageRequest::from_options(net_names, options.unwrap_or_default()), source)
+                .await
+                .map(|_| ()),
             BridgeCommand::RipUpNets { net_names } => self.rip_up(&net_names, source).map(|_| ()),
             BridgeCommand::LoadDemoBoard => {
                 self.load_demo(source);
+                Ok(())
+            }
+            BridgeCommand::SetRouterPaused { paused } => {
+                self.set_paused(paused);
+                Ok(())
+            }
+            BridgeCommand::StepNet => self.with_running(RouterControl::step_net),
+            BridgeCommand::StepWavefront => self.with_running(RouterControl::step_wavefront),
+            BridgeCommand::CancelRoute => self.with_running(RouterControl::cancel),
+            BridgeCommand::SetWavefrontInterval { interval } => {
+                self.wavefront_interval.store(interval, Ordering::SeqCst);
+                if let Some((c, _)) = &*self.current() {
+                    c.set_wavefront_interval(interval);
+                }
                 Ok(())
             }
         }

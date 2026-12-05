@@ -197,7 +197,8 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
             )?;
             let mut v = json!({ "reference": reference, "nets": nets });
             if args.get("auto_reroute").and_then(Value::as_bool).unwrap_or(false) {
-                v["reroute"] = match engine.reroute(&nets, src).await {
+                let req = StageRequest { label: Some(format!("Reroute after moving {reference}")), nets: nets.clone(), ..Default::default() };
+                v["reroute"] = match engine.reroute(req, src).await {
                     Ok(r) => serde_json::to_value(r).unwrap_or_default(),
                     Err(e) => json!({ "skipped": e }),
                 };
@@ -214,6 +215,7 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
                 via_cost: args.get("via_cost").and_then(Value::as_f64).map(|c| c.round() as i32),
                 excluded_layers: layers_arg(args)?,
                 emit_wavefront: args.get("emit_wavefront").and_then(Value::as_bool).unwrap_or(false),
+                ..Default::default()
             };
             let r = engine.run_stage(req, src).await?;
             serde_json::to_value(r).map_err(|e| e.to_string())

@@ -220,6 +220,7 @@ impl DemoBoardGenerator {
             footprints,
             segments: BTreeMap::new(),
             vias: BTreeMap::new(),
+            zones: BTreeMap::new(),
         }
     }
 

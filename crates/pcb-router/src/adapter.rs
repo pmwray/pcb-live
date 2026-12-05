@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use grid_router::live::Cell;
 use grid_router::GridObstacleMap;
-use pcb_core::geometry::{dist, point_segment_distance};
+use pcb_core::geometry::{dist, point_in_polygon, point_segment_distance};
 use pcb_core::{BoardSnapshot, LayerId, NetId, Pad, TrackSegment, Via, COPPER_LAYERS};
 
 use crate::config::RouteConfig;
@@ -103,6 +103,7 @@ impl BoardToRouterAdapter {
             own: BTreeMap::new(),
         };
         a.stamp_edges(board, cfg.edge_clearance_mm);
+        a.stamp_keepouts(board);
         for fp in board.footprints.values() {
             for p in &fp.pads {
                 a.add_pad(p);
@@ -323,6 +324,40 @@ impl BoardToRouterAdapter {
         }
     }
 
+    /// Keep-out zones: no track copper inside on their layer, no via
+    /// (which spans every layer) inside on any layer. Copper zones are not
+    /// obstacles: KiCad repours them around new tracks.
+    fn stamp_keepouts(&mut self, board: &BoardSnapshot) {
+        for z in board.zones.values() {
+            let Some(k) = z.keepout else { continue };
+            let grid_layer = self.layers.layers.iter().position(|l| *l == z.layer);
+            let tracks = k.tracks && grid_layer.is_some();
+            if z.outline.len() < 3 || !(tracks || k.vias) {
+                continue;
+            }
+            let (lo, hi) = pcb_core::geometry::bounds_of(&z.outline);
+            let outline = &z.outline;
+            let near = |p: [f64; 2], r: f64| {
+                point_in_polygon(p, outline)
+                    || outline
+                        .iter()
+                        .zip(outline.iter().cycle().skip(1))
+                        .any(|(a, b)| point_segment_distance(p, *a, *b) < r - 1e-9)
+            };
+            let (track_r, via_r) = (self.trace_half, self.via_radius);
+            let layers: Vec<usize> = grid_layer.into_iter().collect();
+            let st = self.stamp_region(lo, hi, track_r.max(via_r), &layers, |p| {
+                (tracks && near(p, track_r), k.vias && near(p, via_r))
+            });
+            for (gx, gy, l) in st.cells {
+                self.base.add_static_blocked_cell(gx, gy, l);
+            }
+            for (gx, gy) in st.vias {
+                self.base.add_static_blocked_via(gx, gy);
+            }
+        }
+    }
+
     /// Straight tracks (start, end, layer) and via positions along a grid
     /// path. Collinear moves merge into one track; a layer change is a via.
     pub fn path_geometry(&self, path: &[Cell]) -> (Vec<TrackRun>, Vec<[f64; 2]>) {
@@ -403,6 +438,37 @@ mod tests {
         assert!(m.is_via_blocked(x1 + 2, (y0 + y1) / 2));
         // On the edge itself: inside the edge clearance band.
         assert!(m.is_blocked(x0, (y0 + y1) / 2, 0));
+    }
+
+    #[test]
+    fn keepouts_block_tracks_on_their_layer_and_vias_everywhere() {
+        let mut board = DemoBoardGenerator::new().board();
+        let (lo, hi) = board.bounds().unwrap();
+        let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0 + 30.0];
+        let sq = vec![[c[0] - 2.0, c[1] - 2.0], [c[0] + 2.0, c[1] - 2.0], [c[0] + 2.0, c[1] + 2.0], [c[0] - 2.0, c[1] + 2.0]];
+        board.zones.insert(
+            7,
+            pcb_core::Zone {
+                id: 7,
+                kicad_uuid: None,
+                net_id: 0,
+                name: "keep-out".into(),
+                layer: LayerId::BCu,
+                outline: sq,
+                filled: vec![],
+                keepout: Some(pcb_core::ZoneKeepout { tracks: true, vias: true, copper_pour: true }),
+            },
+        );
+        let a = BoardToRouterAdapter::new(&board, &RouteConfig::default());
+        let m = a.map_for_net(1);
+        let (gx, gy) = a.cell_of(c);
+        let b = a.layers.index_of(LayerId::BCu).unwrap() as usize;
+        let f = a.layers.index_of(LayerId::FCu).unwrap() as usize;
+        assert!(m.is_blocked(gx, gy, b), "track inside the keep-out on B.Cu");
+        assert!(!m.is_blocked(gx, gy, f), "F.Cu is not kept out");
+        assert!(m.is_via_blocked(gx, gy), "no vias in the keep-out");
+        let (ox, _) = a.cell_of([c[0] + 3.0, c[1]]);
+        assert!(!m.is_blocked(ox, gy, b), "1 mm outside is free");
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod panels;
 mod source;
 mod state;
 mod theme;
+mod zones;
 
 pub use app::PcbLiveApp;
 pub use state::ViewerState;

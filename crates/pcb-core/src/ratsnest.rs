@@ -2,8 +2,9 @@
 //! islands, and a Euclidean minimum spanning tree (Prim) over the islands
 //! gives the airwires (SPEC 4.4).
 //!
-//! Zones are not modelled, so plane nets such as GND show airwires between
-//! every pad that only the plane connects.
+//! Each filled zone area counts as one copper item of its net, so pads,
+//! vias and tracks that a plane reaches join the same island. Fills are
+//! taken as KiCad last poured them (moving parts does not refill).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,8 +12,8 @@ use rstar::primitives::{GeomWithData, Rectangle};
 use rstar::{RTree, AABB};
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::{dist, point_segment_distance, segment_segment_distance};
-use crate::model::{BoardSnapshot, NetId, Pad, TrackSegment, Via};
+use crate::geometry::{bounds_of, dist, point_in_polygon, point_segment_distance, segment_segment_distance};
+use crate::model::{BoardSnapshot, LayerId, NetId, Pad, TrackSegment, Via};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Airwire {
@@ -28,6 +29,59 @@ enum NetItem<'a> {
     Pad(&'a Pad),
     Seg(&'a TrackSegment),
     Via(&'a Via),
+    /// One filled area of a zone, with its bounds.
+    Fill(Fill<'a>),
+}
+
+#[derive(Clone, Copy)]
+struct Fill<'a> {
+    layer: LayerId,
+    poly: &'a [[f64; 2]],
+    lo: [f64; 2],
+    hi: [f64; 2],
+}
+
+/// How far a fill vertex may sit outside a pad, via or track and still
+/// count as touching it (thermal spokes end on the pad edge).
+const TOUCH: f64 = 0.005;
+
+impl Fill<'_> {
+    fn vertices_near(&self, lo: [f64; 2], hi: [f64; 2]) -> impl Iterator<Item = &[f64; 2]> + '_ {
+        self.poly
+            .iter()
+            .filter(move |v| v[0] >= lo[0] && v[0] <= hi[0] && v[1] >= lo[1] && v[1] <= hi[1])
+    }
+
+    fn touches_pad(&self, p: &Pad) -> bool {
+        if !p.on_layer(self.layer) {
+            return false;
+        }
+        let (lo, hi) = p.bounds();
+        let (lo, hi) = ([lo[0] - TOUCH, lo[1] - TOUCH], [hi[0] + TOUCH, hi[1] + TOUCH]);
+        point_in_polygon(p.position, self.poly) || self.vertices_near(lo, hi).any(|v| p.contains(*v, TOUCH))
+    }
+
+    fn touches_via(&self, v: &Via) -> bool {
+        if !v.on_layer(self.layer) {
+            return false;
+        }
+        let r = v.diameter_mm / 2.0 + TOUCH;
+        let c = v.position;
+        point_in_polygon(c, self.poly)
+            || self.vertices_near([c[0] - r, c[1] - r], [c[0] + r, c[1] + r]).any(|q| dist(*q, c) <= r)
+    }
+
+    fn touches_segment(&self, s: &TrackSegment) -> bool {
+        if s.layer != self.layer {
+            return false;
+        }
+        let h = s.width_mm / 2.0 + TOUCH;
+        let lo = [s.start[0].min(s.end[0]) - h, s.start[1].min(s.end[1]) - h];
+        let hi = [s.start[0].max(s.end[0]) + h, s.start[1].max(s.end[1]) + h];
+        point_in_polygon(s.start, self.poly)
+            || point_in_polygon(s.end, self.poly)
+            || self.vertices_near(lo, hi).any(|q| point_segment_distance(*q, s.start, s.end) <= h)
+    }
 }
 
 impl NetItem<'_> {
@@ -48,6 +102,7 @@ impl NetItem<'_> {
                     [v.position[0] + h, v.position[1] + h],
                 )
             }
+            NetItem::Fill(f) => (f.lo, f.hi),
         }
     }
 
@@ -59,6 +114,8 @@ impl NetItem<'_> {
                 out.push(s.end);
             }
             NetItem::Via(v) => out.push(v.position),
+            // A plane is never an airwire end; it only joins islands.
+            NetItem::Fill(_) => {}
         }
     }
 }
@@ -97,6 +154,11 @@ fn connected(a: NetItem, b: NetItem) -> bool {
                 && point_segment_distance(v.position, s.start, s.end)
                     <= (s.width_mm + v.diameter_mm) / 2.0 + EPS
         }
+        (Fill(f), Pad(p)) | (Pad(p), Fill(f)) => f.touches_pad(p),
+        (Fill(f), Via(v)) | (Via(v), Fill(f)) => f.touches_via(v),
+        (Fill(f), Seg(s)) | (Seg(s), Fill(f)) => f.touches_segment(s),
+        // KiCad merges overlapping same-net fills on one layer.
+        (Fill(_), Fill(_)) => false,
         (Via(v), Via(w)) => {
             let (a0, a1) = v.copper_span();
             let (b0, b1) = w.copper_span();
@@ -173,7 +235,8 @@ fn islands(items: &[NetItem]) -> Vec<Vec<[f64; 2]>> {
         let root = uf.find(i);
         it.anchors(groups.entry(root).or_default());
     }
-    groups.into_values().collect()
+    // A fill reaching nothing has no anchors and is not an island.
+    groups.into_values().filter(|g| !g.is_empty()).collect()
 }
 
 /// Closest anchor pair between two islands.
@@ -245,6 +308,17 @@ fn bucket<'a>(
     for v in board.vias.values() {
         if want(v.net_id) {
             m.entry(v.net_id).or_default().push(NetItem::Via(v));
+        }
+    }
+    for z in board.zones.values() {
+        if z.keepout.is_some() || !want(z.net_id) {
+            continue;
+        }
+        for poly in &z.filled {
+            if poly.len() >= 3 {
+                let (lo, hi) = bounds_of(poly);
+                m.entry(z.net_id).or_default().push(NetItem::Fill(Fill { layer: z.layer, poly, lo, hi }));
+            }
         }
     }
     m

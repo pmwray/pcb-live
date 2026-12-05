@@ -4,14 +4,15 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pcb_core::{BoardEvent, BoardHistory, BoardSnapshot, EventEnvelope, EventSource, WsServerMessage};
+use pcb_core::{BoardEvent, BoardHistory, BoardSnapshot, EventEnvelope, EventSource, RouterStatus, WsServerMessage};
 use tokio::sync::broadcast;
 
-/// One serialized `WsServerMessage::Event`, tagged with its seq so a client
-/// that fell behind can skip what it already has.
+/// One serialized `WsServerMessage`. Events carry their seq, so a client
+/// that fell behind can skip what it already has; other frames
+/// (`RouterState`) have none and are always sent.
 #[derive(Debug, Clone)]
 pub struct Frame {
-    pub seq: u64,
+    pub seq: Option<u64>,
     pub json: Arc<str>,
 }
 
@@ -20,12 +21,15 @@ pub struct Replay {
     /// Frames from the latest `BoardLoaded` up to `latest_seq`.
     pub frames: Vec<Frame>,
     pub latest_seq: u64,
+    /// The router state, sent after `ReplayComplete`.
+    pub router: RouterStatus,
     /// Live frames after `latest_seq`.
     pub live: broadcast::Receiver<Frame>,
 }
 
 pub struct Hub {
     history: Mutex<BoardHistory>,
+    router: Mutex<RouterStatus>,
     tx: broadcast::Sender<Frame>,
 }
 
@@ -39,7 +43,7 @@ pub fn now_ms() -> u64 {
 
 pub fn event_frame(env: &EventEnvelope) -> Frame {
     let json = serde_json::to_string(&WsServerMessage::Event(env.clone())).expect("events serialize");
-    Frame { seq: env.seq, json: json.into() }
+    Frame { seq: Some(env.seq), json: json.into() }
 }
 
 impl Default for Hub {
@@ -51,7 +55,7 @@ impl Default for Hub {
 impl Hub {
     pub fn new() -> Self {
         let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
-        Self { history: Mutex::new(BoardHistory::new()), tx }
+        Self { history: Mutex::new(BoardHistory::new()), router: Mutex::new(RouterStatus::default()), tx }
     }
 
     fn lock(&self) -> MutexGuard<'_, BoardHistory> {
@@ -95,7 +99,8 @@ impl Hub {
             .rposition(|e| matches!(e.event, BoardEvent::BoardLoaded(_)))
             .unwrap_or(h.events.len());
         let frames = h.events[start..].iter().map(event_frame).collect();
-        Replay { frames, latest_seq: h.latest_seq(), live }
+        let router = self.router_status();
+        Replay { frames, latest_seq: h.latest_seq(), router, live }
     }
 
     /// Recover a client whose receiver lagged: a fresh receiver plus every
@@ -105,5 +110,20 @@ impl Hub {
         let live = self.tx.subscribe();
         let start = h.events.partition_point(|e| e.seq <= after);
         (h.events[start..].iter().map(event_frame).collect(), live)
+    }
+
+    pub fn router_status(&self) -> RouterStatus {
+        self.router.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Record and broadcast a router state change (no-op if unchanged).
+    pub fn set_router_status(&self, status: RouterStatus) {
+        let mut cur = self.router.lock().unwrap_or_else(|e| e.into_inner());
+        if *cur == status {
+            return;
+        }
+        *cur = status.clone();
+        let json = serde_json::to_string(&WsServerMessage::RouterState(status)).expect("serializes");
+        let _ = self.tx.send(Frame { seq: None, json: json.into() });
     }
 }

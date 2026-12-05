@@ -416,3 +416,23 @@ pub enum WsServerMessage {
 - **`integrations/kicad10_ipc/pyproject.toml` & `sync_daemon.py`:** Depend on `kicad-python` (`kipy`) and `websockets`. Connect via `kipy.KiCad()` (respecting `KICAD_API_SOCKET`). Maintain a bidirectional `uuid_to_id: dict[str, int]` / `id_to_uuid: dict[int, str]` map using deterministic 64-bit FNV-1a hashes of KiCad `KIID` UUID strings so `SegmentRemoved` and `ViaRemoved` delete exact KiCad board items inside `board.begin_commit()` / `board.push_commit()`.
 - **`.mcp.json` (Repo Root):** Register `"pcb-live"` with `"command": "cargo"`, `"args": ["run", "--release", "-p", "pcb-bridge", "--", "--mcp-stdio"]`.
 - **`crates/pcb-viewer/Trunk.toml` & `index.html`:** Include minimal Trunk HTML host (`<canvas id="pcb_viewer_canvas"></canvas>`) so `trunk serve` runs out of the box.
+
+---
+
+## 10. Amendments (after Milestone 4)
+
+These extend Sections 4.2, 6 and 9.4. Every frame and snapshot that was valid before still parses.
+
+### 10.1 Copper zones (`pcb-core`)
+- `BoardSnapshot` gains `#[serde(default)] zones: BTreeMap<ItemId, Zone>`. A `Zone` is one copper layer of a KiCad `(zone ...)`: `net_id`, `name`, `layer`, `outline`, `filled` (KiCad's `filled_polygon`s, even-odd, holes joined by slits) and `keepout: Option<ZoneKeepout { tracks, vias, copper_pour }>`. A multi-layer zone becomes one `Zone` per layer, with `id = fnv1a64("zone:<uuid>:<layer>")`.
+- The parser reads zone polygons with a flat scanner rather than `lexpr`, because a filled plane holds tens of thousands of points and `lexpr` recurses per list element.
+- Ratsnest: each filled area is a copper item of its net. It joins a pad, via or track on its layer when it covers the item's centre (solid connection) or has a vertex on the item (thermal spoke). Fills are as KiCad last poured them; moving parts does not refill.
+- Router: copper zones are not obstacles, because KiCad repours around new tracks. Keep-outs are: no track copper inside on their layer, and no via inside on any layer.
+- Viewer: fills are drawn translucent under the tracks of their layer, and keep-outs as dashed outlines.
+
+### 10.2 Bridge router control (`BridgeCommand`, `WsServerMessage`)
+- `RerouteNets { net_names, options: Option<RouteOptions> }`. `RouteOptions` has optional `trace_width_mm`, `clearance_mm`, `via_diameter_mm`, `via_drill_mm`, `via_cost`, `excluded_layers`, `route_power_nets` and `wavefront_interval`. Unset fields use the bridge's defaults. An empty `net_names` routes every unfinished net.
+- New commands: `SetRouterPaused { paused }`, `StepNet`, `StepWavefront`, `CancelRoute`, `SetWavefrontInterval { interval }`.
+  - The pause also holds while the router is idle: the next route started from the WebSocket starts paused.
+  - MCP tool calls start unpaused, so a viewer left paused cannot hang Claude Code. A pause during the run still applies.
+- New server message `RouterState(RouterStatus { running, paused, stage_id })`. It is sent after `ReplayComplete`, and whenever the router starts, finishes, pauses or resumes.

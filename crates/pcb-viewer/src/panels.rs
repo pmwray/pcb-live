@@ -127,10 +127,14 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
         if ui.button("▶ Start Route").on_hover_text("Route every unfinished net of the latest board").clicked() {
             st.start_route(time);
         }
-        let can = embedded && st.can_step();
+        let can = st.can_step();
         let label = if st.is_paused() { "⏵ Resume" } else { "⏸ Pause" };
-        if ui.add_enabled(can, egui::Button::new(label)).clicked() {
+        let pause_tip = if embedded { "Pause or resume the router" } else { "Pause or resume the bridge's router; paused while idle, the next route starts paused" };
+        if ui.add_enabled(st.can_pause(), egui::Button::new(label)).on_hover_text(pause_tip).clicked() {
             st.toggle_pause();
+        }
+        if ui.add_enabled(st.router_running() && st.can_pause(), egui::Button::new("⏹ Stop")).on_hover_text("Stop routing; what is routed stays").clicked() {
+            st.cancel_route();
         }
         if ui.add_enabled(can, egui::Button::new("Step Net")).on_hover_text("Pause, then finish the current net").clicked() {
             st.step_net();
@@ -149,43 +153,46 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
             st.rip_up_selected(time);
         }
     });
-    if embedded {
-        if cfg!(target_arch = "wasm32") {
-            let (done, total) = st.demo.progress();
-            ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!(
-                "Scripted demo: {done}/{total} events{}",
-                if st.demo.finished() { " (done)" } else { "" }
-            )));
-            ui.label(RichText::new("The web build plays a recorded route; the live router runs natively or through pcb-bridge.").small().weak());
+    if embedded && cfg!(target_arch = "wasm32") {
+        let (done, total) = st.demo.progress();
+        ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!(
+            "Scripted demo: {done}/{total} events{}",
+            if st.demo.finished() { " (done)" } else { "" }
+        )));
+        ui.label(RichText::new("The web build plays a recorded route; the live router runs natively or through pcb-bridge.").small().weak());
+    } else {
+        let rs = st.route_status.clone();
+        let state = if rs.running {
+            if st.is_paused() { "paused" } else { "routing" }
+        } else if rs.completed.is_some() {
+            "done"
+        } else if !embedded && st.is_paused() {
+            "paused (next route starts paused)"
         } else {
-            let rs = st.route_status.clone();
-            let state = if rs.running {
-                if st.is_paused() { "paused" } else { "routing" }
-            } else if rs.completed.is_some() {
-                "done"
-            } else {
-                "idle"
-            };
-            let mut text = format!("rust_router: {state} · {} tracks · {} vias", rs.segments, rs.vias);
-            if let Some(n) = rs.nets_total {
-                text += &format!(" · {n} nets");
-            }
-            ui.label(RichText::new(text).monospace());
-            if let Some((routed, unrouted, drc)) = rs.completed {
-                let color = if unrouted == 0 && drc == 0 {
-                    Color32::from_rgb(70, 190, 100)
-                } else {
-                    Color32::from_rgb(230, 170, 40)
-                };
-                ui.label(RichText::new(format!("{routed} routed, {unrouted} unrouted, {drc} DRC")).color(color));
-            }
+            "idle"
+        };
+        let who = if embedded { "rust_router" } else { "pcb-bridge" };
+        let mut text = format!("{who}: {state} · {} tracks · {} vias", rs.segments, rs.vias);
+        if let Some(n) = rs.nets_total {
+            text += &format!(" · {n} nets");
         }
+        ui.label(RichText::new(text).monospace());
+        if let Some((routed, unrouted, drc)) = rs.completed {
+            let color = if unrouted == 0 && drc == 0 {
+                Color32::from_rgb(70, 190, 100)
+            } else {
+                Color32::from_rgb(230, 170, 40)
+            };
+            ui.label(RichText::new(format!("{routed} routed, {unrouted} unrouted, {drc} DRC")).color(color));
+        }
+    }
+    if embedded {
         ui.horizontal(|ui| {
             ui.label("Speed");
             ui.add(egui::Slider::new(&mut st.demo.rate, 1.0..=5000.0).logarithmic(true).suffix(" ev/s"));
         });
     } else {
-        ui.label(RichText::new("Commands go to pcb-bridge.").small().weak());
+        ui.label(RichText::new("Router commands and the parameters below go to pcb-bridge.").small().weak());
     }
 
     ui.add_space(4.0);
@@ -226,7 +233,7 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
                     }
                 }
             });
-            ui.label(RichText::new("Applied at the next Start Route; the wavefront interval applies live.").small().weak());
+            ui.label(RichText::new("Applied at the next Start Route (also on pcb-bridge); the wavefront interval applies live.").small().weak());
         });
 
     ui.separator();

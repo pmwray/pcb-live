@@ -91,10 +91,40 @@ fn outline_is_chained_and_silk_ignored() {
 }
 
 #[test]
-fn zones_are_skipped() {
-    // The fixture's zone fill must not add copper items.
+fn zones_are_parsed_not_turned_into_tracks() {
     let b = mini();
+    // The fill adds no copper items...
     assert!(b.segments.values().all(|s| s.layer != LayerId::In1Cu));
+    // ...but is kept as a zone.
+    assert_eq!(b.zones.len(), 1);
+    let z = b.zones.values().next().unwrap();
+    assert_eq!(b.net_name(z.net_id), Some("GND"));
+    assert_eq!(z.layer, LayerId::In1Cu);
+    assert_eq!(z.filled, vec![vec![[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]]]);
+    assert!(z.keepout.is_none());
+}
+
+#[test]
+fn multi_layer_keepout_becomes_one_zone_per_layer() {
+    let text = r#"(kicad_pcb (version 20240108)
+        (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (2 "B.Cu" signal))
+        (zone (layers "F.Cu" "B.Cu") (uuid "a0d42e23-9124-4515-a87a-c507dfb6b024") (name "antenna")
+            (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed))
+            (polygon (pts (xy 1 1) (xy 5 1) (xy 5 3) (xy 1 3)))))"#;
+    let b = parse_kicad_pcb(text, "k").unwrap();
+    let mut layers: Vec<LayerId> = b.zones.values().map(|z| z.layer).collect();
+    layers.sort();
+    assert_eq!(layers, vec![LayerId::FCu, LayerId::BCu]);
+    for z in b.zones.values() {
+        assert_eq!(z.name, "antenna");
+        assert_eq!(z.net_id, 0);
+        assert_eq!(z.outline.len(), 4);
+        let k = z.keepout.unwrap();
+        assert!(k.tracks && k.vias && k.copper_pour);
+    }
+    // And it survives the writer.
+    let again = parse_kicad_pcb(&write_kicad_pcb(&b), "k").unwrap();
+    assert_eq!(again.zones, b.zones);
 }
 
 #[test]

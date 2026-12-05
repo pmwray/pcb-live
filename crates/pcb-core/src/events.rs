@@ -158,11 +158,56 @@ impl BoardEvent {
     }
 }
 
+/// Router settings a client may send with a route request. Unset fields
+/// fall back to the bridge's defaults.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RouteOptions {
+    pub trace_width_mm: Option<f64>,
+    pub clearance_mm: Option<f64>,
+    pub via_diameter_mm: Option<f64>,
+    pub via_drill_mm: Option<f64>,
+    /// Via penalty, in grid steps of detour.
+    pub via_cost: Option<f64>,
+    /// Copper layers to keep free of tracks.
+    pub excluded_layers: Option<Vec<LayerId>>,
+    /// Route GND, +3V3 and other power-named nets too.
+    pub route_power_nets: Option<bool>,
+    /// Emit a `SearchWavefront` every N iterations (0 = off).
+    pub wavefront_interval: Option<usize>,
+}
+
+/// Commands to `pcb-bridge`. The first three are SPEC 9.4; the rest and
+/// `RerouteNets::options` are the amendment in SPEC 10 (older clients'
+/// frames still parse).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum BridgeCommand {
-    RerouteNets { net_names: Vec<String> },
+    RerouteNets {
+        net_names: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options: Option<RouteOptions>,
+    },
     RipUpNets { net_names: Vec<String> },
     LoadDemoBoard,
+    /// Pause or resume routing. While paused, routes started from the
+    /// WebSocket start paused, so they can be stepped from the first net.
+    SetRouterPaused { paused: bool },
+    /// Let a paused route finish one more net.
+    StepNet,
+    /// Let a paused route run to its next `SearchWavefront`.
+    StepWavefront,
+    /// Stop the running route; what is routed stays.
+    CancelRoute,
+    /// Change the wavefront interval, live.
+    SetWavefrontInterval { interval: usize },
+}
+
+/// The bridge's router, as last reported in `WsServerMessage::RouterState`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RouterStatus {
+    pub running: bool,
+    pub paused: bool,
+    pub stage_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,4 +223,7 @@ pub enum WsServerMessage {
     Event(EventEnvelope),
     ReplayComplete { latest_seq: u64 },
     Error { message: String },
+    /// Sent after `ReplayComplete` and whenever the router starts, stops,
+    /// pauses or resumes (SPEC 10).
+    RouterState(RouterStatus),
 }

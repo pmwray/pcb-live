@@ -5,7 +5,10 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use pcb_core::{BoardEvent, BridgeCommand, DemoBoardGenerator, EventEnvelope, WsClientMessage, WsServerMessage};
+use pcb_core::{
+    BoardEvent, BridgeCommand, DemoBoardGenerator, EventEnvelope, LayerId, RouteOptions, RouterStatus, WsClientMessage,
+    WsServerMessage,
+};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::TcpStream;
@@ -120,6 +123,7 @@ async fn read_replay(ws: &mut Ws) -> (Vec<EventEnvelope>, u64) {
             WsServerMessage::Event(env) => events.push(env),
             WsServerMessage::ReplayComplete { latest_seq } => return (events, latest_seq),
             WsServerMessage::Error { message } => panic!("bridge error: {message}"),
+            WsServerMessage::RouterState(_) => panic!("RouterState before ReplayComplete"),
         }
     }
 }
@@ -136,7 +140,7 @@ async fn read_until(ws: &mut Ws, stop: impl Fn(&BoardEvent) -> bool) -> Vec<Even
                     return events;
                 }
             }
-            WsServerMessage::ReplayComplete { .. } => {}
+            WsServerMessage::ReplayComplete { .. } | WsServerMessage::RouterState(_) => {}
             WsServerMessage::Error { message } => panic!("bridge error: {message}"),
         }
     }
@@ -252,7 +256,7 @@ async fn tools_and_commands_edit_the_board() {
     read_until(&mut ws, |e| matches!(e, BoardEvent::BoardLoaded(_))).await;
     let before = bridge.tool("pcb_get_board_summary", json!({})).await;
     let net = before["unrouted_nets"][0].as_str().unwrap().to_string();
-    let reroute = WsClientMessage::Command(BridgeCommand::RerouteNets { net_names: vec![net.clone()] });
+    let reroute = WsClientMessage::Command(BridgeCommand::RerouteNets { net_names: vec![net.clone()], options: None });
     ws.send(Message::text(serde_json::to_string(&reroute).unwrap())).await.unwrap();
     let run = read_until(&mut ws, |e| matches!(e, BoardEvent::StageCompleted { .. })).await;
     assert!(run.iter().any(|e| matches!(e.event, BoardEvent::SegmentAdded(_))));
@@ -290,11 +294,108 @@ async fn tools_and_commands_edit_the_board() {
 
     // A bad frame gets an Error back, and the connection stays usable.
     ws.send(Message::text("{\"type\":\"Nope\"}")).await.unwrap();
-    assert!(matches!(next_msg(&mut ws).await, WsServerMessage::Error { .. }));
+    loop {
+        match next_msg(&mut ws).await {
+            WsServerMessage::Error { .. } => break,
+            WsServerMessage::RouterState(_) => {}
+            other => panic!("expected an Error, got {other:?}"),
+        }
+    }
 
     // Unknown methods are JSON-RPC errors; ping works.
     let r = bridge.request("no/such", json!({})).await;
     assert_eq!(r["error"]["code"], -32601);
     let r = bridge.request("ping", json!({})).await;
     assert_eq!(r["result"], json!({}));
+}
+
+async fn command(ws: &mut Ws, cmd: BridgeCommand) {
+    ws.send(Message::text(serde_json::to_string(&WsClientMessage::Command(cmd)).unwrap())).await.unwrap();
+}
+
+/// Frames until a `RouterState` matching `want` (events are returned).
+async fn until_state(ws: &mut Ws, want: impl Fn(&RouterStatus) -> bool) -> Vec<EventEnvelope> {
+    let mut events = Vec::new();
+    loop {
+        match next_msg(ws).await {
+            WsServerMessage::RouterState(s) if want(&s) => return events,
+            WsServerMessage::Event(e) => events.push(e),
+            WsServerMessage::Error { message } => panic!("bridge error: {message}"),
+            _ => {}
+        }
+    }
+}
+
+/// Everything that arrives within `quiet`.
+async fn drain(ws: &mut Ws, quiet: Duration) -> Vec<WsServerMessage> {
+    let mut out = Vec::new();
+    while let Ok(Some(Ok(m))) = timeout(quiet, ws.next()).await {
+        if let Message::Text(t) = m {
+            out.push(serde_json::from_str(t.as_str()).unwrap());
+        }
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn viewer_pauses_steps_and_sets_route_options() {
+    let bridge = Bridge::spawn().await;
+    let mut ws = ws_connect(&bridge.url).await;
+    read_replay(&mut ws).await;
+    // The state comes right after ReplayComplete.
+    assert_eq!(next_msg(&mut ws).await, WsServerMessage::RouterState(RouterStatus::default()));
+
+    command(&mut ws, BridgeCommand::CancelRoute).await;
+    match next_msg(&mut ws).await {
+        WsServerMessage::Error { message } => assert!(message.contains("no route"), "{message}"),
+        other => panic!("{other:?}"),
+    }
+
+    command(&mut ws, BridgeCommand::LoadDemoBoard).await;
+    read_until(&mut ws, |e| matches!(e, BoardEvent::BoardLoaded(_))).await;
+    command(&mut ws, BridgeCommand::SetRouterPaused { paused: true }).await;
+    until_state(&mut ws, |s| s.paused && !s.running).await;
+
+    // Route everything on F.Cu only, without wavefronts; it starts paused.
+    let options = RouteOptions { excluded_layers: Some(vec![LayerId::BCu]), wavefront_interval: Some(0), ..Default::default() };
+    command(&mut ws, BridgeCommand::RerouteNets { net_names: vec![], options: Some(options) }).await;
+    until_state(&mut ws, |s| s.running && s.paused).await;
+    let idle = drain(&mut ws, Duration::from_millis(400)).await;
+    assert!(idle.is_empty(), "a paused route sent {idle:?}");
+
+    // One net, then it stops again.
+    command(&mut ws, BridgeCommand::StepNet).await;
+    let stepped = drain(&mut ws, Duration::from_millis(600)).await;
+    let mut nets = std::collections::BTreeSet::new();
+    for m in &stepped {
+        if let WsServerMessage::Event(e) = m {
+            if let BoardEvent::SegmentAdded(seg) = &e.event {
+                nets.insert(seg.net_id);
+            }
+            assert!(!matches!(e.event, BoardEvent::StageCompleted { .. }), "ran to the end while paused");
+        }
+    }
+    assert_eq!(nets.len(), 1, "one step should route one net: {stepped:?}");
+
+    // Resume: runs to the end, all on F.Cu with no vias.
+    command(&mut ws, BridgeCommand::SetRouterPaused { paused: false }).await;
+    let rest = until_state(&mut ws, |s| !s.running).await;
+    assert!(rest.iter().any(|e| matches!(e.event, BoardEvent::StageCompleted { .. })));
+    let all = stepped.iter().filter_map(|m| match m { WsServerMessage::Event(e) => Some(e), _ => None }).chain(rest.iter());
+    for e in all {
+        match &e.event {
+            BoardEvent::SegmentAdded(s) => assert_eq!(s.layer, LayerId::FCu),
+            BoardEvent::ViaPlaced(_) => panic!("via with B.Cu excluded"),
+            BoardEvent::SearchWavefront { .. } => panic!("wavefronts were off"),
+            _ => {}
+        }
+    }
+
+    // Cancel stops a paused route early.
+    command(&mut ws, BridgeCommand::SetRouterPaused { paused: true }).await;
+    command(&mut ws, BridgeCommand::RerouteNets { net_names: vec![], options: Some(RouteOptions { route_power_nets: Some(true), ..Default::default() }) }).await;
+    until_state(&mut ws, |s| s.running).await;
+    command(&mut ws, BridgeCommand::CancelRoute).await;
+    let end = until_state(&mut ws, |s| !s.running).await;
+    assert!(end.iter().any(|e| matches!(e.event, BoardEvent::StageCompleted { .. })));
 }

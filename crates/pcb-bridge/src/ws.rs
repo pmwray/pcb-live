@@ -45,9 +45,10 @@ async fn client(stream: TcpStream, engine: Arc<Engine>) -> Result<(), String> {
     let mut sent = 0u64;
     for f in replay.frames {
         sink.feed(Message::text(f.json.as_ref())).await.map_err(|e| e.to_string())?;
-        sent = f.seq;
+        sent = f.seq.unwrap_or(sent);
     }
     sink.feed(text(&WsServerMessage::ReplayComplete { latest_seq: replay.latest_seq })).await.map_err(|e| e.to_string())?;
+    sink.feed(text(&WsServerMessage::RouterState(replay.router))).await.map_err(|e| e.to_string())?;
     sink.flush().await.map_err(|e| e.to_string())?;
     sent = sent.max(replay.latest_seq);
     let mut live = replay.live;
@@ -59,20 +60,23 @@ async fn client(stream: TcpStream, engine: Arc<Engine>) -> Result<(), String> {
     loop {
         tokio::select! {
             frame = live.recv() => match frame {
-                Ok(f) => {
-                    if f.seq > sent {
+                Ok(f) => match f.seq {
+                    Some(seq) if seq <= sent => {}
+                    seq => {
                         sink.send(Message::text(f.json.as_ref())).await.map_err(|e| e.to_string())?;
-                        sent = f.seq;
+                        sent = seq.unwrap_or(sent);
                     }
-                }
+                },
                 Err(RecvError::Lagged(_)) => {
                     // Too far behind for the broadcast buffer: resend from the history.
                     let (frames, rx) = engine.hub.catch_up(sent);
                     live = rx;
                     for f in frames {
                         sink.feed(Message::text(f.json.as_ref())).await.map_err(|e| e.to_string())?;
-                        sent = f.seq;
+                        sent = f.seq.unwrap_or(sent);
                     }
+                    // A state change may have been among the dropped frames.
+                    sink.feed(text(&WsServerMessage::RouterState(engine.hub.router_status()))).await.map_err(|e| e.to_string())?;
                     sink.flush().await.map_err(|e| e.to_string())?;
                 }
                 Err(RecvError::Closed) => return Ok(()),

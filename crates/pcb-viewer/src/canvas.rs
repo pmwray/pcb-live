@@ -100,7 +100,12 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     let painter = painter.with_clip_rect(rect);
     painter.rect_filled(rect, CornerRadius::ZERO, theme::CANVAS_BG);
     paint_outline_and_grid(&painter, &view, st);
+    {
+        let h = &st.history;
+        st.zone_cache.update(h.state().meta.loaded_seq, &h.state().board);
+    }
     paint_copper(&painter, &view, st);
+    paint_keepouts(&painter, &view, st);
     paint_ratsnest(&painter, &view, st);
     let fading = paint_wavefront(&painter, &view, st, time);
     let badges = paint_annotations(&painter, &view, st);
@@ -389,6 +394,60 @@ fn draw_via(p: &egui::Painter, v: &View, via: &Via, ring: Color32, glow: bool) {
     p.circle_filled(c, v.len(via.drill_mm / 2.0).max(0.75), theme::DRILL);
 }
 
+/// Poured zone copper on `layer`, as one mesh of row spans per zone. When
+/// zoomed out, rows are merged so each drawn row is at least a pixel.
+fn paint_zone_fills(p: &egui::Painter, v: &View, st: &ViewerState, layer: LayerId, color: Color32, a: f32) {
+    use crate::zones::ROW_MM;
+    let board = &st.history.state().board;
+    let (lo, hi) = v.visible();
+    let stride = ((1.0 / (v.zoom as f64 * ROW_MM)).ceil() as usize).max(1);
+    for z in board.zones.values().filter(|z| z.layer == layer) {
+        let Some(spans) = st.zone_cache.spans.get(&z.id) else { continue };
+        let selected = st.selection.net == Some(z.net_id) && z.net_id != 0;
+        let fill = theme::alpha(color, if selected { (a * 2.2).min(0.6) } else { a });
+        let first = (((lo[1] - spans.y0) / ROW_MM).floor().max(0.0) as usize) / stride * stride;
+        let last = (((hi[1] - spans.y0) / ROW_MM).ceil().max(0.0) as usize).min(spans.rows.len());
+        let mut mesh = egui::Mesh::default();
+        let mut r = first;
+        while r < last {
+            let top = spans.y0 + (r as f64 - 0.5) * ROW_MM;
+            let bottom = top + stride as f64 * ROW_MM;
+            for sp in &spans.rows[r] {
+                let (x0, x1) = ((sp[0] as f64).max(lo[0]), (sp[1] as f64).min(hi[0]));
+                if x1 > x0 {
+                    mesh.add_colored_rect(Rect::from_min_max(v.screen_of([x0, top]), v.screen_of([x1, bottom])), fill);
+                }
+            }
+            r += stride;
+        }
+        if !mesh.is_empty() {
+            p.add(Shape::mesh(mesh));
+        }
+    }
+}
+
+/// Keep-out areas: a dashed outline (once per KiCad zone, on its first
+/// visible layer).
+fn paint_keepouts(p: &egui::Painter, v: &View, st: &ViewerState) {
+    let board = &st.history.state().board;
+    let mut drawn = std::collections::BTreeSet::new();
+    for z in board.zones.values() {
+        if z.keepout.is_none() || z.outline.len() < 3 || !st.layers.is_visible(z.layer) {
+            continue;
+        }
+        if !drawn.insert(z.kicad_uuid.clone().unwrap_or_else(|| z.id.to_string())) {
+            continue;
+        }
+        let mut pts: Vec<Pos2> = z.outline.iter().map(|q| v.screen_of(*q)).collect();
+        pts.push(pts[0]);
+        let stroke = Stroke::new(1.2, Color32::from_rgb(230, 80, 80));
+        p.extend(Shape::dashed_line(&pts, stroke, 6.0, 4.0));
+        if !z.name.is_empty() {
+            p.text(pts[0] + egui::vec2(4.0, 4.0), egui::Align2::LEFT_TOP, &z.name, egui::FontId::proportional(10.0), stroke.color);
+        }
+    }
+}
+
 fn paint_copper(p: &egui::Painter, v: &View, st: &ViewerState) {
     let state = st.history.state();
     let board = &state.board;
@@ -407,6 +466,7 @@ fn paint_copper(p: &egui::Painter, v: &View, st: &ViewerState) {
         }
         let layer_alpha = if layer == active { 0.95 } else { 0.35 };
         let color = theme::layer_color(layer);
+        paint_zone_fills(p, v, st, layer, color, if layer == active { 0.24 } else { 0.1 });
         for item in &items {
             if let SpatialItem::Segment(id) = item {
                 if let Some(s) = board.segments.get(id) {

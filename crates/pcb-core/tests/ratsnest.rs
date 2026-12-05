@@ -123,3 +123,84 @@ fn history_ratsnest_follows_events_and_seeks() {
     assert_eq!(h.ratsnest()[&p3].len(), 1);
     assert!(h.state().board.segments.values().all(|s| s.net_id != p3));
 }
+
+fn fill(net: u32, layer: LayerId, poly: Vec<[f64; 2]>) -> pcb_core::Zone {
+    pcb_core::Zone {
+        id: fnv1a64(&format!("zone{net}{layer:?}{poly:?}")),
+        kicad_uuid: None,
+        net_id: net,
+        name: String::new(),
+        layer,
+        outline: Vec::new(),
+        filled: vec![poly],
+        keepout: None,
+    }
+}
+
+fn rect(lo: [f64; 2], hi: [f64; 2]) -> Vec<[f64; 2]> {
+    vec![lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]]
+}
+
+#[test]
+fn a_plane_joins_what_it_reaches() {
+    let b0 = DemoBoardGenerator::new().board();
+    // A net with two QFP pads (F.Cu SMD) or more.
+    let (net, _pads): (u32, Vec<pcb_core::Pad>) = b0
+        .nets
+        .keys()
+        .map(|n| (*n, b0.pads().filter(|p| p.net_id == *n).cloned().collect::<Vec<_>>()))
+        .find(|(n, ps)| *n != 0 && ps.len() >= 2 && ps.iter().all(|p| !p.on_layer(LayerId::BCu)))
+        .expect("a net of SMD pads");
+    let (lo, hi) = b0.bounds().unwrap();
+    let whole = rect(lo, hi);
+    let open = island_counts(&b0)[&net];
+    assert!(open >= 2);
+
+    // A B.Cu plane under SMD pads on F.Cu connects nothing.
+    let mut b = b0.clone();
+    let z = fill(net, LayerId::BCu, whole.clone());
+    b.zones.insert(z.id, z);
+    assert_eq!(island_counts(&b)[&net], open);
+
+    // An F.Cu pour over them joins them.
+    let mut b = b0.clone();
+    let z = fill(net, LayerId::FCu, whole.clone());
+    b.zones.insert(z.id, z);
+    assert_eq!(island_counts(&b)[&net], 1);
+    assert!(compute_net_ratsnest(&b, net).is_empty());
+
+    // A pour of another net joins nothing.
+    let mut b = b0.clone();
+    let other = b0.nets.keys().copied().find(|n| *n != 0 && *n != net).unwrap();
+    let z = fill(other, LayerId::FCu, whole);
+    b.zones.insert(z.id, z);
+    assert_eq!(island_counts(&b)[&net], open);
+
+}
+
+#[test]
+fn a_spoke_touching_pad_edges_connects_without_covering_centres() {
+    // P0: one QFP pad and one header pad. Put them on a line 10 mm apart.
+    let mut b = DemoBoardGenerator::new().board();
+    let p0 = b.net_id("P0").unwrap();
+    let mut halves = Vec::new();
+    for fp in b.footprints.values_mut() {
+        for p in fp.pads.iter_mut().filter(|p| p.net_id == p0) {
+            p.position = if halves.is_empty() { [10.0, 10.0] } else { [20.0, 10.0] };
+            let (lo, hi) = p.bounds();
+            halves.push((hi[0] - lo[0]) / 2.0);
+        }
+    }
+    assert_eq!(halves.len(), 2);
+    let band = |x0: f64, x1: f64| vec![[x0, 9.95], [x1, 9.95], [x1, 10.05], [x0, 10.05]];
+    // From just inside pad A's edge to just inside pad B's edge.
+    let mut joined = b.clone();
+    let z = fill(p0, LayerId::FCu, band(10.0 + halves[0] - 0.01, 20.0 - halves[1] + 0.01));
+    joined.zones.insert(z.id, z);
+    assert_eq!(island_counts(&joined)[&p0], 1);
+    // Stopping 0.1 mm short of pad B: still two islands.
+    let mut short = b.clone();
+    let z = fill(p0, LayerId::FCu, band(10.0 + halves[0] - 0.01, 20.0 - halves[1] - 0.1));
+    short.zones.insert(z.id, z);
+    assert_eq!(island_counts(&short)[&p0], 2);
+}

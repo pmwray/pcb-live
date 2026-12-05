@@ -201,6 +201,38 @@ pub fn chain_outline(pieces: Vec<(Vec<P>, bool)>) -> Vec<P> {
         .unwrap_or_default()
 }
 
+/// Even-odd point-in-polygon (the polygon is implicitly closed).
+pub fn point_in_polygon(p: P, poly: &[P]) -> bool {
+    let mut inside = false;
+    let n = poly.len();
+    if n < 3 {
+        return false;
+    }
+    let mut j = n - 1;
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[j]);
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]);
+            if p[0] < x {
+                inside = !inside;
+            }
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Bounding box `(min, max)` of a point list.
+pub fn bounds_of(pts: &[P]) -> (P, P) {
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for p in pts {
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    (lo, hi)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,5 +274,25 @@ mod tests {
             assert!((dist(*p, [0.0, 0.0]) - 1.0).abs() < 1e-9);
         }
         assert!(pts.len() >= 19);
+    }
+}
+
+#[cfg(test)]
+mod polygon_tests {
+    use super::*;
+
+    #[test]
+    fn point_in_polygon_even_odd() {
+        let sq = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        assert!(point_in_polygon([5.0, 5.0], &sq));
+        assert!(!point_in_polygon([11.0, 5.0], &sq));
+        // A hole joined by a slit.
+        let holed = [
+            [0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 5.0],
+            [4.0, 5.0], [4.0, 6.0], [6.0, 6.0], [6.0, 4.0], [4.0, 4.0], [4.0, 5.0], [0.0, 5.0],
+        ];
+        assert!(!point_in_polygon([5.0, 5.5], &holed));
+        assert!(point_in_polygon([8.0, 5.5], &holed));
+        assert_eq!(bounds_of(&sq), ([0.0, 0.0], [10.0, 10.0]));
     }
 }
