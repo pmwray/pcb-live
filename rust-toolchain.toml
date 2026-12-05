@@ -1,0 +1,6 @@
+# Any stable toolchain at or above the workspace's rust-version (1.95) works.
+# "stable" rather than an exact pin, so rustup uses the installed toolchain
+# instead of downloading a second one.
+[toolchain]
+channel = "stable"
+targets = ["wasm32-unknown-unknown"]

@@ -1,0 +1,36 @@
+//! `pcb-core`: the WASM-safe heart of `pcb-live`.
+//!
+//! * [`model`]: board geometry (SPEC 4.2)
+//! * [`events`]: `BoardEvent`, `EventEnvelope` and the WebSocket frames (SPEC 4.3, 9.4)
+//! * [`history`]: `BoardHistory` with deterministic replay and diff tracking (SPEC 4.4)
+//! * [`spatial`]: R-tree over pads, segments and vias
+//! * [`ratsnest`]: per-net airwires by minimum spanning tree
+//! * [`kicad`]: `.kicad_pcb` parser (KiCad 8/9/10) and a minimal writer
+//! * [`demo`]: the `DemoBoardGenerator`
+//!
+//! Nothing here touches the network, threads or (outside a
+//! `cfg(not(target_arch = "wasm32"))` helper) the file system.
+
+pub mod demo;
+pub mod events;
+pub mod geometry;
+pub mod history;
+pub mod ids;
+pub mod kicad;
+pub mod model;
+pub mod ratsnest;
+pub mod spatial;
+pub mod transform;
+
+pub use demo::DemoBoardGenerator;
+pub use events::{
+    BoardEvent, BridgeCommand, EventEnvelope, EventSource, Severity, WsClientMessage,
+    WsServerMessage,
+};
+pub use history::{BoardHistory, BoardState, HistoryError, SNAPSHOT_INTERVAL};
+pub use kicad::{parse_kicad_pcb, write_kicad_pcb, ParseError};
+pub use model::{
+    BoardSnapshot, Footprint, ItemId, LayerId, NetId, Pad, PadShape, TrackSegment, Via,
+};
+pub use ratsnest::{compute_ratsnest, Airwire};
+pub use spatial::{SpatialIndex, SpatialItem};

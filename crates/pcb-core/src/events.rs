@@ -1,0 +1,181 @@
+//! Event protocol (SPEC 4.3) and WebSocket wire frames (SPEC 9.4).
+//!
+//! Every state change is a [`BoardEvent`] inside an [`EventEnvelope`].
+//! Clients publish with [`WsClientMessage`]; the bridge answers with
+//! [`WsServerMessage`].
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{BoardSnapshot, ItemId, LayerId, NetId, TrackSegment, Via};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EventSource {
+    EmbeddedRouter,
+    KiCad10Ipc,
+    ClaudeCode,
+    DemoGenerator,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Severity {
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventEnvelope {
+    pub seq: u64, // Strictly monotonic (1, 2, 3...) assigned by BoardHistory or pcb-bridge
+    pub timestamp_ms: u64,
+    pub source: EventSource,
+    pub event: BoardEvent,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum BoardEvent {
+    BoardLoaded(BoardSnapshot),
+
+    StageStarted {
+        stage_id: String,
+        label: String,
+        metadata: serde_json::Value,
+    },
+    StageCompleted {
+        stage_id: String,
+        routed_nets: usize,
+        unrouted_nets: usize,
+        drc_violations: usize,
+    },
+
+    FootprintMoved {
+        reference: String,
+        x_mm: f64,
+        y_mm: f64,
+        rotation_deg: f64,
+        layer: LayerId,
+    },
+
+    /// Removes every track segment and via on the net. A rip-up is sent as
+    /// this one event, not as a run of `SegmentRemoved`/`ViaRemoved`.
+    NetRippedUp {
+        net_id: NetId,
+        net_name: String,
+    },
+    /// Adds a segment, or replaces the one with the same `id`.
+    SegmentAdded(TrackSegment),
+    SegmentRemoved {
+        segment_id: ItemId,
+    },
+    /// Adds a via, or replaces the one with the same `id`.
+    ViaPlaced(Via),
+    ViaRemoved {
+        via_id: ItemId,
+    },
+
+    SearchWavefront {
+        net_id: NetId,
+        layer: LayerId,
+        explored_cells: Vec<[f32; 2]>,
+        active_path: Vec<[f32; 2]>,
+    },
+
+    AnnotationAdded {
+        id: String,
+        x_mm: f64,
+        y_mm: f64,
+        text: String,
+        severity: Severity,
+    },
+    AnnotationCleared {
+        id: Option<String>, // None clears all annotations
+    },
+}
+
+impl BoardEvent {
+    /// Short variant name, for logs and timeline labels.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            BoardEvent::BoardLoaded(_) => "BoardLoaded",
+            BoardEvent::StageStarted { .. } => "StageStarted",
+            BoardEvent::StageCompleted { .. } => "StageCompleted",
+            BoardEvent::FootprintMoved { .. } => "FootprintMoved",
+            BoardEvent::NetRippedUp { .. } => "NetRippedUp",
+            BoardEvent::SegmentAdded(_) => "SegmentAdded",
+            BoardEvent::SegmentRemoved { .. } => "SegmentRemoved",
+            BoardEvent::ViaPlaced(_) => "ViaPlaced",
+            BoardEvent::ViaRemoved { .. } => "ViaRemoved",
+            BoardEvent::SearchWavefront { .. } => "SearchWavefront",
+            BoardEvent::AnnotationAdded { .. } => "AnnotationAdded",
+            BoardEvent::AnnotationCleared { .. } => "AnnotationCleared",
+        }
+    }
+
+    /// One-line description for the event log.
+    pub fn summary(&self) -> String {
+        match self {
+            BoardEvent::BoardLoaded(b) => format!(
+                "BoardLoaded {} ({} footprints, {} nets, {} segments, {} vias)",
+                b.board_name,
+                b.footprints.len(),
+                b.nets.len(),
+                b.segments.len(),
+                b.vias.len()
+            ),
+            BoardEvent::StageStarted { stage_id, label, .. } => {
+                format!("StageStarted {stage_id}: {label}")
+            }
+            BoardEvent::StageCompleted {
+                stage_id,
+                routed_nets,
+                unrouted_nets,
+                drc_violations,
+            } => format!(
+                "StageCompleted {stage_id}: {routed_nets} routed, {unrouted_nets} unrouted, {drc_violations} DRC"
+            ),
+            BoardEvent::FootprintMoved {
+                reference,
+                x_mm,
+                y_mm,
+                rotation_deg,
+                ..
+            } => format!("FootprintMoved {reference} -> ({x_mm:.3}, {y_mm:.3}) @ {rotation_deg}°"),
+            BoardEvent::NetRippedUp { net_name, .. } => format!("NetRippedUp {net_name}"),
+            BoardEvent::SegmentAdded(s) => format!("SegmentAdded net {} {:?}", s.net_id, s.layer),
+            BoardEvent::SegmentRemoved { segment_id } => format!("SegmentRemoved {segment_id:x}"),
+            BoardEvent::ViaPlaced(v) => format!("ViaPlaced net {}", v.net_id),
+            BoardEvent::ViaRemoved { via_id } => format!("ViaRemoved {via_id:x}"),
+            BoardEvent::SearchWavefront {
+                net_id,
+                explored_cells,
+                ..
+            } => format!("SearchWavefront net {net_id} ({} cells)", explored_cells.len()),
+            BoardEvent::AnnotationAdded { id, text, .. } => format!("Annotation {id}: {text}"),
+            BoardEvent::AnnotationCleared { id } => match id {
+                Some(id) => format!("AnnotationCleared {id}"),
+                None => "AnnotationCleared (all)".to_string(),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum BridgeCommand {
+    RerouteNets { net_names: Vec<String> },
+    RipUpNets { net_names: Vec<String> },
+    LoadDemoBoard,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "payload")]
+pub enum WsClientMessage {
+    PublishEvent { source: EventSource, event: BoardEvent },
+    Command(BridgeCommand),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "payload")]
+pub enum WsServerMessage {
+    Event(EventEnvelope),
+    ReplayComplete { latest_seq: u64 },
+    Error { message: String },
+}
