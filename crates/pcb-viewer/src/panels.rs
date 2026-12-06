@@ -177,13 +177,13 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
             st.refill_zones(time, true);
         }
     });
-    if embedded && cfg!(target_arch = "wasm32") {
+    if embedded && st.scripted {
         let (done, total) = st.demo.progress();
         ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!(
             "Scripted demo: {done}/{total} events{}",
             if st.demo.finished() { " (done)" } else { "" }
         )));
-        ui.label(RichText::new("The web build plays a recorded route; the live router runs natively or through pcb-bridge.").small().weak());
+        ui.label(RichText::new("The router's web worker could not start, so this plays a recorded route.").small().weak());
     } else {
         let rs = st.route_status.clone();
         let state = if rs.running {

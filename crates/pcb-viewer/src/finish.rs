@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use pcb_core::placement::{suggest_pin_swaps, swap_group_pads, PinSwap};
-use pcb_core::zonefill::{self, FillConfig};
+use pcb_core::zonefill::FillConfig;
 use pcb_core::{BoardEvent, BridgeCommand, Connection, EventSource, NetClass, NetId, SpatialItem, TrackSegment, Via, WsClientMessage};
 use serde::{Deserialize, Serialize};
 
@@ -90,15 +90,9 @@ impl ViewerState {
         let connection = Connection { net_name, from, to };
         match self.mode {
             SourceMode::Embedded => {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    self.awaiting_route_undo = true;
-                    self.spawn_router(time, None, false, Some(connection), Vec::new());
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = connection;
-                    self.notice(time, "Routing needs the desktop viewer or a bridge", true);
+                self.awaiting_route_undo = true;
+                if !self.spawn_router(time, None, false, Some(connection), Vec::new()) {
+                    self.awaiting_route_undo = false;
                 }
             }
             SourceMode::Remote => {
@@ -116,10 +110,7 @@ impl ViewerState {
         let Some(name) = self.history.head().board.net_name(net).map(str::to_string) else { return };
         match self.mode {
             SourceMode::Embedded => {
-                #[cfg(not(target_arch = "wasm32"))]
                 self.spawn_router(time, Some([net].into()), true, None, Vec::new());
-                #[cfg(target_arch = "wasm32")]
-                self.notice(time, format!("Routing {name} needs the desktop viewer or a bridge"), true);
             }
             SourceMode::Remote => {
                 let mut options = self.router.to_options();
@@ -222,8 +213,8 @@ impl ViewerState {
         }
     }
 
-    /// Refill the zones: on the bridge, on a worker thread (native) or
-    /// inline (web). `by_hand`: say so when there is nothing to fill.
+    /// Refill the zones: on the bridge, or in the background (a thread, or
+    /// a worker on the web). `by_hand`: say so when there is nothing to fill.
     pub fn refill_zones(&mut self, time: f64, by_hand: bool) {
         match self.mode {
             SourceMode::Remote => {
@@ -241,49 +232,28 @@ impl ViewerState {
                 }
                 let board = self.history.head().board.clone();
                 let cfg = self.fill_config();
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    let ctx = self.egui_ctx.clone();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(zonefill::refill(&board, &cfg));
-                        if let Some(c) = ctx {
-                            c.request_repaint();
-                        }
-                    });
-                    self.fill_job = Some(rx);
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let zones = zonefill::refill(&board, &cfg);
-                    self.publish(time, EventSource::EmbeddedRouter, BoardEvent::ZonesRefilled { zones });
-                }
+                self.fill_job = Some(crate::jobs::fill(board, cfg, self.egui_ctx.clone()));
             }
         }
     }
 
     pub fn fill_running(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        return self.fill_job.is_some();
-        #[cfg(target_arch = "wasm32")]
-        false
+        self.fill_job.is_some()
     }
 
     pub(crate) fn pump_fill(&mut self, time: f64) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(rx) = &self.fill_job else { return };
-            match rx.try_recv() {
-                Ok(zones) => {
-                    self.fill_job = None;
-                    self.publish(time, EventSource::EmbeddedRouter, BoardEvent::ZonesRefilled { zones });
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.fill_job = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        let Some(job) = self.fill_job.as_mut() else { return };
+        match job.poll() {
+            crate::jobs::Poll::Pending => {}
+            crate::jobs::Poll::Ready(zones) => {
+                self.fill_job = None;
+                self.publish(time, EventSource::EmbeddedRouter, BoardEvent::ZonesRefilled { zones });
+            }
+            crate::jobs::Poll::Failed(why) => {
+                self.fill_job = None;
+                self.notice(time, format!("Zone fill failed: {why}"), true);
             }
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = time;
     }
 
     // ----- 12.3 pin swaps ---------------------------------------------------

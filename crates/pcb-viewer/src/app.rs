@@ -96,6 +96,14 @@ impl PcbLiveApp {
         app
     }
 
+    /// Like `new`, then open the board file at `path`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_file(cc: &eframe::CreationContext<'_>, path: &std::path::Path) -> Self {
+        let mut app = Self::new(cc);
+        app.view.open_path(0.0, path);
+        app
+    }
+
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let (dock, persisted) = match cc.storage {
             Some(s) => (
@@ -151,6 +159,11 @@ impl eframe::App for PcbLiveApp {
             if ui.max_rect().width() < NARROW_PX {
                 self.dock = board_only();
             }
+        }
+        // A .kicad_pcb dropped on the window (SPEC 11.14): the first one.
+        let dropped = ui.input(|i| i.raw.dropped_files.first().cloned());
+        if let Some(f) = dropped {
+            self.view.open_dropped(time, f);
         }
         self.view.pump(time);
 

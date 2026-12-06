@@ -417,6 +417,14 @@ pub enum WsServerMessage {
 - **`.mcp.json` (Repo Root):** Register `"pcb-live"` with `"command": "cargo"`, `"args": ["run", "--release", "-p", "pcb-bridge", "--", "--mcp-stdio"]`.
 - **`crates/pcb-viewer/Trunk.toml` & `index.html`:** Include minimal Trunk HTML host (`<canvas id="pcb_viewer_canvas"></canvas>`) so `trunk serve` runs out of the box.
 
+### 9.6 Background jobs and the web worker (`pcb-worker`)
+- The viewer's slow jobs are routing, DRC, zone refill, and reading and parsing a board file. They run through one API, `pcb-viewer`'s `jobs` module: a `RouteJob` and one-shot `Task`s polled once a frame. The desktop runs each job on a thread, as before; nothing about the desktop or bridge builds changes.
+- On the web, the same jobs go to two Web Workers started on first use, one for routes and one for tasks, so a DRC never waits for a route. Each worker runs `crates/pcb-worker`, built by Trunk next to the page (`<link data-trunk rel="rust" data-type="worker" … data-loader-shim>`, loaded from `./pcb-worker_loader.js`). They pass messages (JSON `Request` / `Response`), not shared memory: shared wasm memory needs nightly Rust and COOP/COEP headers.
+- Requests: `Route { job, board, config, control }`, `Control { job, delta }` (pause, steps, wavefront interval, cancel), `Ack { job, events, window }`, `Drop { job }`, `Drc`, `Fill`, `Parse`. Responses: `Events { job, events }`, `RouteDone`, `Drc`, `Filled`, `Parsed`, `Error`.
+- The worker's `Engine` steps a `RouteSession` in slices of about 12 ms, so control messages arrive between steps. It keeps at most a window of unacknowledged events in flight, which plays the part of the desktop's bounded channel: a slow page holds the router back. The viewer sets the window to about 0.1 s of playback at the speed slider's rate (at least 16, at most 4096), so a pause shows as quickly as on the desktop. A cancel still sends `StageCompleted`; a dropped job sends nothing more.
+- If a worker cannot start or dies, its jobs fail with a notice. If the demo's route cannot start, the viewer plays the recorded demo route instead.
+- The engine has no browser code, so it is tested natively (`cargo test -p pcb-worker`).
+
 ---
 
 ## 10. Amendments (after Milestone 4)
@@ -560,6 +568,11 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 - On the web, the default WebSocket URL is `ws://<page host>:9420` (the host the page was served from), not `127.0.0.1`.
 - `pcb-bridge --host 0.0.0.0` listens on every interface. The bridge has no authentication: only use it on a trusted network or a VPN such as Tailscale. The web viewer is served with `trunk serve --address 0.0.0.0` from `crates/pcb-viewer`.
 - Below 700 px of window width, the viewer starts with the side panels closed (they open from the View menu).
+
+### 11.14 Opening a board file
+- When the viewer is not connected to a bridge (the desktop viewer started on its own, or the web viewer), it can open a `.kicad_pcb` file: **Open…** in the toolbar, a file dropped on the window, or (desktop) `pcb-viewer board.kicad_pcb`. On a bridge the board comes from KiCad, so **Open…** is hidden.
+- The file is read and parsed off the UI thread (a thread on the desktop, the web worker on the web). The board replaces the current one as a `BoardLoaded` event with source `LocalFile`; the router is stopped and does not start until asked. A file that does not parse leaves the board as it was and shows an error.
+- On the web the file never leaves the browser, so the viewer can be served as static files (for example Cloudflare Pages). `trunk build --release` writes it to `dist/web`.
 
 
 ## 12. Finishing Tools (after Section 11)

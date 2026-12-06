@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::geometry::{dist, point_segment_distance};
 use crate::model::{BoardSnapshot, NetId, Zone};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FillConfig {
     /// Gap from other nets' copper (at least; see `net_clearance`).
     pub clearance_mm: f64,

@@ -1,6 +1,7 @@
 [build]
 target = "index.html"
-dist = "../../dist"
+# Its own folder: Trunk empties it, and ../../dist holds the KiCad plugin.
+dist = "../../dist/web"
 
 [serve]
 addresses = ["127.0.0.1"]

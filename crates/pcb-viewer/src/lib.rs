@@ -8,6 +8,7 @@
 mod app;
 mod canvas;
 mod finish;
+mod jobs;
 mod panels;
 mod source;
 mod state;

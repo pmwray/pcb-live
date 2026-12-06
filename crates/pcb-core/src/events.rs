@@ -15,6 +15,8 @@ pub enum EventSource {
     KiCad10Ipc,
     ClaudeCode,
     DemoGenerator,
+    /// A `.kicad_pcb` file opened in the viewer.
+    LocalFile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -658,6 +658,19 @@ fn toolbar(ui: &mut Ui, st: &mut ViewerState) {
         if st.mode == SourceMode::Remote && st.link.is_none() && ui.button("Demo").clicked() {
             st.start_demo(time);
         }
+        if st.can_open_file() {
+            match st.loading() {
+                Some(what) => {
+                    ui.spinner();
+                    ui.label(what);
+                }
+                None => {
+                    if ui.button("Open…").on_hover_text("Open a .kicad_pcb file (or drop one on the window)").clicked() {
+                        st.open_file_dialog(time);
+                    }
+                }
+            }
+        }
         ui.separator();
 
         let mut follow = st.follow_live;

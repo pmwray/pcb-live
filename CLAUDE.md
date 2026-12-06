@@ -9,11 +9,11 @@ Read `SPEC.md` completely for full architecture, exact data schemas, wire protoc
 Always run these checks before finishing any task or advancing a milestone:
 - **Core & Router Tests:** `cargo test -p pcb-core -p pcb-router`
 - **Native Workspace Check:** `cargo check --workspace`
-- **WASM Compatibility Check (Mandatory):** `cargo check -p pcb-viewer --target wasm32-unknown-unknown`
+- **WASM Compatibility Check (Mandatory):** `cargo check -p pcb-viewer -p pcb-worker --target wasm32-unknown-unknown`
 - **Full Test Suite:** `cargo test --workspace`
 
 ## Non-Negotiable Architecture Rules
-1. **WASM Boundary:** `pcb-core`, `pcb-router`, and `pcb-viewer` must NEVER import `tokio`, `std::net`, or unguarded `std::fs`. Gate any OS thread spawning behind `#[cfg(not(target_arch = "wasm32"))]`.
+1. **WASM Boundary:** `pcb-core`, `pcb-router`, `pcb-worker` and `pcb-viewer` must NEVER import `tokio`, `std::net`, or unguarded `std::fs`. Gate any OS thread spawning behind `#[cfg(not(target_arch = "wasm32"))]`; on the web, slow jobs go through `pcb-viewer`'s `jobs` module to the `pcb-worker` Web Worker (SPEC 9.6).
 2. **Version Pinning:** Keep `egui = "0.36"`, `eframe = "0.36"`, and `craft-ui` pinned to `https://github.com/storytold/craft-libs` (`tag = "v0.1.0"`). Do not upgrade `egui` to `0.37+` unless `craft-libs` is updated to match.
 3. **Inspect `craft-ui` Before Coding UI:** Run `cargo fetch` and read the fetched `craft-ui` source in `$CARGO_HOME/git/checkouts/craft-libs-*` before writing `pcb-viewer` code so all imports and docking structs match `v0.1.0` verbatim.
 4. **Units & Coordinate Transforms:** Store all internal geometry in `f64` millimeters (`mm`) using KiCad's coordinate convention (`+X` right, `+Y` down). Recompute board-space `Pad` positions from `local_position` on `BoardLoaded` and `FootprintMoved` using the exact rotation formula in `SPEC.md` Section 9.2. Convert to `f32` only inside `pcb-viewer` rendering code, and convert `nm <-> mm` (`1_000_000 nm = 1 mm`) strictly at the KiCad 10 IPC boundary.

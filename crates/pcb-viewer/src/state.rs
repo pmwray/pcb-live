@@ -12,6 +12,7 @@ use pcb_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::jobs::{OpenedFile, Opening, Poll, Task};
 use crate::source::{DemoPlayer, LinkEvent, LinkStatus, WsLink};
 
 /// Board-to-screen mapping: screen = canvas centre + (board − center) × zoom.
@@ -424,16 +425,21 @@ pub struct RouteStatus {
     pub completed: Option<(usize, usize, usize)>,
 }
 
-/// The embedded router running on a worker thread (native only).
-#[cfg(not(target_arch = "wasm32"))]
+/// The embedded router, on a thread (desktop) or in a Web Worker (web).
 pub struct LiveRouter {
-    pub handle: pcb_router::RouterHandle,
+    pub handle: crate::jobs::RouteJob,
     /// The nets this run routes; `None`: every unfinished net.
     pub nets: Option<BTreeSet<NetId>>,
     /// Moved pads at their old places, for a run after a move.
     pub vacated: Vec<Pad>,
     /// Events the speed limit lets through, carried between frames.
     budget: f64,
+}
+
+/// A board file on its way in: being chosen and read, then parsed.
+pub enum Load {
+    Opening(Opening),
+    Parsing { name: String, task: Task<Result<pcb_core::BoardSnapshot, String>> },
 }
 
 pub struct ViewerState {
@@ -450,8 +456,11 @@ pub struct ViewerState {
     pub demo: DemoPlayer,
     /// Pause/step state shared with the embedded router.
     pub control: pcb_router::RouterControl,
-    #[cfg(not(target_arch = "wasm32"))]
     pub live: Option<LiveRouter>,
+    /// The web's recorded demo route is playing (its worker could not start).
+    pub scripted: bool,
+    /// A board file being picked or read (SPEC 11.14).
+    pub load_job: Option<Load>,
     pub route_status: RouteStatus,
     /// The bridge's router, from its `RouterState` messages (remote mode).
     pub bridge_router: RouterStatus,
@@ -459,7 +468,6 @@ pub struct ViewerState {
     sent_wavefront_interval: Option<usize>,
     /// For waking the UI from the router thread.
     pub egui_ctx: Option<egui::Context>,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     route_runs: u64,
     pub link: Option<WsLink>,
     pub notices: Vec<Notice>,
@@ -485,8 +493,7 @@ pub struct ViewerState {
     #[allow(clippy::type_complexity)]
     score_cache: Option<((Option<u64>, Option<u64>), ScoreIndex)>,
     report_cache: Option<((u64, u64), RerouteReport)>,
-    #[cfg(not(target_arch = "wasm32"))]
-    drc_job: Option<std::sync::mpsc::Receiver<Vec<DrcMarker>>>,
+    drc_job: Option<crate::jobs::Task<Vec<DrcMarker>>>,
     pub bottom_view: bool,
     pub find_text: String,
     /// Net under the pointer, for the hover highlight.
@@ -499,8 +506,7 @@ pub struct ViewerState {
     pub(crate) awaiting_route_undo: bool,
     /// The running "Route connection" stage and the copper it has added.
     pub(crate) route_capture: Option<(String, crate::finish::RouteRecord)>,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fill_job: Option<std::sync::mpsc::Receiver<Vec<pcb_core::Zone>>>,
+    pub(crate) fill_job: Option<crate::jobs::Task<Vec<pcb_core::Zone>>>,
     /// Pin swap groups, one per part (SPEC 12.3).
     pub swap_groups: Vec<crate::finish::SwapGroup>,
     /// The last swap suggestions: the part and its swaps.
@@ -554,8 +560,9 @@ impl ViewerState {
             mode: SourceMode::Embedded,
             demo: DemoPlayer::new(),
             control: pcb_router::RouterControl::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             live: None,
+            scripted: false,
+            load_job: None,
             route_status: RouteStatus::default(),
             bridge_router: RouterStatus::default(),
             sent_wavefront_interval: None,
@@ -577,7 +584,6 @@ impl ViewerState {
             allow_overlaps: p.allow_overlaps.unwrap_or(false),
             score_cache: None,
             report_cache: None,
-            #[cfg(not(target_arch = "wasm32"))]
             drc_job: None,
             bottom_view: false,
             find_text: String::new(),
@@ -586,7 +592,6 @@ impl ViewerState {
             focus: None,
             awaiting_route_undo: false,
             route_capture: None,
-            #[cfg(not(target_arch = "wasm32"))]
             fill_job: None,
             swap_groups: p.swap_groups.unwrap_or_default(),
             pin_swaps: None,
@@ -653,8 +658,9 @@ impl ViewerState {
         self.pin_swaps = None;
     }
 
-    /// Reset to the demo board and route it: natively with the embedded
-    /// router, on the web with the scripted demo (no threads there).
+    /// Reset to the demo board and route it with the embedded router. If
+    /// that cannot start (a web page without its worker), play the recorded
+    /// demo route instead.
     pub fn start_demo(&mut self, time: f64) {
         self.stop_router();
         self.link = None;
@@ -663,13 +669,13 @@ impl ViewerState {
         self.diff = DiffMode::Off;
         self.follow_live = true;
         self.demo.rewind();
+        self.demo.playing = false;
+        self.scripted = false;
         self.camera.fit_pending = true;
         self.publish(time, EventSource::DemoGenerator, DemoPlayer::board_event());
-        if cfg!(target_arch = "wasm32") {
+        if !self.spawn_router(time, None, false, None, Vec::new()) {
+            self.scripted = true;
             self.demo.playing = true;
-        } else {
-            self.demo.playing = false;
-            self.start_route(time);
         }
     }
 
@@ -708,6 +714,7 @@ impl ViewerState {
     pub fn pump(&mut self, time: f64) {
         let dt = self.last_time.map_or(0.0, |t| (time - t).clamp(0.0, 0.5));
         self.last_time = Some(time);
+        self.pump_load(time);
         match self.mode {
             SourceMode::Embedded => {
                 self.pump_router(time, dt);
@@ -775,23 +782,121 @@ impl ViewerState {
         }
     }
 
+    // ----- opening a board file (SPEC 11.14) -------------------------------
+
+    /// Files can be opened when the viewer is not on a bridge: the bridge's
+    /// board comes from KiCad.
+    pub fn can_open_file(&self) -> bool {
+        self.link.is_none()
+    }
+
+    /// What is being opened, for the toolbar.
+    pub fn loading(&self) -> Option<String> {
+        match &self.load_job {
+            Some(Load::Opening(_)) => Some("Opening…".into()),
+            Some(Load::Parsing { name, .. }) => Some(format!("Reading {name}…")),
+            None => None,
+        }
+    }
+
+    /// Ask for a `.kicad_pcb` file.
+    pub fn open_file_dialog(&mut self, time: f64) {
+        if !self.can_open_file() {
+            self.notice(time, "Disconnect from the bridge to open a file", true);
+            return;
+        }
+        if self.load_job.is_none() {
+            self.load_job = Some(Load::Opening(crate::jobs::pick_board(self.egui_ctx.clone())));
+        }
+    }
+
+    /// Read a board file's text in the background, then show it.
+    pub fn open_file(&mut self, time: f64, file: OpenedFile) {
+        if !self.can_open_file() {
+            self.notice(time, "Disconnect from the bridge to open a file", true);
+            return;
+        }
+        let OpenedFile { name, text } = file;
+        let task = crate::jobs::parse(name.clone(), text, self.egui_ctx.clone());
+        self.load_job = Some(Load::Parsing { name, task });
+    }
+
+    /// A file dropped on the window.
+    pub fn open_dropped(&mut self, time: f64, f: egui::DroppedFileHandle) {
+        if !self.can_open_file() {
+            self.notice(time, "Disconnect from the bridge to open a file", true);
+            return;
+        }
+        if self.load_job.is_none() {
+            self.load_job = Some(Load::Opening(crate::jobs::read_dropped(f, self.egui_ctx.clone())));
+        }
+    }
+
+    /// Open the board at `path` (the desktop's command line).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_path(&mut self, time: f64, path: &std::path::Path) {
+        if !self.can_open_file() {
+            self.notice(time, "Disconnect from the bridge to open a file", true);
+            return;
+        }
+        self.load_job = Some(Load::Opening(crate::jobs::read_path(path.to_path_buf(), self.egui_ctx.clone())));
+    }
+
+    fn pump_load(&mut self, time: f64) {
+        let Some(job) = self.load_job.as_mut() else { return };
+        match job {
+            Load::Opening(task) => match task.poll() {
+                Poll::Pending => {}
+                Poll::Ready(None) => self.load_job = None,
+                Poll::Ready(Some(Ok(file))) => {
+                    self.load_job = None;
+                    self.open_file(time, file);
+                }
+                Poll::Ready(Some(Err(e))) | Poll::Failed(e) => {
+                    self.load_job = None;
+                    self.notice(time, e, true);
+                }
+            },
+            Load::Parsing { name, task } => match task.poll() {
+                Poll::Pending => {}
+                Poll::Ready(Ok(board)) => {
+                    let name = name.clone();
+                    self.load_job = None;
+                    self.show_board(time, &name, board);
+                }
+                Poll::Ready(Err(e)) | Poll::Failed(e) => {
+                    let msg = format!("Cannot open {name}: {e}");
+                    self.load_job = None;
+                    self.notice(time, msg, true);
+                }
+            },
+        }
+    }
+
+    /// Start over on `board`, routed by the embedded router from here on.
+    fn show_board(&mut self, time: f64, name: &str, board: pcb_core::BoardSnapshot) {
+        self.stop_router();
+        self.link = None;
+        self.mode = SourceMode::Embedded;
+        self.scripted = false;
+        self.demo.playing = false;
+        self.reset_board_state();
+        self.route_status = RouteStatus::default();
+        self.diff = DiffMode::Off;
+        self.follow_live = true;
+        self.camera.fit_pending = true;
+        let what = format!("Opened {name}: {} parts, {} nets", board.footprints.len(), board.nets.len().saturating_sub(1));
+        self.publish(time, EventSource::LocalFile, BoardEvent::BoardLoaded(board));
+        self.notice(time, what, false);
+    }
+
     // ----- router controls -------------------------------------------------
 
     /// Route every unfinished net of the latest board.
     pub fn start_route(&mut self, time: f64) {
         match self.mode {
             SourceMode::Embedded => {
-                #[cfg(not(target_arch = "wasm32"))]
                 self.spawn_router(time, None, false, None, Vec::new());
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = time;
-                    if self.demo.finished() {
-                        self.start_demo(time);
-                    } else {
-                        self.demo.playing = true;
-                    }
-                }
             }
             SourceMode::Remote => {
                 let nets = self.unrouted_net_names();
@@ -804,8 +909,7 @@ impl ViewerState {
     /// Start the embedded router on `nets` (all unfinished: `None`), or on
     /// one airwire (`connection`, SPEC 12.1). `vacated`: after a move, the
     /// moved pads where they were, so their plane nets are cleared up and
-    /// fanned out again.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// fanned out again. `false`: the router could not start.
     pub(crate) fn spawn_router(
         &mut self,
         time: f64,
@@ -813,8 +917,10 @@ impl ViewerState {
         keep_valid_copper: bool,
         connection: Option<pcb_core::Connection>,
         vacated: Vec<Pad>,
-    ) {
+    ) -> bool {
         self.stop_router();
+        self.scripted = false;
+        self.demo.playing = false;
         self.route_runs += 1;
         let board = self.history.head().board.clone();
         let label = match &connection {
@@ -833,12 +939,13 @@ impl ViewerState {
         };
         self.control = pcb_router::RouterControl::new();
         self.control.set_wavefront_interval(self.router.wavefront_interval);
-        let ctx = self.egui_ctx.clone();
-        let handle = pcb_router::spawn_router(board, cfg, self.control.clone(), 16, move || {
-            if let Some(c) = &ctx {
-                c.request_repaint();
+        let handle = match crate::jobs::RouteJob::start(board, cfg, &self.control, self.egui_ctx.clone()) {
+            Ok(h) => h,
+            Err(e) => {
+                self.notice(time, format!("The router could not start: {e}"), true);
+                return false;
             }
-        });
+        };
         self.route_status = RouteStatus { running: true, ..Default::default() };
         let what = match &nets {
             Some(n) => format!("Embedded router started on {} net(s)", n.len()),
@@ -846,51 +953,52 @@ impl ViewerState {
         };
         self.live = Some(LiveRouter { handle, nets, vacated, budget: 0.0 });
         self.notice(time, what, false);
+        true
     }
 
     /// Cancel a running embedded router (its queued events are dropped).
     pub fn stop_router(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(live) = self.live.take() {
-            live.handle.control.cancel();
+        if self.live.take().is_some() {
+            self.control.cancel();
         }
         self.route_status.running = false;
     }
 
     /// Feed router events into the history at the speed-slider rate.
     fn pump_router(&mut self, time: f64, dt: f64) {
-        #[cfg(target_arch = "wasm32")]
-        let _ = (time, dt);
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(live) = self.live.as_mut() else { return };
-            self.control.set_wavefront_interval(self.router.wavefront_interval);
-            let rate = self.demo.rate;
-            live.budget = (live.budget + dt * rate).min(rate.max(1.0));
-            let mut due = Vec::new();
-            while live.budget >= 1.0 {
-                match live.handle.events.try_recv() {
-                    Ok(e) => {
-                        due.push(e);
-                        live.budget -= 1.0;
-                    }
-                    Err(_) => {
-                        live.budget = live.budget.min(1.0);
-                        break;
-                    }
+        let Some(live) = self.live.as_mut() else { return };
+        self.control.set_wavefront_interval(self.router.wavefront_interval);
+        let rate = self.demo.rate;
+        live.budget = (live.budget + dt * rate).min(rate.max(1.0));
+        let mut due = Vec::new();
+        while live.budget >= 1.0 {
+            match live.handle.try_recv() {
+                Some(e) => {
+                    due.push(e);
+                    live.budget -= 1.0;
+                }
+                None => {
+                    live.budget = live.budget.min(1.0);
+                    break;
                 }
             }
-            let done = due.is_empty() && live.handle.is_finished() && live.handle.events.is_empty();
-            for e in due {
-                self.note_router_event(&e);
-                self.publish(time, EventSource::EmbeddedRouter, e);
+        }
+        live.handle.sync(&self.control, rate);
+        let done = due.is_empty() && live.handle.is_finished();
+        let failure = if done { live.handle.failure() } else { None };
+        for e in due {
+            self.note_router_event(&e);
+            self.publish(time, EventSource::EmbeddedRouter, e);
+        }
+        if done {
+            self.live = None;
+            self.route_status.running = false;
+            if let Some(why) = failure {
+                self.notice(time, format!("The router stopped: {why}"), true);
+                return;
             }
-            if done {
-                self.live = None;
-                self.route_status.running = false;
-                // SPEC 12.6: pours follow the new copper.
-                self.refill_zones(time, false);
-            }
+            // SPEC 12.6: pours follow the new copper.
+            self.refill_zones(time, false);
         }
     }
 
@@ -922,21 +1030,20 @@ impl ViewerState {
         if self.mode == SourceMode::Remote {
             return self.bridge_router.running;
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if self.live.is_some() {
             return true;
         }
-        self.mode == SourceMode::Embedded && self.demo.playing && !self.demo.finished()
+        self.mode == SourceMode::Embedded && self.scripted && self.demo.playing && !self.demo.finished()
     }
 
     pub fn is_paused(&self) -> bool {
         if self.mode == SourceMode::Remote {
             return self.bridge_router.paused;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        return self.live.is_some() && self.control.is_paused();
-        #[cfg(target_arch = "wasm32")]
-        !self.demo.playing
+        if self.live.is_some() {
+            return self.control.is_paused();
+        }
+        self.scripted && !self.demo.playing
     }
 
     /// Whether Pause/Resume does something. On a bridge it also works
@@ -949,15 +1056,12 @@ impl ViewerState {
     }
 
     /// Whether Step acts on something: a running router (embedded or on
-    /// the bridge), or the unfinished scripted demo on the web.
+    /// the bridge), or the unfinished recorded demo.
     pub fn can_step(&self) -> bool {
         if self.mode == SourceMode::Remote {
             return self.bridge_connected() && self.bridge_router.running;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        return self.live.is_some();
-        #[cfg(target_arch = "wasm32")]
-        (self.mode == SourceMode::Embedded && !self.demo.finished())
+        self.live.is_some() || (self.mode == SourceMode::Embedded && self.scripted && !self.demo.finished())
     }
 
     pub fn toggle_pause(&mut self) {
@@ -966,12 +1070,13 @@ impl ViewerState {
             self.bridge_command(BridgeCommand::SetRouterPaused { paused });
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if self.live.is_some() {
             self.control.set_paused(!self.control.is_paused());
             return;
         }
-        self.demo.playing = !self.demo.playing;
+        if self.scripted {
+            self.demo.playing = !self.demo.playing;
+        }
     }
 
     /// Stop the running route (embedded or on the bridge); what is routed stays.
@@ -980,10 +1085,9 @@ impl ViewerState {
             self.bridge_command(BridgeCommand::CancelRoute);
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(live) = &self.live {
+        if self.live.is_some() {
             // Cancelling (not dropping) lets StageCompleted still arrive.
-            live.handle.control.cancel();
+            self.control.cancel();
             self.control.set_paused(false);
         }
     }
@@ -996,13 +1100,14 @@ impl ViewerState {
             self.bridge_command(BridgeCommand::StepNet);
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if self.live.is_some() {
             self.control.step_net();
             return;
         }
-        self.demo.playing = false;
-        self.demo.step_net();
+        if self.scripted {
+            self.demo.playing = false;
+            self.demo.step_net();
+        }
     }
 
     pub fn step_wavefront(&mut self) {
@@ -1013,13 +1118,14 @@ impl ViewerState {
             self.bridge_command(BridgeCommand::StepWavefront);
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if self.live.is_some() {
             self.control.step_wavefront();
             return;
         }
-        self.demo.playing = false;
-        self.demo.step_wavefront();
+        if self.scripted {
+            self.demo.playing = false;
+            self.demo.step_wavefront();
+        }
     }
 
     pub fn rip_up_selected(&mut self, time: f64) {
@@ -1377,25 +1483,17 @@ impl ViewerState {
         let keep = self.router.keep_valid_copper;
         match self.mode {
             SourceMode::Embedded => {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    // A run already going is restarted with these nets added,
-                    // so a quick second move doesn't drop the first reroute.
-                    let mine: BTreeSet<NetId> = nets.keys().copied().collect();
-                    let merged = match self.live.as_ref().map(|l| l.nets.clone()) {
-                        Some(None) => None,
-                        Some(Some(prev)) => Some(prev.union(&mine).copied().collect()),
-                        None => Some(mine),
-                    };
-                    let mut all = self.live.as_ref().map(|l| l.vacated.clone()).unwrap_or_default();
-                    all.extend(vacated);
-                    self.spawn_router(time, merged, keep, None, all);
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = (keep, vacated);
-                    self.refill_zones(time, false);
-                }
+                // A run already going is restarted with these nets added,
+                // so a quick second move doesn't drop the first reroute.
+                let mine: BTreeSet<NetId> = nets.keys().copied().collect();
+                let merged = match self.live.as_ref().map(|l| l.nets.clone()) {
+                    Some(None) => None,
+                    Some(Some(prev)) => Some(prev.union(&mine).copied().collect()),
+                    None => Some(mine),
+                };
+                let mut all = self.live.as_ref().map(|l| l.vacated.clone()).unwrap_or_default();
+                all.extend(vacated);
+                self.spawn_router(time, merged, keep, None, all);
             }
             SourceMode::Remote => {
                 let mut options = self.router.to_options();
@@ -1455,8 +1553,8 @@ impl ViewerState {
 
     // ----- DRC -------------------------------------------------------------
 
-    /// Check the whole board and publish `DrcReported`: on the bridge, on a
-    /// worker thread (native) or inline (web).
+    /// Check the whole board and publish `DrcReported`: on the bridge, or
+    /// in the background (a thread, or a worker on the web).
     pub fn run_drc(&mut self, time: f64) {
         match self.mode {
             SourceMode::Remote => {
@@ -1466,33 +1564,14 @@ impl ViewerState {
             SourceMode::Embedded => {
                 let board = self.history.head().board.clone();
                 let cfg = self.router.route_config();
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    let ctx = self.egui_ctx.clone();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(pcb_router::drc::check_board(&board, &cfg));
-                        if let Some(c) = ctx {
-                            c.request_repaint();
-                        }
-                    });
-                    self.drc_job = Some(rx);
-                    self.notice(time, "DRC started", false);
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let markers = pcb_router::drc::check_board(&board, &cfg);
-                    self.publish_drc(time, markers);
-                }
+                self.drc_job = Some(crate::jobs::drc(board, cfg, self.egui_ctx.clone()));
+                self.notice(time, "DRC started", false);
             }
         }
     }
 
     pub fn drc_running(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        return self.drc_job.is_some();
-        #[cfg(target_arch = "wasm32")]
-        false
+        self.drc_job.is_some()
     }
 
     fn publish_drc(&mut self, time: f64, markers: Vec<DrcMarker>) {
@@ -1502,20 +1581,18 @@ impl ViewerState {
     }
 
     fn pump_drc(&mut self, time: f64) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(rx) = &self.drc_job else { return };
-            match rx.try_recv() {
-                Ok(markers) => {
-                    self.drc_job = None;
-                    self.publish_drc(time, markers);
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.drc_job = None,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        let Some(job) = self.drc_job.as_mut() else { return };
+        match job.poll() {
+            Poll::Pending => {}
+            Poll::Ready(markers) => {
+                self.drc_job = None;
+                self.publish_drc(time, markers);
+            }
+            Poll::Failed(why) => {
+                self.drc_job = None;
+                self.notice(time, format!("DRC failed: {why}"), true);
             }
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = time;
     }
 
     /// DRC markers at the cursor.
@@ -1926,6 +2003,47 @@ mod tests {
         let mut st = ViewerState::new(Persisted::default(), None);
         st.stop_router();
         st
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn opening_a_board_file_replaces_the_board() {
+        let mut st = ViewerState::new(Persisted::default(), None);
+        assert!(st.live.is_some(), "the demo is routing");
+        let mut board = pcb_core::DemoBoardGenerator::new().board();
+        board.footprints.retain(|r, _| r.starts_with('U'));
+        let parts = board.footprints.len();
+        let dir = std::env::temp_dir().join(format!("pcb-viewer-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tiny.kicad_pcb");
+        std::fs::write(&path, pcb_core::write_kicad_pcb(&board)).unwrap();
+
+        st.open_path(1.0, &path);
+        assert_eq!(st.loading().as_deref(), Some("Opening…"));
+        for i in 0..2000 {
+            st.pump(1.0 + i as f64 * 0.01);
+            if st.load_job.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(st.load_job.is_none(), "read in time");
+        assert!(st.live.is_none(), "the demo route stopped");
+        assert_eq!(st.history.head().board.footprints.len(), parts);
+        assert_eq!(st.history.events.last().map(|e| e.source), Some(EventSource::LocalFile));
+        assert!(st.notices.iter().any(|n| n.text.starts_with("Opened tiny")));
+
+        st.open_file(2.0, OpenedFile { name: "junk".into(), text: "not a board".into() });
+        for i in 0..2000 {
+            st.pump(2.0 + i as f64 * 0.01);
+            if st.load_job.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(st.notices.last().is_some_and(|n| n.error && n.text.starts_with("Cannot open junk")));
+        assert_eq!(st.history.head().board.footprints.len(), parts, "a bad file changes nothing");
     }
 
     #[test]

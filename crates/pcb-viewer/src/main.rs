@@ -3,20 +3,23 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-/// `pcb-viewer [--connect ws://host:port]`: with `--connect`, the viewer
-/// connects to that bridge on start instead of running the demo (the
-/// KiCad plugin starts it this way).
+/// `pcb-viewer [--connect ws://host:port | board.kicad_pcb]`: with
+/// `--connect`, the viewer connects to that bridge on start instead of
+/// running the demo (the KiCad plugin starts it this way); with a board
+/// file, it opens that board.
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let mut args = std::env::args().skip(1);
     let mut connect = None;
+    let mut file: Option<std::path::PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--connect" => connect = args.next(),
             "--help" | "-h" => {
-                println!("usage: pcb-viewer [--connect ws://127.0.0.1:9420]");
+                println!("usage: pcb-viewer [--connect ws://127.0.0.1:9420 | board.kicad_pcb]");
                 return Ok(());
             }
+            other if other.ends_with(".kicad_pcb") && file.is_none() => file = Some(other.into()),
             other => eprintln!("pcb-viewer: ignoring unknown argument {other}"),
         }
     }
@@ -30,7 +33,12 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "pcb-live",
         options,
-        Box::new(move |cc| Ok(Box::new(pcb_viewer::PcbLiveApp::with_connect(cc, connect)))),
+        Box::new(move |cc| {
+            Ok(Box::new(match (&connect, &file) {
+                (None, Some(path)) => pcb_viewer::PcbLiveApp::with_file(cc, path),
+                _ => pcb_viewer::PcbLiveApp::with_connect(cc, connect),
+            }))
+        }),
     )
 }
 
