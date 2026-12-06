@@ -194,14 +194,14 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     paint_suggestions(&painter, &view, st);
     paint_pin_swaps(&painter, &view, st);
     let badges = paint_annotations(&painter, &view, st);
-    paint_drc(&painter, &view, st);
+    let pulsing = paint_drc(&painter, &view, st, time);
     paint_drag(&painter, &view, st);
     paint_score(&painter, &view, st);
     if let Some(r) = box_rect {
         painter.rect_filled(r, CornerRadius::ZERO, theme::alpha(theme::HIGHLIGHT, 0.06));
         painter.rect_stroke(r, CornerRadius::ZERO, Stroke::new(1.0, theme::alpha(theme::HIGHLIGHT, 0.7)), StrokeKind::Inside);
     }
-    if fading {
+    if fading || pulsing {
         ui.ctx().request_repaint();
     }
 
@@ -545,26 +545,78 @@ fn paint_suggestions(p: &egui::Painter, v: &View, st: &ViewerState) {
 
 /// DRC markers: a red ring with a cross (SPEC 11.9); a pad cut off from
 /// its plane, an orange ring (SPEC 12.7).
-fn paint_drc(p: &egui::Painter, v: &View, st: &ViewerState) {
+/// Each sits on a dark halo so it still reads over red copper; the one
+/// picked in the DRC list gets a cyan crosshair and target (`time`
+/// drives its opening pulse). Returns whether the pulse is still running.
+fn paint_drc(p: &egui::Painter, v: &View, st: &ViewerState, time: f64) -> bool {
     if !st.layers.show_drc {
-        return;
+        return false;
     }
+    let halo = Stroke::new(4.5, Color32::from_black_alpha(200));
     let stroke = Stroke::new(1.5, DRC_RED);
-    for m in st.drc_markers() {
+    let markers = st.drc_markers();
+    for m in markers {
         let c = v.screen_of(m.at);
         if !v.rect.expand(20.0).contains(c) {
             continue;
         }
         if m.kind == DrcKind::Unconnected {
+            p.circle_stroke(c, 8.0, Stroke::new(5.0, Color32::from_black_alpha(200)));
             p.circle_stroke(c, 8.0, Stroke::new(2.0, UNCONNECTED));
             continue;
         }
         let r = 7.0;
-        p.circle_stroke(c, r, stroke);
         let d = r * 0.6;
-        p.line_segment([c + vec2(-d, -d), c + vec2(d, d)], stroke);
-        p.line_segment([c + vec2(-d, d), c + vec2(d, -d)], stroke);
+        for s in [halo, stroke] {
+            p.circle_stroke(c, r, s);
+            p.line_segment([c + vec2(-d, -d), c + vec2(d, d)], s);
+            p.line_segment([c + vec2(-d, d), c + vec2(d, -d)], s);
+        }
     }
+    let Some((m, since)) = &st.selected_drc else { return false };
+    if !markers.contains(m) {
+        return false;
+    }
+    paint_drc_pick(p, v, v.screen_of(m.at), time - since)
+}
+
+/// The picked DRC marker: a crosshair across the canvas, a dark disc and
+/// a cyan target, and for the first moments rings closing in on it.
+fn paint_drc_pick(p: &egui::Painter, v: &View, c: Pos2, age: f64) -> bool {
+    const PICK: Color32 = Color32::from_rgb(0, 230, 255);
+    const PULSE_S: f64 = 1.2;
+    let dark = Color32::from_black_alpha(200);
+    let gap = 18.0;
+    let r = v.rect;
+    let line = |a: Pos2, b: Pos2| {
+        p.line_segment([a, b], Stroke::new(3.0, Color32::from_black_alpha(140)));
+        p.extend(Shape::dashed_line(&[a, b], Stroke::new(1.0, theme::alpha(PICK, 0.8)), 6.0, 4.0));
+    };
+    line(pos2(r.left(), c.y), pos2(c.x - gap, c.y));
+    line(pos2(c.x + gap, c.y), pos2(r.right(), c.y));
+    line(pos2(c.x, r.top()), pos2(c.x, c.y - gap));
+    line(pos2(c.x, c.y + gap), pos2(c.x, r.bottom()));
+
+    p.circle_stroke(c, 13.0, Stroke::new(6.0, dark));
+    p.circle_stroke(c, 13.0, Stroke::new(2.5, PICK));
+    for a in [vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)] {
+        p.line_segment([c + a * 13.0, c + a * 19.0], Stroke::new(2.5, PICK));
+    }
+
+    if age < 0.0 || age > PULSE_S {
+        return false;
+    }
+    // Three rings shrinking onto the marker.
+    let t = (age / PULSE_S) as f32;
+    for k in 0..3 {
+        let f = (t * 1.5 - k as f32 * 0.25).clamp(0.0, 1.0);
+        if f <= 0.0 || f >= 1.0 {
+            continue;
+        }
+        let radius = 13.0 + (1.0 - f) * 80.0;
+        p.circle_stroke(c, radius, Stroke::new(3.0, theme::alpha(PICK, 1.0 - f)));
+    }
+    true
 }
 
 /// A small padlock centred on `c`.

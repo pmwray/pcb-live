@@ -502,6 +502,9 @@ pub struct ViewerState {
     pub box_start: Option<[f64; 2]>,
     /// Bring this box into view on the next frame.
     pub focus: Option<Focus>,
+    /// The DRC marker picked in the list, and when, for the canvas
+    /// highlight.
+    pub selected_drc: Option<(DrcMarker, f64)>,
     /// A "Route connection" this viewer asked for, not yet started.
     pub(crate) awaiting_route_undo: bool,
     /// The running "Route connection" stage and the copper it has added.
@@ -609,6 +612,7 @@ impl ViewerState {
             hover_net: None,
             box_start: None,
             focus: None,
+            selected_drc: None,
             awaiting_route_undo: false,
             route_capture: None,
             fill_job: None,
