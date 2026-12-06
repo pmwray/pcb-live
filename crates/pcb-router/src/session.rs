@@ -6,16 +6,18 @@ use grid_router::live::{Cell, LiveSearch, LiveStep, SearchParams};
 use grid_router::GridRouter;
 use pcb_core::ids::fnv1a64;
 use pcb_core::geometry::dist;
+use pcb_core::geometry::point_in_polygon;
+use pcb_core::zonefill::{self, FillConfig};
 use pcb_core::{
     compute_ratsnest, is_power_net_name, BoardEvent, BoardSnapshot, ItemId, LayerId, NetClass, NetId, Severity,
-    TrackSegment, Via,
+    TrackSegment, Via, Zone,
 };
 use serde::Serialize;
 
 use crate::adapter::BoardToRouterAdapter;
 use crate::config::{NetSizes, RouteConfig};
 use crate::drc;
-use crate::prune::{prune, NetCopper};
+use crate::prune::{prune, prune_vacated, NetCopper};
 
 /// Receives every event a session produces, in order.
 pub trait RouterObserver {
@@ -74,6 +76,9 @@ struct NetJob {
     failed: bool,
     /// A differential pair's centre line (SPEC 12.2).
     pair: Option<PairPlan>,
+    /// A pad's fan-out to its plane: the cells of the net's vias already
+    /// there. Ending anywhere else places a new via.
+    fanout: Option<HashSet<Cell>>,
 }
 
 /// A differential pair being routed as one centre line.
@@ -120,6 +125,10 @@ pub struct RouteSession {
     since_wave: usize,
     /// Differential pairs to route together, P → N (SPEC 12.2).
     pairs: BTreeMap<NetId, NetId>,
+    /// Moved pads to fan out to their planes, after the nets.
+    fanouts: VecDeque<ItemId>,
+    /// Zones refilled before routing (`refill_zones_first`), to publish.
+    refilled: Option<Vec<Zone>>,
 }
 
 impl RouteSession {
@@ -155,6 +164,14 @@ impl RouteSession {
             .map(|(id, _)| *id)
             .collect();
 
+        // A moved pad's power net with no plane is joined by tracks, so it
+        // is rerouted like a signal net.
+        if cfg.connection.is_none() {
+            let planes: BTreeSet<NetId> =
+                board.zones.values().filter(|z| z.keepout.is_none() && z.net_id != 0).map(|z| z.net_id).collect();
+            chosen.extend(cfg.vacated_pads.iter().map(|p| p.net_id).filter(|n| routable(*n) && !planes.contains(n)));
+        }
+
         let mut work = board.clone();
         let mut ripped = Vec::new();
         let mut removed = (Vec::new(), Vec::new());
@@ -171,6 +188,9 @@ impl RouteSession {
             for p in work.footprints.values().flat_map(|f| &f.pads) {
                 item_net.insert(p.id, (p.net_id, false));
             }
+            // Moved pads count as routed copper too, whatever their net:
+            // a part of only plane-net pads still breaks what it lands on.
+            let moved: BTreeSet<ItemId> = cfg.vacated_pads.iter().map(|p| p.id).collect();
             let markers = drc::check_board(&work, &cfg);
             let mut bad = BTreeSet::new();
             let mut broken = BTreeSet::new();
@@ -183,7 +203,8 @@ impl RouteSession {
                     for (x, y) in [(m.a, b), (b, m.a)] {
                         if let (Some((nx, _)), Some((ny, unlocked))) = (item_net.get(&x), item_net.get(&y)) {
                             let power_ok = !cfg.skip_power_nets || !work.net_name(*ny).is_some_and(is_power_net_name);
-                            if chosen.contains(nx) && !chosen.contains(ny) && *unlocked && routable(*ny) && power_ok {
+                            let routed = chosen.contains(nx) || moved.contains(&x);
+                            if routed && !chosen.contains(ny) && *unlocked && routable(*ny) && power_ok {
                                 broken.insert(*ny);
                             }
                         }
@@ -214,6 +235,47 @@ impl RouteSession {
             }
         }
 
+        // Moved pads of plane nets the run leaves alone: clear the copper
+        // that led only to where they were, and fan them out again later.
+        let mut fanouts = VecDeque::new();
+        let mut fanout_nets = BTreeSet::new();
+        if cfg.connection.is_none() && !cfg.vacated_pads.is_empty() {
+            let planes: BTreeSet<NetId> =
+                work.zones.values().filter(|z| z.keepout.is_none() && z.net_id != 0).map(|z| z.net_id).collect();
+            let mut by_net: BTreeMap<NetId, Vec<&pcb_core::Pad>> = BTreeMap::new();
+            for p in &cfg.vacated_pads {
+                if planes.contains(&p.net_id) && !chosen.contains(&p.net_id) {
+                    by_net.entry(p.net_id).or_default().push(p);
+                }
+            }
+            for (net, old) in &by_net {
+                let (segs, vias) = prune_vacated(&work, *net, old);
+                for id in &segs {
+                    work.segments.remove(id);
+                }
+                for id in &vias {
+                    work.vias.remove(id);
+                }
+                removed.0.extend(segs);
+                removed.1.extend(vias);
+                fanout_nets.insert(*net);
+                fanouts.extend(old.iter().map(|p| p.id));
+            }
+        }
+        let refilled = (cfg.refill_zones_first && work.zones.values().any(|z| z.keepout.is_none() && z.net_id != 0)).then(|| {
+            let fill = FillConfig {
+                clearance_mm: cfg.clearance_mm,
+                edge_clearance_mm: cfg.edge_clearance_mm,
+                net_clearance: cfg.net_clearances(&work),
+                ..FillConfig::default()
+            };
+            let zones = zonefill::refill(&work, &fill);
+            for z in &zones {
+                work.zones.insert(z.id, z.clone());
+            }
+            zones
+        });
+
         // Shortest nets first: they have the fewest ways round anything.
         let left = compute_ratsnest(&work);
         let mut nets: Vec<(f64, NetId)> = chosen
@@ -240,7 +302,7 @@ impl RouteSession {
         // One obstacle map per distinct set of sizes in use (SPEC 11.6).
         let mut sizes: Vec<NetSizes> = Vec::new();
         let mut net_class = BTreeMap::new();
-        for (_, net) in &nets {
+        for net in nets.iter().map(|(_, n)| n).chain(&fanout_nets) {
             let sz = cfg.sizes_for(work.net_name(*net).unwrap_or(""));
             let i = sizes.iter().position(|x| *x == sz).unwrap_or_else(|| {
                 sizes.push(sz);
@@ -293,6 +355,8 @@ impl RouteSession {
             wave_cells: Vec::new(),
             since_wave: 0,
             pairs,
+            fanouts,
+            refilled,
         }
     }
 
@@ -347,6 +411,9 @@ impl RouteSession {
                 for via_id in vias {
                     obs.on_event(BoardEvent::ViaRemoved { via_id });
                 }
+                if let Some(zones) = self.refilled.take() {
+                    obs.on_event(BoardEvent::ZonesRefilled { zones });
+                }
                 self.phase = Phase::Nets;
                 Advance::default()
             }
@@ -375,6 +442,10 @@ impl RouteSession {
 
     fn advance_nets(&mut self, interval: usize, obs: &mut dyn RouterObserver) -> Advance {
         let Some(job) = self.job.as_mut() else {
+            if let Some(pad) = self.fanouts.pop_front() {
+                self.start_fanout(pad, obs);
+                return Advance::default();
+            }
             match self.queue.pop_front() {
                 Some(net) => match self.pairs.remove(&net) {
                     Some(n) => {
@@ -472,7 +543,15 @@ impl RouteSession {
                     adv.wavefront = true;
                 }
                 self.since_wave = 0;
+                let net = job.net;
+                let new_via = job.fanout.as_ref().map(|have| !have.contains(path.last().unwrap()));
                 self.commit_path(&path, obs);
+                if new_via == Some(true) {
+                    let ci = self.net_class.get(&net).copied().unwrap_or(0);
+                    let last = path.last().unwrap();
+                    let at = self.adapters[ci].mm_of(last.0, last.1);
+                    self.emit_via(net, at, self.sizes[ci], obs);
+                }
                 adv
             }
             LiveStep::Failed { iterations, exhausted } => {
@@ -561,7 +640,99 @@ impl RouteSession {
             let t = targets.remove(first);
             connected.extend(t.cells);
         }
-        self.job = Some(NetJob { net, name, map, connected, pending: targets, search: None, failed: false, pair: None });
+        self.job = Some(NetJob { net, name, map, connected, pending: targets, search: None, failed: false, pair: None, fanout: None });
+    }
+
+    /// Set up the fan-out of a moved pad to its net's plane: a short track
+    /// on the pad's layer to one of the net's vias near it, or to a free
+    /// spot over the plane, where a new via goes. Nothing to do when the
+    /// pad is on a plane layer itself or already reaches a via.
+    fn start_fanout(&mut self, pad_id: ItemId, obs: &mut dyn RouterObserver) {
+        const REACH_MM: f64 = 2.5;
+        let Some(pad) = self.board.pads().find(|p| p.id == pad_id).cloned() else { return };
+        let net = pad.net_id;
+        let planes: Vec<&Zone> =
+            self.board.zones.values().filter(|z| z.keepout.is_none() && z.net_id == net && z.outline.len() >= 3).collect();
+        if planes.is_empty() || planes.iter().any(|z| pad.on_layer(z.layer)) {
+            return;
+        }
+        let copper = NetCopper::of(&self.board, net);
+        let (pg, _, vg) = copper.split_groups();
+        let Some(i) = copper.pads.iter().position(|p| p.id == pad_id) else { return };
+        let reaches = vg.contains(&pg[i])
+            || copper.pads.iter().zip(&pg).any(|(p, g)| *g == pg[i] && planes.iter().any(|z| p.on_layer(z.layer)));
+        if reaches {
+            return;
+        }
+        let ci = self.net_class.get(&net).copied().unwrap_or(0);
+        let adapter = &self.adapters[ci];
+        let sz = self.sizes[ci];
+        let mut map = adapter.map_for_net(net);
+        let layers: Vec<u8> = pad.copper_layers().filter_map(|l| adapter.layers.index_of(l)).collect();
+        let name = format!("{} ({}.{})", self.board.net_name(net).unwrap_or_default(), pad.footprint_ref, pad.pad_number);
+        let mut connected: HashSet<Cell> = adapter.pad_cells(&pad, &map).into_iter().filter(|c| layers.contains(&c.2)).collect();
+        let (cx, cy) = adapter.cell_of(pad.position);
+        for c in connected.iter().filter(|c| (c.0, c.1) == (cx, cy)) {
+            map.add_source_target_cell(c.0, c.1, c.2 as usize);
+        }
+        // The net's vias within reach, and free spots over a plane.
+        let near_vias: Vec<&Via> = copper.vias.iter().copied().filter(|v| dist(v.position, pad.position) <= REACH_MM).collect();
+        let mut have = HashSet::new();
+        for v in &near_vias {
+            have.extend(adapter.via_cells(v).into_iter().filter(|c| layers.contains(&c.2)));
+        }
+        let mut cells: Vec<Cell> = have.iter().copied().collect();
+        let keep_off = sz.via_diameter_mm / 2.0 + sz.clearance_mm;
+        let n = (REACH_MM / self.cfg.grid_step_mm).ceil() as i32;
+        for gx in cx - n..=cx + n {
+            for gy in cy - n..=cy + n {
+                let p = adapter.mm_of(gx, gy);
+                if dist(p, pad.position) > REACH_MM
+                    || pad.contains(p, keep_off)
+                    || map.is_via_blocked(gx, gy)
+                    || near_vias.iter().any(|v| dist(v.position, p) < sz.via_diameter_mm)
+                    || !planes.iter().any(|z| point_in_polygon(p, &z.outline))
+                {
+                    continue;
+                }
+                cells.extend(layers.iter().filter(|l| !map.is_blocked(gx, gy, **l as usize)).map(|l| (gx, gy, *l)));
+            }
+        }
+        if connected.is_empty() || cells.is_empty() {
+            obs.on_event(BoardEvent::AnnotationAdded {
+                id: format!("{}:unrouted:{name}", self.cfg.stage_id),
+                x_mm: pad.position[0],
+                y_mm: pad.position[1],
+                text: format!("{name} not routed to its plane: no room for a via within {REACH_MM} mm"),
+                severity: Severity::Warning,
+            });
+            self.summary.unrouted_nets += 1;
+            self.summary.failed.push(name);
+            return;
+        }
+        cells.sort_unstable();
+        cells.dedup();
+        connected.retain(|c| !cells.contains(c));
+        // The track stays on the pad's layer: no vias on the way, which
+        // would put it on a plane layer.
+        let m = n + (1.5 / self.cfg.grid_step_mm).ceil() as i32;
+        for gx in cx - m..=cx + m {
+            for gy in cy - m..=cy + m {
+                map.add_blocked_via(gx, gy);
+            }
+        }
+        let target = PadTarget { label: "its plane".into(), position: pad.position, cells };
+        self.job = Some(NetJob {
+            net,
+            name,
+            map,
+            connected,
+            pending: vec![target],
+            search: None,
+            failed: false,
+            pair: None,
+            fanout: Some(have),
+        });
     }
 
     /// Route a pair's nets one by one after all, and say why.
@@ -666,6 +837,7 @@ impl RouteSession {
             pending: vec![PadTarget { label: format!("{}.{}", p2.footprint_ref, p2.pad_number), position: s2, cells: dst }],
             search: None,
             failed: false,
+            fanout: None,
             pair: Some(PairPlan {
                 p,
                 n,

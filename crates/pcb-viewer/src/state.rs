@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pcb_core::placement::{self, PlacementIssue, PlacementScore, ScoreIndex};
 use pcb_core::{
     BoardEvent, BoardHistory, BoardState, BridgeCommand, DrcMarker, EventSource, Footprint, ItemId, LayerId, NetClass,
-    NetId, RouteOptions, RouterStatus, SpatialItem, SuggestionState, SuggestionStatus, WsClientMessage,
+    NetId, Pad, RouteOptions, RouterStatus, SpatialItem, SuggestionState, SuggestionStatus, WsClientMessage,
     WsServerMessage, COPPER_LAYERS,
 };
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,7 @@ impl RouterParams {
             wavefront_interval: Some(self.wavefront_interval),
             net_classes: Some(self.net_classes.clone()),
             keep_valid_copper: None,
+            vacated_pads: None,
         }
     }
 
@@ -429,6 +430,8 @@ pub struct LiveRouter {
     pub handle: pcb_router::RouterHandle,
     /// The nets this run routes; `None`: every unfinished net.
     pub nets: Option<BTreeSet<NetId>>,
+    /// Moved pads at their old places, for a run after a move.
+    pub vacated: Vec<Pad>,
     /// Events the speed limit lets through, carried between frames.
     budget: f64,
 }
@@ -779,7 +782,7 @@ impl ViewerState {
         match self.mode {
             SourceMode::Embedded => {
                 #[cfg(not(target_arch = "wasm32"))]
-                self.spawn_router(time, None, false, None);
+                self.spawn_router(time, None, false, None, Vec::new());
                 #[cfg(target_arch = "wasm32")]
                 {
                     let _ = time;
@@ -799,7 +802,9 @@ impl ViewerState {
     }
 
     /// Start the embedded router on `nets` (all unfinished: `None`), or on
-    /// one airwire (`connection`, SPEC 12.1).
+    /// one airwire (`connection`, SPEC 12.1). `vacated`: after a move, the
+    /// moved pads where they were, so their plane nets are cleared up and
+    /// fanned out again.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn spawn_router(
         &mut self,
@@ -807,6 +812,7 @@ impl ViewerState {
         nets: Option<BTreeSet<NetId>>,
         keep_valid_copper: bool,
         connection: Option<pcb_core::Connection>,
+        vacated: Vec<Pad>,
     ) {
         self.stop_router();
         self.route_runs += 1;
@@ -821,6 +827,8 @@ impl ViewerState {
             nets: nets.as_ref().map(|n| n.iter().copied().collect()),
             keep_valid_copper,
             connection,
+            refill_zones_first: !vacated.is_empty(),
+            vacated_pads: vacated.clone(),
             ..self.router.route_config()
         };
         self.control = pcb_router::RouterControl::new();
@@ -836,7 +844,7 @@ impl ViewerState {
             Some(n) => format!("Embedded router started on {} net(s)", n.len()),
             None => "Embedded router started".to_string(),
         };
-        self.live = Some(LiveRouter { handle, nets, budget: 0.0 });
+        self.live = Some(LiveRouter { handle, nets, vacated, budget: 0.0 });
         self.notice(time, what, false);
     }
 
@@ -1281,11 +1289,12 @@ impl ViewerState {
             return None;
         }
         let power = self.router.route_power_nets;
-        let (parts, fps, nets) = {
+        let (parts, fps, nets, vacated) = {
             let board = &self.history.head().board;
             let mut parts = Vec::new();
             let mut fps = Vec::new();
             let mut nets: BTreeMap<NetId, String> = BTreeMap::new();
+            let mut vacated: Vec<Pad> = Vec::new();
             for (r, to) in moves {
                 let Some(fp) = board.footprints.get(&r) else { continue };
                 let from = Pose::of(fp);
@@ -1299,10 +1308,11 @@ impl ViewerState {
                         }
                     }
                 }
+                vacated.extend(fp.pads.iter().filter(|p| p.net_id != 0).cloned());
                 fps.push(placed(fp, to.position, to.rotation_deg, to.layer));
                 parts.push((r, from, to));
             }
-            (parts, fps, nets)
+            (parts, fps, nets, vacated)
         };
         if parts.is_empty() {
             return None;
@@ -1337,7 +1347,7 @@ impl ViewerState {
         }
         let names: Vec<&str> = parts.iter().map(|(r, _, _)| r.as_str()).collect();
         let what = names.join(", ");
-        self.reroute_moved(time, nets, &what);
+        self.reroute_moved(time, nets, vacated, &what);
         Some(MoveRecord { parts })
     }
 
@@ -1354,9 +1364,10 @@ impl ViewerState {
         }
     }
 
-    /// Reroute the nets of moved parts.
-    fn reroute_moved(&mut self, time: f64, nets: BTreeMap<NetId, String>, what: &str) {
-        if nets.is_empty() {
+    /// Reroute the nets of moved parts, and fan their plane-net pads out to
+    /// the planes again (`vacated`: their pads where they were).
+    fn reroute_moved(&mut self, time: f64, nets: BTreeMap<NetId, String>, vacated: Vec<Pad>, what: &str) {
+        if nets.is_empty() && vacated.is_empty() {
             self.notice(time, format!("Moved {what}; no signal nets to reroute"), false);
             if self.mode == SourceMode::Embedded {
                 self.refill_zones(time, false);
@@ -1376,17 +1387,20 @@ impl ViewerState {
                         Some(Some(prev)) => Some(prev.union(&mine).copied().collect()),
                         None => Some(mine),
                     };
-                    self.spawn_router(time, merged, keep, None);
+                    let mut all = self.live.as_ref().map(|l| l.vacated.clone()).unwrap_or_default();
+                    all.extend(vacated);
+                    self.spawn_router(time, merged, keep, None, all);
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
-                    let _ = keep;
+                    let _ = (keep, vacated);
                     self.refill_zones(time, false);
                 }
             }
             SourceMode::Remote => {
                 let mut options = self.router.to_options();
                 options.keep_valid_copper = Some(keep);
+                options.vacated_pads = Some(vacated);
                 self.bridge_command(BridgeCommand::RerouteNets {
                     net_names: nets.into_values().collect(),
                     options: Some(options),

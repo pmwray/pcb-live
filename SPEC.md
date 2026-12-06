@@ -480,6 +480,7 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 
 ### 11.3 Several parts at once
 - The selection holds a set of footprints. **Shift+click** on a pad toggles that pad's footprint in the set. **Shift+drag** on empty board draws a box; releasing selects every footprint whose pad-and-drawing box is wholly inside it (adding to the set with Shift held). A plain click elsewhere clears the set as before. Esc clears it when no drag is under way.
+- **Picking a part by its body.** A click or drag anywhere inside a part's pad-and-drawing box picks that part, not just on a pad. Where boxes overlap, parts on the viewed side (top, or bottom in bottom view) win, then the smallest box. Over a part, a click right on a track or via (within its copper, not merely near it) still selects the track or via. Shift+click on a part's body toggles it like Shift+click on a pad. A plain drag that starts on a part moves it (it used to pan there); Shift+drag still draws a box, and middle-drag or Space+drag pans.
 - Dragging any part of the set moves all of them by the same offset; the offset snaps so the grabbed part's origin lands on the grid.
 - **R** rotates the whole set 90° about the centre of the set's boxes snapped to the grid: each origin turns about that point and each rotation grows by 90°. **F** flips the whole set to the other side about the vertical line through that centre: each origin's x is mirrored, its rotation negated, its side swapped.
 - Placement checks run for each part against the parts not in the set.
@@ -524,6 +525,15 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 - The removed items are emitted as `SegmentRemoved` and `ViaRemoved` (not `NetRippedUp`) before the net is routed. The router then joins the net's remaining groups (each pad and each kept piece of copper belongs to one group): it starts from the group nearest the net's centre and routes to the other groups, using any cell of a group's pads or kept copper as a target.
 - A net whose copper already joins all its pads after pruning is counted as routed with no new copper.
 - Viewer moves send `keep_valid_copper: true` (the **Reroute only broken copper** checkbox, default on, persisted). Start Route and the MCP tools keep the default unless asked: `pcb_run_route_stage` and `pcb_move_footprint` gain an optional `keep_valid_copper` argument.
+
+### 11.8a Moved parts and their planes
+- `RouteOptions` gains `vacated_pads: Option<Vec<Pad>>`, and `RouteConfig` gains `vacated_pads: Vec<Pad>` and `refill_zones_first: bool`. `vacated_pads` holds the moved parts' pads at their places before the move. Viewer moves (and undo/redo of them) send them, and so does `pcb_move_footprint` with `auto_reroute`.
+- For each plane net (a net with a copper zone) of a vacated pad that the run does not route:
+  1. **Clear what was left behind.** Starting from the copper that touched a vacated pad, unlocked tracks with an end that now meets nothing of the net, and unlocked vias left with no track or pad, are removed (`SegmentRemoved`, `ViaRemoved`), repeatedly. Copper the cleanup never reaches (stitching vias, other pads' fan-outs) stays.
+  2. **Fan out again,** before the other nets are routed. A moved pad on no layer of the net's zones, which no longer reaches a via or a plane-layer pad through its copper, gets a short track on its own layer (vias are blocked around it) to the net's nearest via within 2.5 mm, or to a free spot within 2.5 mm over the zone outline, where a new via is placed. A pad that can't be fanned out gets an annotation (`GND (U5.3) not routed to its plane: …`) and counts as an unrouted net.
+- A vacated pad's power net with no plane (`+5V` routed by tracks) is routed in the run like a signal net.
+- A moved pad counts as routed copper when checking what the move broke (11.8), so a part with only plane-net pads still reroutes the tracks it lands on.
+- `refill_zones_first`: the zones are refilled (12.6) after the clearing and published as `ZonesRefilled` before any new copper. Embedded viewer moves set it, and so does the bridge for moves on a board not loaded from KiCad (KiCad refills its own).
 
 ### 11.9 DRC markers
 - `pcb_router::drc::check_board(board, cfg) -> Vec<DrcMarker>` checks the whole board with a uniform-grid broad phase (cells of 2 mm): copper clearance between items of different nets on a shared layer (the larger of the two nets' class clearances), and tracks and vias closer than `edge_clearance_mm` to the board outline (pads are left out: connectors sit on the edge by design). Pad-to-pad pairs are not checked (footprint geometry). `DrcMarker { kind: Clearance | Edge, a: ItemId, b: Option<ItemId>, layer: LayerId, at: [f64; 2], gap_mm, required_mm }`.

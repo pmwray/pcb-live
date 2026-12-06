@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use pcb_core::{
     compute_ratsnest, is_power_net_name, BoardEvent, BoardSnapshot, BridgeCommand, Connection, DemoBoardGenerator,
-    EventSource, LayerId, NetClass, NetId, RouteOptions, RouterStatus, Severity,
+    EventSource, LayerId, NetClass, NetId, Pad, RouteOptions, RouterStatus, Severity,
 };
 use pcb_core::zonefill::{self, FillConfig};
 use pcb_core::placement::{check_placement, overlapping_pairs, PlacementIssue, ScoreIndex};
@@ -78,6 +78,10 @@ pub struct StageRequest {
     pub keep_valid_copper: Option<bool>,
     /// Route only this airwire (SPEC 12.1); `nets` is then ignored.
     pub connection: Option<Connection>,
+    /// Pads of moved parts at their old places: clear their plane nets'
+    /// copper left there and fan the moved pads out to their planes. With
+    /// these, empty `nets` routes no other net.
+    pub vacated_pads: Vec<Pad>,
 }
 
 impl StageRequest {
@@ -98,6 +102,7 @@ impl StageRequest {
             start_paused: true,
             net_classes: o.net_classes,
             keep_valid_copper: o.keep_valid_copper,
+            vacated_pads: o.vacated_pads.unwrap_or_default(),
             ..Default::default()
         }
     }
@@ -228,7 +233,13 @@ impl Engine {
         if let Some(c) = &req.connection {
             self.net_ids(&board, std::slice::from_ref(&c.net_name))?;
         }
-        let nets = if req.nets.is_empty() || req.connection.is_some() { None } else { Some(self.net_ids(&board, &req.nets)?) };
+        let nets = if req.connection.is_some() || (req.nets.is_empty() && req.vacated_pads.is_empty()) {
+            None
+        } else {
+            Some(self.net_ids(&board, &req.nets)?)
+        };
+        // A move: refill the pours first (KiCad refills its own).
+        let refill_zones_first = !req.vacated_pads.is_empty() && !self.board_from_kicad();
         let run = self.runs.fetch_add(1, Ordering::Relaxed) + 1;
         let d = &self.defaults;
         let stage_id = req.stage_id.unwrap_or_else(|| format!("bridge-route-{run}"));
@@ -246,6 +257,8 @@ impl Engine {
             net_classes: req.net_classes.unwrap_or_else(|| d.net_classes.clone()),
             keep_valid_copper: req.keep_valid_copper.unwrap_or(false),
             connection: req.connection,
+            vacated_pads: req.vacated_pads,
+            refill_zones_first,
             ..RouteConfig::default()
         };
         let fill_cfg = self.fill_config(&cfg);
@@ -297,7 +310,7 @@ impl Engine {
         if !req.nets.is_empty() {
             let power = req.route_power_nets.unwrap_or(self.defaults.route_power_nets);
             req.nets.retain(|n| power || !is_power_net_name(n));
-            if req.nets.is_empty() {
+            if req.nets.is_empty() && req.vacated_pads.is_empty() {
                 return Err("nothing to reroute (only power nets given)".into());
             }
         }
@@ -360,7 +373,8 @@ impl Engine {
         Ok(names.to_vec())
     }
 
-    /// Move a footprint; returns the non-empty nets on its pads.
+    /// Move a footprint; returns the non-empty nets on its pads, and its
+    /// pads where they were (for the reroute).
     pub fn move_footprint(
         &self,
         reference: &str,
@@ -368,7 +382,7 @@ impl Engine {
         y_mm: f64,
         rotation_deg: f64,
         source: EventSource,
-    ) -> EngineResult<Vec<String>> {
+    ) -> EngineResult<(Vec<String>, Vec<Pad>)> {
         let board = self.hub.head_board();
         let fp = board.footprints.get(reference).ok_or_else(|| format!("no footprint {reference}"))?;
         let mut nets: Vec<String> = fp
@@ -390,7 +404,7 @@ impl Engine {
                 layer: fp.layer,
             },
         );
-        Ok(nets)
+        Ok((nets, fp.pads.clone()))
     }
 
     pub fn annotate(&self, id: &str, x_mm: f64, y_mm: f64, text: &str, severity: Severity, source: EventSource) -> u64 {

@@ -93,7 +93,7 @@ impl ViewerState {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     self.awaiting_route_undo = true;
-                    self.spawn_router(time, None, false, Some(connection));
+                    self.spawn_router(time, None, false, Some(connection), Vec::new());
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
@@ -117,7 +117,7 @@ impl ViewerState {
         match self.mode {
             SourceMode::Embedded => {
                 #[cfg(not(target_arch = "wasm32"))]
-                self.spawn_router(time, Some([net].into()), true, None);
+                self.spawn_router(time, Some([net].into()), true, None, Vec::new());
                 #[cfg(target_arch = "wasm32")]
                 self.notice(time, format!("Routing {name} needs the desktop viewer or a bridge"), true);
             }

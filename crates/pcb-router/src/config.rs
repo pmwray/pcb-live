@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use pcb_core::{BoardSnapshot, LayerId, NetClass, NetId};
+use pcb_core::{BoardSnapshot, LayerId, NetClass, NetId, Pad};
 use serde::{Deserialize, Serialize};
 
 /// Settings for one routing run.
@@ -38,6 +38,14 @@ pub struct RouteConfig {
     pub keep_valid_copper: bool,
     /// Route only this airwire (SPEC 12.1): nothing is ripped up or pruned.
     pub connection: Option<pcb_core::Connection>,
+    /// Pads of moved parts at their old places. Copper of their plane
+    /// nets (nets with a copper zone, left out of the run) that led only
+    /// to them is cleared, and each moved pad that no longer reaches its
+    /// plane gets a new via into it.
+    pub vacated_pads: Vec<Pad>,
+    /// Refill the copper zones (and publish `ZonesRefilled`) before
+    /// routing, after clearing what the run rips up.
+    pub refill_zones_first: bool,
 }
 
 /// The sizes one net routes with.
@@ -115,6 +123,8 @@ impl Default for RouteConfig {
             net_classes: Vec::new(),
             keep_valid_copper: false,
             connection: None,
+            vacated_pads: Vec::new(),
+            refill_zones_first: false,
         }
     }
 }

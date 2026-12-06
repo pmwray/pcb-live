@@ -1,7 +1,7 @@
 //! A net's copper as connected groups, and pruning what a move broke
 //! (SPEC 11.8).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use pcb_core::ratsnest::{copper_connected, end_touches, CopperRef};
 use pcb_core::{BoardSnapshot, ItemId, NetId, Pad, TrackSegment, Via};
@@ -146,6 +146,78 @@ pub fn prune(board: &BoardSnapshot, net: NetId, bad: &BTreeSet<ItemId>) -> (Vec<
         drop(&mut work, segs, vias, &mut removed_s, &mut removed_v);
     }
     (removed_s, removed_v)
+}
+
+/// What to clear from `net`'s copper after its pads in `vacated` moved
+/// away: starting at the copper that touched them, unlocked tracks with an
+/// end that now meets nothing of the net, and unlocked vias left with no
+/// track or pad, repeatedly. Copper reached that still leads somewhere
+/// stays, and so does everything never reached (stitching vias, other
+/// pads' fan-outs). Returns (segments, vias).
+pub fn prune_vacated(board: &BoardSnapshot, net: NetId, vacated: &[&Pad]) -> (Vec<ItemId>, Vec<ItemId>) {
+    let c = NetCopper::of(board, net);
+    let (ns, nv) = (c.segs.len(), c.vias.len());
+    let mut seg_gone = vec![false; ns];
+    let mut via_gone = vec![false; nv];
+    // Work items: segment k, or via ns + k.
+    let mut queue: VecDeque<usize> = VecDeque::new();
+    for old in vacated {
+        for (k, s) in c.segs.iter().enumerate() {
+            if touches(Node::Pad(old), Node::Seg(s)) {
+                queue.push_back(k);
+            }
+        }
+        for (k, v) in c.vias.iter().enumerate() {
+            if touches(Node::Pad(old), Node::Via(v)) {
+                queue.push_back(ns + k);
+            }
+        }
+    }
+    let end_live = |s: &TrackSegment, e: [f64; 2], seg_gone: &[bool], via_gone: &[bool]| {
+        c.pads.iter().any(|p| end_touches(e, s.width_mm, s.layer, Node::Pad(p)))
+            || c.vias.iter().zip(via_gone).any(|(v, g)| !g && end_touches(e, s.width_mm, s.layer, Node::Via(v)))
+            || c.segs
+                .iter()
+                .zip(seg_gone)
+                .any(|(t, g)| !g && t.id != s.id && end_touches(e, s.width_mm, s.layer, Node::Seg(t)))
+    };
+    while let Some(i) = queue.pop_front() {
+        let removed = if i < ns {
+            let s = c.segs[i];
+            let dead = !seg_gone[i]
+                && !s.locked
+                && (!end_live(s, s.start, &seg_gone, &via_gone) || !end_live(s, s.end, &seg_gone, &via_gone));
+            if dead {
+                seg_gone[i] = true;
+            }
+            dead.then_some(Node::Seg(s))
+        } else {
+            let v = c.vias[i - ns];
+            let linked = c.pads.iter().any(|p| touches(Node::Via(v), Node::Pad(p)))
+                || c.segs.iter().zip(&seg_gone).any(|(s, g)| !g && touches(Node::Via(v), Node::Seg(s)));
+            let dead = !via_gone[i - ns] && !v.locked && !linked;
+            if dead {
+                via_gone[i - ns] = true;
+            }
+            dead.then_some(Node::Via(v))
+        };
+        // What touched a removed item may be a dead end now.
+        if let Some(r) = removed {
+            for (k, s) in c.segs.iter().enumerate() {
+                if !seg_gone[k] && touches(r, Node::Seg(s)) {
+                    queue.push_back(k);
+                }
+            }
+            for (k, v) in c.vias.iter().enumerate() {
+                if !via_gone[k] && touches(r, Node::Via(v)) {
+                    queue.push_back(ns + k);
+                }
+            }
+        }
+    }
+    let segs = c.segs.iter().zip(&seg_gone).filter(|(_, g)| **g).map(|(s, _)| s.id).collect();
+    let vias = c.vias.iter().zip(&via_gone).filter(|(_, g)| **g).map(|(v, _)| v.id).collect();
+    (segs, vias)
 }
 
 #[cfg(test)]

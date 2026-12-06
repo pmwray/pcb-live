@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{BoardSnapshot, ItemId, LayerId, NetId, TrackSegment, Via, Zone};
+use crate::model::{BoardSnapshot, ItemId, LayerId, NetId, Pad, TrackSegment, Via, Zone};
 use crate::rules::{DrcMarker, NetClass};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +237,11 @@ pub struct RouteOptions {
     pub net_classes: Option<Vec<NetClass>>,
     /// Keep a net's copper that is still good (SPEC 11.8).
     pub keep_valid_copper: Option<bool>,
+    /// Pads of moved parts, where they were before the move: the plane
+    /// nets' copper left behind there is cleared, and the moved pads are
+    /// fanned out to their planes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vacated_pads: Option<Vec<Pad>>,
 }
 
 /// One airwire to route (SPEC 12.1): the run joins the net's group of

@@ -235,12 +235,11 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
                 ..Default::default()
             };
         } else if shift {
-            if let Some(SpatialItem::Pad(id)) = hovered_item {
-                let b = &st.history.state().board;
-                if let Some(r) = st.history.index().find_pad(b, id).map(|p| p.footprint_ref.clone()) {
-                    st.toggle_part(&r);
-                }
+            if let Some(r) = hover.and_then(|h| grabbable_footprint(st, view.board_of(h), tol)) {
+                st.toggle_part(&r);
             }
+        } else if let Some(r) = hover.and_then(|h| part_body_click(st, view.board_of(h), hovered_item)) {
+            st.select_part(&r);
         } else if hovered_item.is_none() {
             // An airwire under the pointer (SPEC 12.1), else nothing.
             let wire = hover.and_then(|h| airwire_at(st, view.board_of(h), tol));
@@ -391,19 +390,54 @@ fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut Viewer
     }
 }
 
-/// The footprint a press at `b` grabs: the one whose pad is under it, or
-/// a selected one if `b` is inside its outline box.
+/// The footprint a press at `b` grabs: the one whose pad is under it, a
+/// selected one whose outline box holds `b`, else the part whose body is
+/// under it.
 fn grabbable_footprint(st: &ViewerState, b: [f64; 2], tol: f64) -> Option<String> {
     let board = &st.history.state().board;
     if let Some(SpatialItem::Pad(id)) = st.history.index().hit_test(board, b, tol, None) {
         return st.history.index().find_pad(board, id).map(|p| p.footprint_ref.clone());
     }
-    st.selected_parts().into_iter().find(|r| {
+    let inside = |r: &String| {
         board.footprints.get(r).is_some_and(|fp| {
             let (lo, hi) = footprint_box(fp);
             b[0] >= lo[0] && b[0] <= hi[0] && b[1] >= lo[1] && b[1] <= hi[1]
         })
-    })
+    };
+    st.selected_parts().into_iter().find(inside).or_else(|| part_under(st, b))
+}
+
+/// The part whose outline box holds `b`: the smallest, preferring the side
+/// being viewed (top, or bottom in bottom view), so a small part on top of
+/// a big one's box still wins.
+fn part_under(st: &ViewerState, b: [f64; 2]) -> Option<String> {
+    let board = &st.history.state().board;
+    let viewed = if st.bottom_view { LayerId::BCu } else { LayerId::FCu };
+    board
+        .footprints
+        .values()
+        .filter_map(|fp| {
+            let (lo, hi) = footprint_box(fp);
+            let hit = b[0] >= lo[0] && b[0] <= hi[0] && b[1] >= lo[1] && b[1] <= hi[1];
+            hit.then(|| ((fp.layer != viewed, (hi[0] - lo[0]) * (hi[1] - lo[1])), fp.reference.clone()))
+        })
+        .min_by(|a, b| a.0 .0.cmp(&b.0 .0).then(a.0 .1.total_cmp(&b.0 .1)))
+        .map(|(_, r)| r)
+}
+
+/// What a plain click at `b` selects as a part, if not the copper under it:
+/// a pad selects as before; a track or via right under the pointer (not
+/// just near it) stays selectable over a part; anywhere else on a part's
+/// body selects the part.
+fn part_body_click(st: &ViewerState, b: [f64; 2], hovered: Option<SpatialItem>) -> Option<String> {
+    if matches!(hovered, Some(SpatialItem::Pad(_))) {
+        return None;
+    }
+    let board = &st.history.state().board;
+    if hovered.is_some() && st.history.index().hit_test(board, b, 0.0, None).is_some() {
+        return None;
+    }
+    part_under(st, b)
 }
 
 /// Outline and pads of `fp`, as a ghost.
@@ -1352,5 +1386,53 @@ fn tooltip_text(st: &ViewerState, item: SpatialItem, at: [f64; 2]) -> String {
             ),
             None => coords,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Persisted;
+
+    /// The demo board's biggest part, and a spot on its body away from
+    /// copper and from any smaller part.
+    fn big_part_body(st: &ViewerState) -> (String, [f64; 2]) {
+        let b = &st.history.state().board;
+        let area = |fp: &pcb_core::Footprint| {
+            let (lo, hi) = footprint_box(fp);
+            (hi[0] - lo[0]) * (hi[1] - lo[1])
+        };
+        let big = b.footprints.values().max_by(|x, y| area(x).total_cmp(&area(y))).unwrap();
+        let (lo, hi) = footprint_box(big);
+        let n = 40;
+        for i in 1..n {
+            for j in 1..n {
+                let p = [lo[0] + (hi[0] - lo[0]) * i as f64 / n as f64, lo[1] + (hi[1] - lo[1]) * j as f64 / n as f64];
+                if st.history.index().hit_test(b, p, 0.3, None).is_none() && part_under(st, p).as_deref() == Some(big.reference.as_str()) {
+                    return (big.reference.clone(), p);
+                }
+            }
+        }
+        panic!("no free spot on {}", big.reference);
+    }
+
+    #[test]
+    fn a_click_or_drag_on_a_parts_body_picks_the_part() {
+        let mut st = ViewerState::new(Persisted::default(), None);
+        st.stop_router();
+        let (r, p) = big_part_body(&st);
+        assert_eq!(part_body_click(&st, p, None).as_deref(), Some(r.as_str()));
+        assert_eq!(grabbable_footprint(&st, p, 0.1).as_deref(), Some(r.as_str()), "dragging the body grabs it");
+        // A pad still selects as a pad; a track right under the pointer
+        // stays selectable.
+        let b = st.history.state().board.clone();
+        let pad = b.footprints[&r].pads[0].clone();
+        assert_eq!(part_body_click(&st, pad.position, Some(SpatialItem::Pad(pad.id))), None);
+        if let Some(seg) = b.segments.values().find(|s| part_under(&st, s.start).as_deref() == Some(r.as_str())) {
+            let mid = [(seg.start[0] + seg.end[0]) / 2.0, (seg.start[1] + seg.end[1]) / 2.0];
+            assert_eq!(part_body_click(&st, mid, Some(SpatialItem::Segment(seg.id))), None);
+        }
+        // Away from every part, nothing.
+        assert_eq!(part_under(&st, [-1000.0, -1000.0]), None);
     }
 }

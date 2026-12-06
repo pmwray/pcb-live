@@ -211,7 +211,7 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
         "pcb_load_board" => engine.load_board(str_arg(args, "path")?, src).await,
         "pcb_move_footprint" => {
             let reference = str_arg(args, "reference")?;
-            let nets = engine.move_footprint(
+            let (nets, vacated_pads) = engine.move_footprint(
                 reference,
                 num_arg(args, "x_mm")?,
                 num_arg(args, "y_mm")?,
@@ -224,6 +224,7 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
                     label: Some(format!("Reroute after moving {reference}")),
                     nets: nets.clone(),
                     keep_valid_copper: args.get("keep_valid_copper").and_then(Value::as_bool),
+                    vacated_pads,
                     ..Default::default()
                 };
                 v["reroute"] = match engine.reroute(req, src).await {
