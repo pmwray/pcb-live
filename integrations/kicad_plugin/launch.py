@@ -44,6 +44,10 @@ def native_arch() -> str:
         try:
             process, native = ctypes.c_ushort(), ctypes.c_ushort()
             kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            # The pseudo-handle (-1) must stay pointer-sized: as ctypes'
+            # default 32-bit int it is an invalid handle on 64-bit Python.
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel32.IsWow64Process2.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
             if kernel32.IsWow64Process2(kernel32.GetCurrentProcess(), ctypes.byref(process), ctypes.byref(native)):
                 return "aarch64" if native.value == 0xAA64 else "x86_64"
         except (AttributeError, OSError):
@@ -107,6 +111,9 @@ def bridge_up() -> bool:
 def alive(pid: int) -> bool:
     if WINDOWS:
         k32 = ctypes.windll.kernel32
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
         h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not h:
             return False
