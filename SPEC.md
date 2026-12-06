@@ -292,6 +292,8 @@ Include a self-contained `DemoBoardGenerator` in `pcb-core` (a 48-pin QFP microc
 
 `pcb-bridge` runs as a single binary (`pcb-bridge --ws-port 9420 [--mcp-stdio]`).
 
+`--ws-port 0` takes any free port; with `--port-file PATH` the bridge writes the viewer URL (`ws://host:port`, one line, written atomically) there once it listens, and removes the file when the MCP server stops. A project can then run its own MCP bridge beside the KiCad plugin's one on 9420 and point a viewer at the URL in the file.
+
 ### 6.1 WebSocket Hub (`ws://127.0.0.1:9420`)
 - Maintains the authoritative `BoardHistory` in memory.
 - Any client (`kicad10_ipc`, `pcb-viewer` native, `pcb-viewer` WASM) connects to `ws://127.0.0.1:9420`:

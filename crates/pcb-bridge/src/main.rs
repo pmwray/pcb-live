@@ -20,6 +20,11 @@ struct Args {
     /// Also serve MCP (JSON-RPC 2.0) on stdin/stdout; exits when stdin closes.
     #[arg(long)]
     mcp_stdio: bool,
+    /// Write the viewer URL (`ws://host:port`) to this file once listening,
+    /// so a viewer can find a bridge started with `--ws-port 0`. Removed
+    /// again when the MCP server stops.
+    #[arg(long, value_name = "PATH")]
+    port_file: Option<std::path::PathBuf>,
     /// Load this .kicad_pcb at start-up.
     #[arg(long, value_name = "PATH")]
     load: Option<String>,
@@ -59,6 +64,11 @@ async fn main() {
         Ok(listener) => {
             let addr = listener.local_addr().map(|a| a.to_string()).unwrap_or_default();
             eprintln!("pcb-bridge: listening on ws://{addr}");
+            if let Some(path) = &args.port_file {
+                if let Err(e) = write_port_file(path, &format!("ws://{addr}")) {
+                    eprintln!("pcb-bridge: cannot write {}: {e}", path.display());
+                }
+            }
             tokio::spawn(ws::serve(listener, engine.clone()));
         }
         Err(e) if args.mcp_stdio => {
@@ -83,8 +93,22 @@ async fn main() {
 
     if args.mcp_stdio {
         pcb_bridge::mcp::serve_stdio(engine).await;
+        if let Some(path) = &args.port_file {
+            let _ = std::fs::remove_file(path);
+        }
     } else {
         let _ = tokio::signal::ctrl_c().await;
         eprintln!("pcb-bridge: stopping");
     }
+}
+
+/// Write via a temporary file and rename, so a reader never sees half a URL.
+fn write_port_file(path: &std::path::Path, url: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, format!("{url}
+"))?;
+    std::fs::rename(&tmp, path)
 }
