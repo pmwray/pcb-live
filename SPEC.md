@@ -519,7 +519,7 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 - With it on, for each net to route the router keeps the net's existing copper except:
   1. unlocked segments and vias that violate clearance (with the larger of the two nets' class clearances) against other nets' copper or pads;
   2. unlocked items in a connected group of the net's copper that touches no pad of the net;
-  3. unlocked dead ends: repeatedly, a segment with an end that touches no other copper of the net and no pad of the net.
+  3. unlocked dead ends: repeatedly, a segment with an end that touches no other copper of the net and no pad of the net. Router tracks are chains of 0.1 mm grid steps, narrower than their width, so a step's free end lies inside the next step's copper: when both ends of a segment touch the same item, that item only holds an end that sits well inside it (on a track's centre line, within a quarter of a via's diameter of its centre, or inside a pad).
   Items are connected when a segment end lies within half the wider width of another segment, inside a via's diameter, or inside a pad of the net.
 - A neighbouring net whose unlocked copper now violates clearance against the nets being routed (for example a track a moved part's pad now sits on) is pruned the same way and routed in the same run.
 - The removed items are emitted as `SegmentRemoved` and `ViaRemoved` (not `NetRippedUp`) before the net is routed. The router then joins the net's remaining groups (each pad and each kept piece of copper belongs to one group): it starts from the group nearest the net's centre and routes to the other groups, using any cell of a group's pads or kept copper as a target.

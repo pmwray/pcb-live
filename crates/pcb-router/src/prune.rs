@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use pcb_core::ratsnest::{copper_connected, end_touches, CopperRef};
+use pcb_core::geometry::{dist, point_segment_distance};
 use pcb_core::{BoardSnapshot, ItemId, NetId, Pad, TrackSegment, Via};
 
 /// One net's pads and copper.
@@ -82,12 +83,33 @@ fn touches(a: Node, b: Node) -> bool {
     copper_connected(a, b)
 }
 
+/// Whether end `e` of `s` meets `x`, so it is not a dead end there.
+///
+/// Router tracks are chains of grid steps shorter than the track width, so
+/// the free end of a step lies within the copper of the step after it. When
+/// both ends of `s` touch `x`, `x` only holds the end `e` up if `e` is well
+/// inside it: on a track's centre line, near a via's centre, or in a pad.
+fn end_meets(s: &TrackSegment, e: [f64; 2], x: Node) -> bool {
+    if !end_touches(e, s.width_mm, s.layer, x) {
+        return false;
+    }
+    let other = if e == s.start { s.end } else { s.start };
+    if !end_touches(other, s.width_mm, s.layer, x) {
+        return true;
+    }
+    match x {
+        CopperRef::Seg(t) => point_segment_distance(e, t.start, t.end) <= t.width_mm / 4.0,
+        CopperRef::Via(v) => dist(e, v.position) <= v.diameter_mm / 4.0,
+        CopperRef::Pad(_) => end_touches(e, 0.0, s.layer, x),
+    }
+}
+
 /// Whether segment end `e` of `s` touches any other copper or pad of the
 /// net.
 fn end_attached(c: &NetCopper, s: &TrackSegment, e: [f64; 2]) -> bool {
-    c.pads.iter().any(|p| end_touches(e, s.width_mm, s.layer, Node::Pad(p)))
-        || c.vias.iter().any(|v| end_touches(e, s.width_mm, s.layer, Node::Via(v)))
-        || c.segs.iter().any(|t| t.id != s.id && end_touches(e, s.width_mm, s.layer, Node::Seg(t)))
+    c.pads.iter().any(|p| end_meets(s, e, Node::Pad(p)))
+        || c.vias.iter().any(|v| end_meets(s, e, Node::Via(v)))
+        || c.segs.iter().any(|t| t.id != s.id && end_meets(s, e, Node::Seg(t)))
 }
 
 /// What to remove from `net`'s copper so the rest is worth keeping:
@@ -174,12 +196,9 @@ pub fn prune_vacated(board: &BoardSnapshot, net: NetId, vacated: &[&Pad]) -> (Ve
         }
     }
     let end_live = |s: &TrackSegment, e: [f64; 2], seg_gone: &[bool], via_gone: &[bool]| {
-        c.pads.iter().any(|p| end_touches(e, s.width_mm, s.layer, Node::Pad(p)))
-            || c.vias.iter().zip(via_gone).any(|(v, g)| !g && end_touches(e, s.width_mm, s.layer, Node::Via(v)))
-            || c.segs
-                .iter()
-                .zip(seg_gone)
-                .any(|(t, g)| !g && t.id != s.id && end_touches(e, s.width_mm, s.layer, Node::Seg(t)))
+        c.pads.iter().any(|p| end_meets(s, e, Node::Pad(p)))
+            || c.vias.iter().zip(via_gone).any(|(v, g)| !g && end_meets(s, e, Node::Via(v)))
+            || c.segs.iter().zip(seg_gone).any(|(t, g)| !g && t.id != s.id && end_meets(s, e, Node::Seg(t)))
     };
     while let Some(i) = queue.pop_front() {
         let removed = if i < ns {
@@ -302,5 +321,44 @@ mod tests {
         // ab2 is bad; ab1 is then a dead end from A.
         assert!(s.contains(&fnv1a64("ab2")) && s.contains(&fnv1a64("ab1")));
         assert!(!s.contains(&fnv1a64("lockfloat")), "locked copper stays");
+    }
+    /// A router track: grid steps of 0.1 mm, narrower than they are wide.
+    fn steps(name: &str, pts: &[[f64; 2]]) -> Vec<TrackSegment> {
+        pts.windows(2).enumerate().map(|(i, w)| seg(&format!("{name}{i}"), w[0], w[1], false)).collect()
+    }
+
+    #[test]
+    fn a_stub_of_short_router_steps_is_still_a_dead_end() {
+        let mut b = board();
+        b.segments.retain(|_, s| s.start[1] == 0.0 && s.end[1] == 0.0);
+        // A pad-to-pad join that starts and ends with 0.1 mm steps.
+        let join = steps("join", &[[0.0, 0.0], [0.1, 0.0], [0.1, 0.1], [9.9, 0.1], [10.0, 0.0]]);
+        // A stub off the join whose free end is a 0.1 mm step, and one
+        // ending at a via with a short step out of it that leads nowhere.
+        let stub = steps("stub", &[[5.0, 0.0], [5.0, 3.0], [5.1, 3.1], [5.2, 3.1]]);
+        let via_stub = steps("vstub", &[[6.0, 0.0], [6.0, 2.0], [6.2, 2.2]]);
+        for s in join.iter().chain(&stub).chain(&via_stub) {
+            b.segments.insert(s.id, s.clone());
+        }
+        let v = Via {
+            id: fnv1a64("v"),
+            kicad_uuid: None,
+            net_id: 1,
+            position: [6.0, 2.0],
+            diameter_mm: 0.6,
+            drill_mm: 0.3,
+            start_layer: LayerId::FCu,
+            end_layer: LayerId::BCu,
+            locked: false,
+        };
+        b.vias.insert(v.id, v);
+        let (s, v) = prune(&b, 1, &BTreeSet::new());
+        for x in join.iter() {
+            assert!(!s.contains(&x.id), "the join stays");
+        }
+        for x in stub.iter().chain(&via_stub) {
+            assert!(s.contains(&x.id), "stub step {:?}->{:?} removed", x.start, x.end);
+        }
+        assert_eq!(v, vec![fnv1a64("v")], "the via goes with its stub");
     }
 }
