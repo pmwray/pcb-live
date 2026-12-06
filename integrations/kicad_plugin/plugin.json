@@ -1,6 +1,6 @@
 {
   "$schema": "https://go.kicad.org/api/schemas/v1",
-  "identifier": "com.github.pwray.pcb-live",
+  "identifier": "com.github.pmwray.pcb-live",
   "name": "pcb-live",
   "description": "Open the pcb-live viewer on this board: watch routing live, move parts and reroute, with every change synced back to KiCad.",
   "runtime": {

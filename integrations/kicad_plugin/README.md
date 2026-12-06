@@ -79,7 +79,7 @@ To publish:
    - Change `status` from `testing` to `stable` when it's ready.
 4. **Open the merge request.**
    - Fork `kicad/addons/metadata`.
-   - Add `packages/com.github.pwray.pcb-live/metadata.json` and `icon.png`
+   - Add `packages/com.github.pmwray.pcb-live/metadata.json` and `icon.png`
      (64×64; `resources/icon.png` in the zip is one).
    - Open a merge request.
    - The repo's CI checks the schema, hashes and sizes, then a maintainer
