@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import platform
 import socket
 import subprocess
 import sys
@@ -36,10 +37,52 @@ STATE = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "pcb-liv
 LOCK = STATE / "launcher.pid"
 
 
+def native_arch() -> str:
+    """The machine's own architecture, ``x86_64`` or ``aarch64``, even when
+    this Python runs emulated (x64 Python on Windows on Arm, or Rosetta)."""
+    if WINDOWS:
+        try:
+            process, native = ctypes.c_ushort(), ctypes.c_ushort()
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            if kernel32.IsWow64Process2(kernel32.GetCurrentProcess(), ctypes.byref(process), ctypes.byref(native)):
+                return "aarch64" if native.value == 0xAA64 else "x86_64"
+        except (AttributeError, OSError):
+            pass
+    elif sys.platform == "darwin":
+        try:
+            out = subprocess.run(["sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, timeout=5)
+            if out.stdout.strip() == "1":
+                return "aarch64"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    machine = platform.machine().lower()
+    return "aarch64" if machine in ("arm64", "aarch64") else "x86_64"
+
+
 def binary(name: str) -> Path:
-    """A bundled program (``bin/``), or one from ``PCB_LIVE_BIN``."""
-    folder = Path(os.environ.get("PCB_LIVE_BIN") or HERE / "bin")
-    return folder / (name + (".exe" if WINDOWS else ""))
+    """A bundled program, or one from ``PCB_LIVE_BIN``.
+
+    Release packages hold a build per architecture in ``bin/<arch>/``: the
+    native one is used, else x86_64 (which Windows on Arm and macOS run
+    emulated). A plugin built locally may have them straight in ``bin/``."""
+    exe = name + (".exe" if WINDOWS else "")
+    if os.environ.get("PCB_LIVE_BIN"):
+        return Path(os.environ["PCB_LIVE_BIN"]) / exe
+    bins = HERE / "bin"
+    for arch in dict.fromkeys((native_arch(), "x86_64")):
+        if (bins / arch / exe).exists():
+            return executable(bins / arch / exe)
+    return executable(bins / exe)
+
+
+def executable(path: Path) -> Path:
+    """Zip installs can drop the execute bit on macOS and Linux: restore it."""
+    if not WINDOWS and path.exists() and not os.access(path, os.X_OK):
+        try:
+            path.chmod(path.stat().st_mode | 0o755)
+        except OSError:
+            pass
+    return path
 
 
 def bridge_up() -> bool:

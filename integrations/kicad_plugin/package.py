@@ -6,8 +6,8 @@
 Output in ``dist/kicad_plugin`` (repo root):
 
 * ``plugin/``: the plugin folder as KiCad loads it: plugin.json, launch.py,
-  requirements.txt, sync_daemon.py, icons and ``bin/`` with release builds
-  of pcb-bridge and pcb-viewer;
+  requirements.txt, sync_daemon.py, icons and ``bin/<arch>/`` with release
+  builds of pcb-bridge and pcb-viewer for this machine;
 * ``pcb-live-<version>.zip``: the same as a Plugin and Content Manager
   package (``metadata.json``, ``plugins/``, ``resources/icon.png``), for
   Tools -> Plugin and Content Manager -> Install from File, or a
@@ -19,6 +19,9 @@ Output in ``dist/kicad_plugin`` (repo root):
 (``Documents/KiCad/<kicad>/plugins/pcb-live``). Restart KiCad to pick it
 up.
 
+Release downloads for every platform are made by ``scripts/release.py``,
+which reuses this module.
+
 Standard library only.
 """
 
@@ -29,6 +32,7 @@ import hashlib
 import json
 import math
 import os
+import platform
 import shutil
 import struct
 import subprocess
@@ -125,8 +129,14 @@ def build_binaries() -> None:
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
-def stage(out: Path) -> Path:
-    """The plugin folder, as KiCad loads it."""
+def host_arch() -> str:
+    machine = platform.machine().lower()
+    return "aarch64" if machine in ("arm64", "aarch64") else "x86_64"
+
+
+def stage(out: Path, bins: dict[str, Path], exe: str = EXE) -> Path:
+    """The plugin folder, as KiCad loads it, with the programs of each
+    architecture (``bins``: arch -> folder holding them) in ``bin/<arch>``."""
     if out.exists():
         shutil.rmtree(out)
     (out / "icons").mkdir(parents=True)
@@ -134,18 +144,20 @@ def stage(out: Path) -> Path:
     for name in ("plugin.json", "launch.py", "requirements.txt"):
         shutil.copy2(HERE / name, out / name)
     shutil.copy2(DAEMON, out / "sync_daemon.py")
-    for name in ("pcb-bridge", "pcb-viewer"):
-        src = TARGET / "release" / (name + EXE)
-        if not src.exists():
-            raise SystemExit(f"missing {src}; build without --skip-build")
-        shutil.copy2(src, out / "bin" / src.name)
+    for arch, folder in bins.items():
+        (out / "bin" / arch).mkdir()
+        for name in ("pcb-bridge", "pcb-viewer"):
+            src = folder / (name + exe)
+            if not src.exists():
+                raise SystemExit(f"missing {src}; build without --skip-build")
+            shutil.copy2(src, out / "bin" / arch / src.name)
     for dark in (False, True):
         for size in (24, 48):
             (out / "icons" / f"pcb-live-{'dark' if dark else 'light'}-{size}.png").write_bytes(icon(size, dark))
     return out
 
 
-def package_metadata(version: str) -> dict[str, Any]:
+def package_metadata(version: str, platforms: list[str] | None = None) -> dict[str, Any]:
     plugin = json.loads((HERE / "plugin.json").read_text(encoding="utf-8"))
     author = subprocess.run(["git", "config", "user.name"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     return {
@@ -171,19 +183,23 @@ def package_metadata(version: str) -> dict[str, Any]:
                 "status": "testing",
                 "kicad_version": "10.0",
                 "runtime": "ipc",
-                "platforms": [PLATFORM],
+                "platforms": platforms or [PLATFORM],
             }
         ],
     }
 
 
-def make_zip(plugin_dir: Path, meta: dict[str, Any], version: str) -> Path:
-    path = DIST / f"pcb-live-{version}.zip"
+def make_zip(plugin_dir: Path, meta: dict[str, Any], path: Path) -> Path:
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("metadata.json", json.dumps(meta, indent=2))
         for f in sorted(plugin_dir.rglob("*")):
             if f.is_file():
-                z.write(f, Path("plugins") / f.relative_to(plugin_dir))
+                info = zipfile.ZipInfo.from_file(f, (Path("plugins") / f.relative_to(plugin_dir)).as_posix())
+                info.compress_type = zipfile.ZIP_DEFLATED
+                # Programs keep their execute bit for unzip tools that honour it.
+                executable = f.parent.parent.name == "bin" and f.suffix != ".exe"
+                info.external_attr = (0o100755 if executable else 0o100644) << 16
+                z.writestr(info, f.read_bytes())
         z.writestr("resources/icon.png", icon(64, False))
     return path
 
@@ -216,9 +232,9 @@ def main() -> int:
     if not args.skip_build:
         build_binaries()
     DIST.mkdir(parents=True, exist_ok=True)
-    plugin_dir = stage(DIST / "plugin")
+    plugin_dir = stage(DIST / "plugin", {host_arch(): TARGET / "release"})
     meta = package_metadata(args.version)
-    zip_path = make_zip(plugin_dir, meta, args.version)
+    zip_path = make_zip(plugin_dir, meta, DIST / f"pcb-live-{args.version}.zip")
     entry = repository_entry(meta, zip_path, plugin_dir, args.download_url)
     (DIST / "metadata.json").write_text(json.dumps(entry, indent=2), encoding="utf-8")
     print(f"plugin folder: {plugin_dir}")

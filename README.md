@@ -45,12 +45,21 @@ the Claude Code tools and troubleshooting.
 
 ## Install
 
-Download from the releases page:
+Download from the [releases page](https://github.com/pmwray/pcb-live/releases):
 
-- **Desktop app**: `pcb-viewer` and `pcb-bridge`.
-- **KiCad plugin**: a zip that carries its own viewer and bridge. In KiCad,
-  open Plugin and Content Manager → **Install from File…** and choose it, then
-  enable the API under Preferences → Preferences → Plugins.
+- **Desktop app** (`pcb-viewer` and `pcb-bridge`): unpack the archive for
+  your system anywhere and run `pcb-viewer`.
+  `pcb-live-<version>-windows-x86_64.zip` (or `-aarch64` for Windows on
+  Arm), `-macos-aarch64.tar.gz` (Apple silicon) or `-macos-x86_64.tar.gz`
+  (Intel), `-linux-x86_64.tar.gz` or `-linux-aarch64.tar.gz`.
+- **KiCad plugin**: `pcb-live-kicad-<version>-<os>.zip`, which carries its own
+  viewer and bridge. In KiCad, open Plugin and Content Manager →
+  **Install from File…** and choose it, then enable the API under
+  Preferences → Preferences → Plugins.
+- **Web**: `pcb-live-web-<version>.zip`, the browser version as static files.
+
+The programs are not code-signed yet, so Windows SmartScreen and macOS
+Gatekeeper ask before the first run; the release notes say how to allow them.
 
 ## Building from source
 
@@ -77,6 +86,12 @@ KiCad plugin, built and installed into your KiCad 10 plugins folder:
 python integrations/kicad_plugin/package.py --install
 ```
 
+Release downloads for every platform are built by GitHub Actions
+(`.github/workflows/release.yml`) when a version tag is pushed: set the
+version in `Cargo.toml`, commit, then `git tag v0.2.0` and
+`git push origin v0.2.0`. `scripts/release.py` does the packaging and can
+be run locally for your own platform.
+
 Checks to run before sending changes:
 
 ```powershell
@@ -96,6 +111,7 @@ cargo check -p pcb-viewer -p pcb-worker --target wasm32-unknown-unknown
 | `crates/pcb-bridge` | WebSocket hub and Claude Code MCP server |
 | `integrations/kicad10_ipc` | Sync daemon between KiCad 10's IPC API and the bridge |
 | `integrations/kicad_plugin` | The KiCad toolbar plugin and its packaging |
+| `scripts/release.py` | Builds the release downloads |
 | `vendor/KiCadRoutingTools` | The vendored router |
 | `SPEC.md` | The full specification: data model, protocols and behaviour |
 

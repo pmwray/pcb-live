@@ -194,8 +194,9 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
 <section class="band alt" id="install"><div class="wrap">
  <h2>Install</h2>
  <p class="lede">pcb-live comes as two downloads from the releases page. Pick the one that matches how you work; neither needs any developer tools.</p>
+ <p class="small">The programs are not code-signed yet. On Windows, SmartScreen may ask you to confirm the first run (More info → Run anyway); on macOS, allow it under System Settings → Privacy &amp; Security.</p>
  <div class="dl">
-  <div class="card cf"><h3>Desktop app</h3><p>The viewer (<code>pcb-viewer</code>) and the bridge (<code>pcb-bridge</code>). Open and route board files on your own computer, connect to a bridge, and give Claude Code its tools.</p><p class="small">Install it, then start <b>pcb-viewer</b> from your applications.</p></div>
+  <div class="card cf"><h3>Desktop app</h3><p>The viewer (<code>pcb-viewer</code>) and the bridge (<code>pcb-bridge</code>). Open and route board files on your own computer, connect to a bridge, and give Claude Code its tools.</p><p class="small">Unpack the archive for your system anywhere and run <b>pcb-viewer</b>: Windows (x64 or Arm), macOS (Apple silicon or Intel) or Linux (x64 or Arm).</p></div>
   <div class="card cb2"><h3>KiCad plugin</h3><p>A <b>pcb-live</b> button in KiCad's PCB editor that opens the viewer synced with your board. It carries its own copy of the viewer and bridge, so it needs nothing else.</p><p class="small">In KiCad: Plugin and Content Manager → <b>Install from File…</b> and choose the downloaded zip.</p></div>
  </div>
  <div class="scroll"><table class="stack need"><thead><tr><th>You want to</th><th>You need</th></tr></thead><tbody>
@@ -233,11 +234,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
   <div class="steps">
    <ol>
     <li>Install the <a href="#install">desktop app</a>; it includes <code>pcb-bridge</code>.</li>
-    <li>Add a <code>.mcp.json</code> to your project folder, with <code>command</code> set to <code>pcb-bridge</code> in the folder you installed the app to. With <code>--ws-port 0</code> the bridge takes a free port, so it never clashes with KiCad's bridge, and writes its address to the port file.
+    <li>Add a <code>.mcp.json</code> to your project folder, with <code>command</code> set to <code>pcb-bridge</code> in the folder you unpacked the app to. With <code>--ws-port 0</code> the bridge takes a free port, so it never clashes with KiCad's bridge, and writes its address to the port file.
      <div class="cb"><pre>{
   "mcpServers": {
     "pcb-live": {
-      "command": "C:/Program Files/pcb-live/pcb-bridge.exe",
+      "command": "C:/Tools/pcb-live/pcb-bridge.exe",
       "args": ["--mcp-stdio", "--ws-port", "0",
                "--port-file", ".pcb-live/bridge-url"]
     }
