@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pcb-live User Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a product manual for engineers, exact and calm
+   IDEA a circuit board and its fab notes: solder-mask band, copper traces as the lines that join things
+   PICTURE the viewer routing a board live: QFP fanning out to headers, wavefront, airwires, a suggestion ghost
+   COLOUR mask green field, white page, F.Cu red, B.Cu blue, ENIG gold as the accent
+   TYPE Barlow Semi Condensed (fab-drawing lettering) + IBM Plex Sans / Mono
+   LAYOUT laptop: title and lede left, board right in the green band; phone: title, board, links */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1210);--ink:light-dark(#12201a,#e2ebe6);--mute:light-dark(#4a5a53,#9db0a7);--line:light-dark(#d6e0db,#24342d);--panel:light-dark(#f2f6f3,#111c18);--mask:light-dark(#0c3b2c,#08281d);--gold:#e3a82f;--goldink:light-dark(#8a5d00,#f0bd52);--fcu:light-dark(#c3352c,#f0645a);--bcu:light-dark(#275fc4,#6a9cf2);--sug:light-dark(#7a46cc,#a982ef);--code:light-dark(#0f1a16,#060b09)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Semi Condensed","Arial Narrow",sans-serif;line-height:1.05;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h2{font-size:clamp(30px,4vw,42px);margin-bottom:10px}
+h3{font-size:23px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+a{color:var(--bcu)}
+code{font:.9em "IBM Plex Mono",ui-monospace,monospace;overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+kbd{font:600 13px "IBM Plex Mono",monospace;border:1px solid var(--line);border-bottom-width:3px;border-radius:5px;padding:1px 6px;background:var(--bg);white-space:nowrap}
+.band{padding-block:clamp(32px,5vw,72px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:18px;color:var(--mute);max-width:62ch}
+/* hero */
+.hero{background:var(--mask);color:#eef4ee;position:relative;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 1px 1px,rgba(255,255,255,.09) 1px,transparent 1.5px) 0 0/18px 18px;pointer-events:none}
+.hgrid{position:relative;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(44px,6vw,72px);line-height:.98}
+.hero h1 span{display:block;font-size:.5em;color:var(--gold);margin-top:8px}
+.hero p{color:#cfe0d6;font-size:18px;margin-top:18px}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 0;padding:0;list-style:none}
+.facts li{border:1px solid rgba(227,168,47,.55);border-radius:999px;padding:4px 12px;font-size:14px;color:#f3e3bd;white-space:nowrap}
+.window{background:#0d1311;border-radius:12px;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 24px 60px -20px rgba(0,0,0,.6);overflow:hidden}
+.wbar{display:flex;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid #1d2925;font:500 13px "IBM Plex Mono",monospace;color:#9fb3a9;flex-wrap:wrap}
+.pill{background:#1d4ed8;color:#fff;border-radius:999px;padding:1px 10px;font-family:"IBM Plex Sans",sans-serif;font-weight:600}
+.wbar b{color:#e7efe9;font-weight:500}
+.fig{position:relative;aspect-ratio:640/440}
+.fig svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{font-size:14px;color:#b7cbbf;margin-top:12px}
+/* nav */
+nav.toc{border-bottom:1px solid var(--line);background:var(--bg)}
+.toc .scroll{display:flex;gap:6px;padding:10px max(5vw,16px);max-width:calc(1240px + 10vw);margin:0 auto}
+.toc a{flex:none;color:var(--ink);text-decoration:none;font-weight:500;font-size:15px;padding:8px 12px;border-radius:8px}
+.toc a:hover,.toc a:focus-visible{background:var(--panel);outline:none}
+@media(min-width:900px){nav.toc{position:sticky;top:0;z-index:5}}
+.scroll{overflow-x:auto}
+pre{overflow-x:auto}
+/* try + install */
+.cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:10px;background:var(--gold);color:#1a1405;font-weight:600;text-decoration:none}
+.btn.ghost{background:transparent;color:#f3e3bd;border:1.5px solid rgba(227,168,47,.7)}
+.btn:focus-visible,.addr:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.try{background:#0d1311;color:#dde8e2}
+.try h2{color:#fff}
+.try code{background:#16211d;border-color:#26352f;color:#e7efe9}
+.trygrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,4vw,64px);align-items:start}
+.addr{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:22px 0 14px;background:#f4f7f5;color:#10201a;border-radius:999px;padding:8px 8px 8px 20px;font:500 clamp(16px,1.9vw,21px) "IBM Plex Mono",monospace;text-decoration:none;box-shadow:0 0 0 4px rgba(227,168,47,.35)}
+.lock{width:12px;height:14px;border:2px solid #4a5a53;border-radius:3px;flex:none;position:relative;top:2px}
+.lock::before{content:"";position:absolute;left:1px;top:-8px;width:6px;height:7px;border:2px solid #4a5a53;border-bottom:0;border-radius:5px 5px 0 0}
+.url{white-space:nowrap}
+.go{margin-left:auto;background:var(--gold);color:#1a1405;border-radius:999px;padding:8px 16px;font:600 15px "IBM Plex Sans",sans-serif;white-space:nowrap}
+.small{font-size:14.5px;color:var(--mute)}
+.try .small{color:#9fb3a9}
+.tries{margin:0;padding:0;list-style:none;counter-reset:t;display:grid;gap:10px}
+.tries li{counter-increment:t;display:grid;grid-template-columns:40px minmax(0,1fr);gap:4px 14px;background:#141d1a;border:1px solid #22302b;border-radius:12px;padding:14px 16px}
+.tries li::before{content:counter(t);grid-row:span 2;width:32px;height:32px;border-radius:50%;border:3px solid var(--gold);display:grid;place-items:center;font:700 15px "IBM Plex Mono",monospace;color:var(--gold)}
+.tries b{color:#fff}
+.dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:20px 0 24px}
+.card{background:var(--bg);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:12px;padding:20px 22px}
+.card h3{color:var(--c)}
+.need td:first-child{white-space:normal;font-weight:500}
+@media(min-width:901px){.trygrid>div{position:sticky;top:80px}}
+@media(max-width:900px){.trygrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.dl{grid-template-columns:minmax(0,1fr)}.addr{flex-wrap:wrap;border-radius:16px}.go{margin-left:0}}
+/* lanes */
+.lane{border:1px solid var(--line);border-radius:14px;padding:clamp(18px,3vw,30px);margin-top:22px;--c:var(--fcu)}
+.lane.b{--c:var(--bcu)}
+.lane.g{--c:var(--goldink)}
+.lhead{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;margin-bottom:16px}
+.lhead h3{color:var(--c);margin:0}
+.lhead p{margin:0;color:var(--mute)}
+.route{display:flex;align-items:center;flex-wrap:wrap;gap:0;margin:6px 0 22px}
+.node{border:2px solid var(--c);border-radius:10px;padding:8px 14px;background:var(--bg);font-weight:600;line-height:1.25;position:relative}
+.node small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.trace{flex:1 1 100px;min-width:100px;height:4px;background:var(--c);position:relative;margin:0 4px}
+.trace::before,.trace::after{content:"";position:absolute;top:50%;width:10px;height:10px;border-radius:50%;background:var(--bg);border:3px solid var(--c);transform:translate(-50%,-50%)}
+.trace::before{left:0}
+.trace::after{left:100%}
+.trace span{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font:500 13px "IBM Plex Mono",monospace;color:var(--mute);white-space:nowrap}
+.steps{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 36px}
+.steps ol{margin:0;padding-left:22px}
+.steps li{margin-bottom:10px}
+.steps li::marker{font-weight:700;color:var(--c)}
+.cb{position:relative;margin:8px 0 14px}
+.cb pre{margin:0;background:var(--code);color:#d8e6de;border-radius:10px;padding:14px 16px;padding-right:72px;font:14px/1.55 "IBM Plex Mono",monospace}
+.cb button{position:absolute;top:8px;right:8px;font:600 13px "IBM Plex Sans",sans-serif;background:#22322c;color:#e7efe9;border:1px solid #33463e;border-radius:7px;padding:6px 10px;min-height:32px;cursor:pointer}
+.cb button:focus-visible,.toc a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.note{border-left:4px solid var(--c);background:var(--panel);padding:10px 14px;border-radius:0 8px 8px 0;font-size:15px;margin:6px 0 0}
+/* app tour */
+.app{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1.15fr);grid-template-areas:"bar bar bar" "left canvas right" "time time right";gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;margin-top:20px}
+.app>div{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:14px 16px}
+.app h3{font-size:20px}
+.app ul{margin:0;padding-left:18px;font-size:15px}
+.app li{margin-bottom:4px}
+.a-bar{grid-area:bar}
+.a-left{grid-area:left}
+.a-canvas{grid-area:canvas;background:#0d1311!important;color:#dde8e2;border-color:#0d1311!important}
+.a-canvas h3{color:#fff}
+.a-canvas li::marker{color:var(--gold)}
+.a-right{grid-area:right}
+.a-time{grid-area:time}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{border:1px solid var(--line);border-radius:7px;padding:3px 9px;font-size:14px;white-space:nowrap;background:var(--panel)}
+/* features */
+.feat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(18px,3vw,40px);margin-top:18px}
+.feat h3{display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:3px solid var(--c);margin-bottom:12px}
+.feat h3::before{content:"";width:14px;height:14px;border-radius:3px;background:var(--c)}
+.feat dl{margin:0}
+.feat dt{font-weight:600}
+.feat dd{margin:0 0 12px;color:var(--mute);font-size:15.5px}
+.cf{--c:var(--fcu)}
+.cb2{--c:var(--bcu)}
+.cg{--c:var(--goldink)}
+/* tables */
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:14px;border-bottom:2px solid var(--ink);padding:8px 10px}
+td{border-bottom:1px solid var(--line);padding:9px 10px;vertical-align:top}
+td:first-child{white-space:nowrap}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.alt{background:var(--panel)}
+.trouble{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 40px;margin-top:16px}
+.trouble div{border-top:2px solid var(--line);padding-top:12px}
+.trouble b{display:block;margin-bottom:4px}
+.trouble p{font-size:15.5px;color:var(--mute);margin:0}
+footer{background:var(--mask);color:#cfe0d6;font-size:15px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-between}
+@media(max-width:900px){.hgrid{grid-template-columns:minmax(0,1fr)}.feat{grid-template-columns:minmax(0,1fr)}.app{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"bar bar" "canvas canvas" "left right" "time time"}}
+@media(max-width:1000px){.steps{grid-template-columns:minmax(0,1fr)}.route{flex-direction:column;align-items:flex-start}.trace{flex:none;width:4px;height:34px;min-width:0;margin:4px 0 4px 22px}.trace::before{left:50%;top:0}.trace::after{left:50%;top:100%}.trace span{bottom:auto;top:50%;left:16px;transform:translateY(-50%)}}
+@media(max-width:700px){.two,.trouble{grid-template-columns:minmax(0,1fr)}.app{grid-template-columns:minmax(0,1fr);grid-template-areas:"bar" "canvas" "left" "right" "time"}}
+@media(max-width:600px){table{font-size:13.5px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0}.stack td:first-child{white-space:normal}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header class="hero band">
+ <div class="wrap hgrid">
+  <div>
+   <h1>pcb-live<span>User guide</span></h1>
+   <p>A live view of a printed circuit board while it is being placed and routed. Use it beside KiCad as you drag parts, on its own with its built-in router, in a browser on any device, or as the board Claude Code works on while you watch.</p>
+   <div class="cta"><a class="btn" href="https://pcb-live.pages.dev/">Try it in your browser</a><a class="btn ghost" href="#install">Install</a></div>
+   <ul class="facts"><li>Desktop and web</li><li>Two-way KiCad 10 sync</li><li>Built-in autorouter</li><li>Claude Code tools</li></ul>
+  </div>
+  <div>
+   <div class="window">
+    <div class="wbar"><span class="pill">Live</span><span>router: <b id="rstat">routing · 28 tracks</b></span><span>DRC <b>0</b></span></div>
+    <div class="fig"><svg id="board" viewBox="0 0 640 440" role="img" aria-label="The viewer routing a demo board: a chip fans out to two headers, with two connections still unrouted and the router's search shown as amber cells"></svg></div>
+   </div>
+   <p class="cap">The demo board routing live. Tracks appear as the router commits them; the amber cells are its search wavefront, dashed lines are connections still to route, and the violet outline is a placement Claude Code has suggested.</p>
+  </div>
+ </div>
+</header>
+
+<nav class="toc" aria-label="Sections"><div class="scroll">
+ <a href="#try">Try it</a><a href="#install">Install</a><a href="#start">Getting started</a><a href="#tour">The viewer</a><a href="#features">What it does</a><a href="#keys">Keys and gestures</a><a href="#claude">Claude Code tools</a><a href="#options">Options</a><a href="#help">Troubleshooting</a>
+</div></nav>
+
+<main>
+<section class="try band" id="try"><div class="wrap trygrid">
+ <div>
+  <h2>Try it in your browser</h2>
+  <p>The full viewer runs at <b>pcb-live.pages.dev</b>, with nothing to install. It opens on the demo board and starts routing straight away, using the same router as the desktop app, running in your browser.</p>
+  <a class="addr" href="https://pcb-live.pages.dev/"><span class="lock" aria-hidden="true"></span><span class="url">pcb-live.pages.dev</span><span class="go">Open the demo</span></a>
+  <p class="small">Works in current Chrome, Edge, Firefox and Safari, on desktop, tablet and phone. A board you open is read in your browser and is never uploaded.</p>
+ </div>
+ <ol class="tries">
+  <li><b>Watch it route.</b><span>Tracks, vias and the amber search wavefront stream in as the router works. Change the speed in the Router panel.</span></li>
+  <li><b>Pause and step.</b><span>Press Pause, then Step Net or Step Wavefront to follow the router one move at a time.</span></li>
+  <li><b>Move a part.</b><span>Drag a resistor or capacitor. Only the copper the move broke is ripped up and rerouted, and the before-and-after table shows what changed.</span></li>
+  <li><b>Scrub the timeline.</b><span>Drag the bar at the bottom back to any point and replay the routing.</span></li>
+  <li><b>Open your own board.</b><span>Press Open… or drop a <code>.kicad_pcb</code> on the page, then Start Route.</span></li>
+ </ol>
+</div></section>
+
+<section class="band alt" id="install"><div class="wrap">
+ <h2>Install</h2>
+ <p class="lede">pcb-live comes as two downloads from the releases page. Pick the one that matches how you work; neither needs any developer tools.</p>
+ <div class="dl">
+  <div class="card cf"><h3>Desktop app</h3><p>The viewer (<code>pcb-viewer</code>) and the bridge (<code>pcb-bridge</code>). Open and route board files on your own computer, connect to a bridge, and give Claude Code its tools.</p><p class="small">Install it, then start <b>pcb-viewer</b> from your applications.</p></div>
+  <div class="card cb2"><h3>KiCad plugin</h3><p>A <b>pcb-live</b> button in KiCad's PCB editor that opens the viewer synced with your board. It carries its own copy of the viewer and bridge, so it needs nothing else.</p><p class="small">In KiCad: Plugin and Content Manager → <b>Install from File…</b> and choose the downloaded zip.</p></div>
+ </div>
+ <div class="scroll"><table class="stack need"><thead><tr><th>You want to</th><th>You need</th></tr></thead><tbody>
+  <tr><td>See what pcb-live does</td><td>Nothing: <a href="https://pcb-live.pages.dev/">open the hosted version</a></td></tr>
+  <tr><td>Route or review a board file</td><td>The hosted version or the desktop app</td></tr>
+  <tr><td>Work on a board open in KiCad</td><td>The KiCad plugin</td></tr>
+  <tr><td>Let Claude Code place and route while you watch</td><td>The desktop app</td></tr>
+ </tbody></table></div>
+</div></section>
+
+<section class="band" id="start"><div class="wrap">
+ <h2>Three ways to run it</h2>
+ <p class="lede">Every setup shows the same viewer. What changes is where the board comes from and where its routing goes: back into KiCad, into Claude Code's session, or nowhere but the screen.</p>
+
+ <div class="lane">
+  <div class="lhead"><h3>With KiCad</h3><p>Drag parts in KiCad; tracks are rerouted and written back.</p></div>
+  <div class="route"><div class="node">KiCad 10<small>PCB editor</small></div><div class="trace"><span>IPC API</span></div><div class="node">Sync daemon<small>started by the plugin</small></div><div class="trace"><span>WebSocket</span></div><div class="node">pcb-bridge<small>router and hub, port 9420</small></div><div class="trace"><span>WebSocket</span></div><div class="node">Viewer<small>desktop, tablet or phone</small></div></div>
+  <div class="steps">
+   <ol>
+    <li>In KiCad, open <b>Preferences → Preferences → Plugins</b> and tick <b>Enable KiCad API</b>.</li>
+    <li>Install the <a href="#install">KiCad plugin</a>: <b>Plugin and Content Manager → Install from File…</b>, then choose the zip you downloaded.</li>
+    <li>Restart KiCad, open your board in the PCB editor and click the <b>pcb-live</b> button in the toolbar.</li>
+   </ol>
+   <div>
+    <p>The button starts the bridge (unless one is already running on port 9420), connects the sync daemon to the KiCad that launched it, and opens the viewer. Closing the viewer stops them again.</p>
+    <p>Now move a part in KiCad. The viewer shows the move, reroutes only the copper it broke, and writes the new tracks and vias back to KiCad as one commit, so a single <kbd>Ctrl</kbd>+<kbd>Z</kbd> in KiCad undoes a whole reroute. Moves made in the viewer travel the other way.</p>
+    <p class="note">The first click takes a moment: KiCad builds the plugin's Python environment and downloads <code>kicad-python</code> and <code>websockets</code> once.</p>
+   </div>
+  </div>
+ </div>
+
+ <div class="lane b">
+  <div class="lhead"><h3>With Claude Code</h3><p>Claude moves parts and routes; you watch every step.</p></div>
+  <div class="route"><div class="node">Claude Code<small>your session</small></div><div class="trace"><span>MCP, stdio</span></div><div class="node">pcb-bridge<small>any free port</small></div><div class="trace"><span>WebSocket</span></div><div class="node">Viewer<small>watching live</small></div></div>
+  <div class="steps">
+   <ol>
+    <li>Install the <a href="#install">desktop app</a>; it includes <code>pcb-bridge</code>.</li>
+    <li>Add a <code>.mcp.json</code> to your project folder, with <code>command</code> set to <code>pcb-bridge</code> in the folder you installed the app to. With <code>--ws-port 0</code> the bridge takes a free port, so it never clashes with KiCad's bridge, and writes its address to the port file.
+     <div class="cb"><pre>{
+  "mcpServers": {
+    "pcb-live": {
+      "command": "C:/Program Files/pcb-live/pcb-bridge.exe",
+      "args": ["--mcp-stdio", "--ws-port", "0",
+               "--port-file", ".pcb-live/bridge-url"]
+    }
+  }
+}</pre><button type="button">Copy</button></div></li>
+   </ol>
+   <ol start="3">
+    <li>Start Claude Code in that folder and approve the <b>pcb-live</b> server when asked.</li>
+    <li>Open pcb-viewer, paste the address from <code>.pcb-live/bridge-url</code> into the toolbar's address box and press <b>Connect</b>. Or, from the project folder:
+     <div class="cb"><pre>pcb-viewer --connect (Get-Content .pcb-live\bridge-url)</pre><button type="button">Copy</button></div></li>
+    <li>Ask Claude to load your <code>.kicad_pcb</code> and work on it. Moves, routes, notes and suggestions appear as they happen, and the timeline keeps every step.</li>
+   </ol>
+  </div>
+  <p class="note">Changes made over MCP live in the bridge's memory. To get them into your design, work through the KiCad plugin's bridge, where the sync daemon commits them to KiCad.</p>
+ </div>
+
+ <div class="lane g">
+  <div class="lhead"><h3>On its own</h3><p>Open a board file and route it with the built-in router.</p></div>
+  <div class="route"><div class="node">.kicad_pcb file<small>Open… or drop it</small></div><div class="trace"><span>read on your machine</span></div><div class="node">Viewer<small>built-in router</small></div></div>
+  <div class="steps">
+   <div>
+    <h3>In the browser</h3>
+    <p>Open <a href="https://pcb-live.pages.dev/">pcb-live.pages.dev</a>, press <b>Open…</b> or drop your board on the page. The router and file reading run in background workers, and the file never leaves your browser.</p>
+   </div>
+   <div>
+    <h3>On the desktop</h3>
+    <p>Start <b>pcb-viewer</b>: with no file it opens the demo board. <b>Open…</b> in the toolbar, or dropping a file on the window, loads another board at any time, and you can open one directly:</p>
+    <div class="cb"><pre>pcb-viewer board.kicad_pcb</pre><button type="button">Copy</button></div>
+   </div>
+  </div>
+ </div>
+</div></section>
+
+<section class="band alt" id="tour"><div class="wrap">
+ <h2>The viewer at a glance</h2>
+ <p class="lede">Four docked panels around the board. Panels can be rearranged, and below 700 px wide the side panels start closed and open from the View menu.</p>
+ <div class="app">
+  <div class="a-bar"><h3>Toolbar</h3><div class="chips"><span>Connection status</span><span>Bridge address and Connect</span><span>Open…</span><span>Follow Live</span><span>Diff vs. stage</span><span>Fit</span><span>Grid snap</span><span>Bottom view</span><span>Measure</span><span>Allow overlaps</span><span>Undo / Redo</span><span>Find part or net</span></div></div>
+  <div class="a-left"><h3>Layers &amp; Nets</h3><ul><li>Show, hide and pick the active layer: copper, Edge.Cuts, Fab, courtyards</li><li>Overlays: ratsnest, plane-net ratsnest, wavefront, annotations, grid, DRC markers, references</li><li>Net list with filter, status (Routed, Partial, Unrouted), routed length and ⇄ for differential pairs</li></ul></div>
+  <div class="a-canvas"><h3>Board</h3><ul><li>Zoom at the cursor, pan, select a part, track, via or airwire</li><li>Drag parts with live overlap and off-board checks</li><li>Hover a pad or track to light up its net</li><li>Placement score in the corner: total wire length and crossings, with the change while you drag</li></ul></div>
+  <div class="a-right"><h3>Router &amp; Inspector</h3><ul><li>Start, Pause, Stop, Step Net, Step Wavefront</li><li>Rip up, Route selected net, Refill zones, playback speed</li><li>Routing parameters and net classes</li><li>Last reroute: tracks, vias, unrouted nets and DRC, before and after</li><li>Inspector for the selection, with Lock, Rotate, Flip, Route this connection, DRC list, suggestions and pin swaps</li></ul></div>
+  <div class="a-time"><h3>Timeline &amp; Agent Log · Lengths</h3><ul><li>Scrub back through every event; stage and move markers on the bar</li><li>The log shows who did what: KiCad, the router, Claude Code or you</li><li>Lengths: per-net length, vias and unrouted airwire, with length groups and skew limits</li></ul></div>
+ </div>
+</div></section>
+
+<section class="band" id="features"><div class="wrap">
+ <h2>What it does</h2>
+ <p class="lede">Placement, routing and review tools that work the same whether the board came from KiCad, a file or Claude Code.</p>
+ <div class="feat">
+  <div class="cf"><h3>Place</h3><dl>
+   <dt>Checked drags</dt><dd>The ghost turns red over another part's courtyard or off the board, and the move is refused unless Allow overlaps is on. Locked parts never move.</dd>
+   <dt>Groups</dt><dd>Shift-click or box-select several parts, then drag, rotate or flip them together as one move.</dd>
+   <dt>Placement score</dt><dd>Total wire length and airwire crossings, updated as you drag, so you can see whether a move helps before you let go.</dd>
+   <dt>Suggestions from Claude</dt><dd>Proposed positions appear as violet ghosts with a reason. Accept or reject each one, or all at once.</dd>
+   <dt>Bottom view and undo</dt><dd>Work from underneath with every gesture intact; undo and redo cover moves and single routed connections.</dd>
+  </dl></div>
+  <div class="cb2"><h3>Route</h3><dl>
+   <dt>Live autorouter</dt><dd>The KiCadRoutingTools router streams every track, via and search wavefront as it works. Pause it, step a net or a wavefront at a time, or change the speed.</dd>
+   <dt>Reroute only what broke</dt><dd>After a move, good copper stays. Only tracks that now clash, dangle or float are removed and rerouted.</dd>
+   <dt>Planes follow parts</dt><dd>Fan-outs to GND and other planes are cleared from where a part was and rebuilt where it is, and the pours are refilled.</dd>
+   <dt>One connection at a time</dt><dd>Click an airwire and press <kbd>X</kbd> to route just that connection.</dd>
+   <dt>Net classes, pairs and locks</dt><dd>Per-class widths and clearances, differential pairs routed side by side, and locked copper that rip-ups never touch.</dd>
+  </dl></div>
+  <div class="cg"><h3>Review</h3><dl>
+   <dt>DRC markers</dt><dd>Clearance, board-edge and unconnected-plane problems are drawn as rings on the board and listed; click one to jump to it.</dd>
+   <dt>Before and after</dt><dd>Each reroute shows its change in track length, vias, unrouted nets and DRC count.</dd>
+   <dt>History and diff</dt><dd>Scrub the timeline to any point and highlight what changed since a chosen stage.</dd>
+   <dt>Lengths and measure</dt><dd>Per-net lengths, skew within length groups, and a ruler that snaps to pads and shows the gap between nets.</dd>
+   <dt>Pin swaps</dt><dd>For parts whose pins firmware can reassign, suggests swaps that shorten wiring and cut crossings, ready to copy into your schematic notes.</dd>
+  </dl></div>
+ </div>
+</div></section>
+
+<section class="band alt" id="keys"><div class="wrap two">
+ <div>
+  <h2>Keys and gestures</h2>
+  <p>Every keyboard action also has a button in the Inspector, so the web viewer works fully by touch.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Input</th><th>Action</th></tr></thead><tbody>
+   <tr><td>Scroll wheel</td><td>Zoom about the pointer</td></tr>
+   <tr><td>Drag empty board</td><td>Pan; middle-drag or <kbd>Space</kbd>+drag also pan</td></tr>
+   <tr><td>Drag a part</td><td>Move it, with placement checks</td></tr>
+   <tr><td><kbd>Shift</kbd>+click / drag</td><td>Add or remove a part; draw a selection box</td></tr>
+   <tr><td><kbd>R</kbd> · <kbd>F</kbd></td><td>Rotate the selection 90°; flip it to the other side</td></tr>
+   <tr><td><kbd>B</kbd></td><td>Bottom view</td></tr>
+   <tr><td><kbd>M</kbd></td><td>Measure: click two points</td></tr>
+   <tr><td><kbd>X</kbd></td><td>Route the selected airwire</td></tr>
+   <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Undo · redo</td></tr>
+   <tr><td><kbd>Esc</kbd></td><td>Clear the selection or end measuring</td></tr>
+   <tr><td>Touch</td><td>Drag a part to move it, drag elsewhere to pan, pinch to zoom</td></tr>
+  </tbody></table></div>
+ </div>
+ <div>
+  <h2>Command line</h2>
+  <p>The viewer takes at most one argument.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Run</th><th>Opens</th></tr></thead><tbody>
+   <tr><td><code>pcb-viewer</code></td><td>The demo board, routing itself</td></tr>
+   <tr><td><code>pcb-viewer board.kicad_pcb</code></td><td>That board, ready to route</td></tr>
+   <tr><td><code>pcb-viewer --connect ws://127.0.0.1:9420</code></td><td>The board on a running bridge</td></tr>
+  </tbody></table></div>
+  <p style="margin-top:16px">In the web viewer the bridge address defaults to the host that served the page, port 9420, so a tablet on your network can watch a bridge started with <code>--host 0.0.0.0</code>.</p>
+ </div>
+</div></section>
+
+<section class="band" id="claude"><div class="wrap">
+ <h2>Claude Code tools</h2>
+ <p class="lede">The bridge gives Claude eight tools. A typical session loads the board, reads the summary, suggests or makes moves, routes, and checks the summary again.</p>
+ <div class="scroll"><table class="stack"><thead><tr><th>Tool</th><th>What it does</th></tr></thead><tbody>
+  <tr><td><code>pcb_load_board</code></td><td>Parses a <code>.kicad_pcb</code> and shows it in every viewer; returns parts, nets and board size.</td></tr>
+  <tr><td><code>pcb_get_board_summary</code></td><td>Routed and unrouted nets, track length, vias, placement score, overlapping parts, suggestions and the latest DRC count.</td></tr>
+  <tr><td><code>pcb_suggest_placement</code></td><td>Proposes a new position with a reason. Nothing moves until you accept it in the viewer.</td></tr>
+  <tr><td><code>pcb_move_footprint</code></td><td>Moves or rotates a part, optionally rerouting what the move broke.</td></tr>
+  <tr><td><code>pcb_run_route_stage</code></td><td>Routes the named nets, or every unfinished one, streaming the search live; returns the stage's metrics.</td></tr>
+  <tr><td><code>pcb_route_connection</code></td><td>Routes one airwire of a net without touching its other connections.</td></tr>
+  <tr><td><code>pcb_ripup_nets</code></td><td>Removes the named nets' unlocked tracks and vias.</td></tr>
+  <tr><td><code>pcb_annotate</code></td><td>Pins a note on the board: congestion, a placement reason, a DRC issue.</td></tr>
+ </tbody></table></div>
+</div></section>
+
+<section class="band alt" id="options"><div class="wrap two">
+ <div>
+  <h2>Bridge options</h2>
+  <div class="scroll"><table class="stack"><thead><tr><th>Option</th><th>Effect</th></tr></thead><tbody>
+   <tr><td><code>--ws-port 9420</code></td><td>Port for viewers; <code>0</code> takes any free one</td></tr>
+   <tr><td><code>--port-file PATH</code></td><td>Writes the viewer address there once listening</td></tr>
+   <tr><td><code>--host 127.0.0.1</code></td><td><code>0.0.0.0</code> lets other devices on your network connect</td></tr>
+   <tr><td><code>--mcp-stdio</code></td><td>Serves the Claude Code tools on stdin and stdout</td></tr>
+   <tr><td><code>--load PATH</code> · <code>--demo</code></td><td>Loads a board, or the demo, at start-up</td></tr>
+   <tr><td><code>--exclude-layers In1.Cu</code></td><td>Copper layers kept free of tracks, comma-separated</td></tr>
+   <tr><td><code>--route-power-nets</code></td><td>Lets reroutes route GND and supply nets too</td></tr>
+  </tbody></table></div>
+ </div>
+ <div>
+  <h2>Routing parameters</h2>
+  <p>Set in the Router panel and remembered between sessions. They apply to the built-in router and to every reroute sent to a bridge.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Setting</th><th>Default</th></tr></thead><tbody>
+   <tr><td>Trace width · clearance</td><td>0.200 mm · 0.127 mm</td></tr>
+   <tr><td>Via diameter · drill</td><td>0.600 mm · 0.300 mm</td></tr>
+   <tr><td>Via cost</td><td>50 grid steps</td></tr>
+   <tr><td>Wavefront every</td><td>250 iterations (0 hides it)</td></tr>
+   <tr><td>Net class “Power”</td><td>Power nets: 0.4 mm track, 0.2 mm clearance, 0.8/0.4 mm via</td></tr>
+   <tr><td>Reroute only broken copper</td><td>On</td></tr>
+   <tr><td>Route power nets</td><td>Off</td></tr>
+  </tbody></table></div>
+ </div>
+</div></section>
+
+<section class="band" id="help"><div class="wrap">
+ <h2>Troubleshooting</h2>
+ <div class="trouble">
+  <div><b>No pcb-live button in KiCad</b><p>Restart KiCad after installing, then check it is ticked under Preferences → PCB Editor → Action Plugins.</p></div>
+  <div><b>The button does nothing</b><p>The viewer may already be open: a second click is ignored. Otherwise read <code>%LOCALAPPDATA%\pcb-live\launcher.log</code>, and check that the KiCad API is enabled.</p></div>
+  <div><b>Port 9420 is already in use</b><p>The plugin reuses a bridge that is already running. For a second bridge, such as one for Claude Code, use <code>--ws-port 0 --port-file</code>.</p></div>
+  <div><b>KiCad says it is busy</b><p>KiCad refuses changes while it refills zones or runs DRC. The sync daemon waits and retries for up to a minute.</p></div>
+  <div><b>Zone fills look slightly different</b><p>Away from KiCad, pcb-live fills pours itself as an approximation. When connected to KiCad, KiCad's own fill replaces it after every commit.</p></div>
+  <div><b>Sharing the bridge on a network</b><p>The bridge has no authentication. Only use <code>--host 0.0.0.0</code> on a network you trust, or over a VPN such as Tailscale.</p></div>
+ </div>
+</div></section>
+</main>
+
+<footer class="band"><div class="wrap"><span>pcb-live 0.1.0 · Rust, egui and the KiCadRoutingTools router</span><span>Works with KiCad 10 through its IPC API</span></div></footer>
+
+<script>
+{
+const svg=document.getElementById('board');
+const NS='http://www.w3.org/2000/svg';
+const FCU='#e0463c',BCU='#4c86ea',PAD='#e3b23c',EDGE='#e8d56c',SUG='#a982ef';
+let out='';
+// mm grid dots
+out+='<defs><pattern id="gd" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#22312b"/></pattern></defs>';
+out+='<rect width="640" height="440" fill="url(#gd)"/>';
+out+=`<rect x="48" y="40" width="544" height="360" rx="10" fill="#101a16" stroke="${EDGE}" stroke-width="2"/>`;
+// plane fill on B.Cu, bottom right
+out+=`<path d="M420 300 H580 V388 H420 Z" fill="${BCU}" opacity=".13"/>`;
+const cx=320,cy=214,half=52,pitch=8,n=10,ys=[...Array(n)].map((_,i)=>cy-36+i*pitch);
+const pins=[...Array(n)].map((_,j)=>78+j*32);
+const tracks=[],air=[];
+// header pads
+for(const hx of [98,542])for(const y of pins)out+=`<circle cx="${hx}" cy="${y}" r="9" fill="${PAD}"/><circle cx="${hx}" cy="${y}" r="3.5" fill="#101a16"/>`;
+out+=`<rect x="${98-14}" y="${pins[0]-16}" width="28" height="${pins[n-1]-pins[0]+32}" rx="4" fill="none" stroke="#5d6f66" stroke-width="1.5"/>`;
+out+=`<rect x="${542-14}" y="${pins[0]-16}" width="28" height="${pins[n-1]-pins[0]+32}" rx="4" fill="none" stroke="#5d6f66" stroke-width="1.5"/>`;
+// fan-out routes
+for(const side of [-1,1]){
+ const px=cx+side*(half+8),bend=cx+side*(half+30),hx=side<0?98:542;
+ ys.forEach((y,i)=>{
+  const py=pins[i],dy=Math.abs(py-y),dx=bend+side*dy;
+  const d=`M${px} ${y} H${bend} L${dx} ${py} H${hx}`;
+  const late=(side>0&&(i===6||i===7));
+  if(late){air.push([px,y,hx,py]);return}
+  const b=(side>0&&i<=3);
+  tracks.push({d,c:b?BCU:FCU});
+ });
+}
+// chip pads + body
+for(const side of [-1,1])for(const y of ys)out+=`<rect x="${cx+side*(half+5)-5}" y="${y-2.5}" width="10" height="5" fill="${PAD}"/>`;
+for(const side of [-1,1])for(let i=0;i<n;i++){const x=cx-36+i*pitch;out+=`<rect x="${x-2.5}" y="${cy+side*(half+5)-5}" width="5" height="10" fill="${PAD}"/>`}
+// top pads to decoupling caps, bottom to crystal
+const caps=[[262,110],[320,96],[378,110]];
+caps.forEach(([x,y],k)=>{const px=cx-36+(k*4+1)*pitch;tracks.push({d:`M${px} ${cy-half-8} V${y+22} L${x} ${y+12}`,c:FCU});out+=`<rect x="${x-12}" y="${y-6}" width="9" height="12" rx="2" fill="${PAD}"/><rect x="${x+3}" y="${y-6}" width="9" height="12" rx="2" fill="${PAD}"/>`});
+tracks.push({d:`M${cx-12} ${cy+half+8} V330 H300`,c:FCU});
+tracks.push({d:`M${cx+12} ${cy+half+8} V330 H340`,c:FCU});
+out+=`<rect x="284" y="322" width="72" height="18" rx="9" fill="none" stroke="#c9d3cd" stroke-width="2"/><rect x="292" y="325" width="10" height="12" fill="${PAD}"/><rect x="338" y="325" width="10" height="12" fill="${PAD}"/>`;
+// tracks
+const tg=tracks.map((t,k)=>`<path class="tr" d="${t.d}" fill="none" stroke="${t.c}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" style="--k:${k}"/>`).join('');
+out+=tg;
+// vias on the B.Cu tracks: at the far end of the diagonal
+for(const t of tracks)if(t.c===BCU){const m=t.d.match(/L(\d+\.?\d*) (\d+\.?\d*)/);if(m)out+=`<circle cx="${m[1]}" cy="${m[2]}" r="5.5" fill="#c9d3cd"/><circle cx="${m[1]}" cy="${m[2]}" r="2.3" fill="#101a16"/>`}
+// wavefront around the next airwire
+const [ax,ay,bx,by]=air[0];
+let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+{const L=Math.hypot(bx-ax,by-ay),ux=(bx-ax)/L,uy=(by-ay)/L,seen=new Set();
+for(let a=10;a<L*.62;a+=6)for(let w=-3;w<=3;w++){const r=1-a/(L*.62);if(Math.abs(w)>1+r*3||rnd()<.15)continue;const x=Math.round((ax+ux*a-uy*w*7)/7)*7,y=Math.round((ay+uy*a+ux*w*7)/7)*7,key=x+','+y;if(seen.has(key))continue;seen.add(key);out+=`<rect x="${x-3}" y="${y-3}" width="6" height="6" fill="${a>L*.45?'#ffd166':'#f08a3c'}" opacity="${(.2+.55*(1-a/L)*(1-Math.abs(w)/4)).toFixed(2)}"/>`}}
+// airwires
+for(const [x1,y1,x2,y2] of air)out+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#cfd8d3" stroke-width="1.4" stroke-dasharray="5 5" opacity=".8"/>`;
+// chip body
+out+=`<rect x="${cx-half}" y="${cy-half}" width="${half*2}" height="${half*2}" rx="4" fill="#1b2420" stroke="#6b7d74" stroke-width="1.5"/><circle cx="${cx-half+12}" cy="${cy-half+12}" r="4" fill="#33433c"/><text x="${cx}" y="${cy+7}" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="20" fill="#a9bab1">U1</text>`;
+// suggestion ghost: cap moved closer, violet dashed, with arrow
+out+=`<rect x="440" y="96" width="34" height="20" rx="3" fill="none" stroke="${SUG}" stroke-width="2" stroke-dasharray="5 4"/><path d="M392 110 Q414 92 434 104" fill="none" stroke="${SUG}" stroke-width="2"/><path d="M428 97 L437 105 L426 109" fill="none" stroke="${SUG}" stroke-width="2" stroke-linejoin="round"/>`;
+svg.innerHTML=out;
+// draw the tracks in, once
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(!reduce){
+ const paths=[...svg.querySelectorAll('.tr')];
+ const st=document.getElementById('rstat');let shown=0;
+ paths.forEach((p,k)=>{const L=p.getTotalLength();p.style.strokeDasharray=L;p.style.strokeDashoffset=L;const t=.15+k*.09;p.style.transition=`stroke-dashoffset .5s ease ${t.toFixed(2)}s`;setTimeout(()=>{shown++;st.textContent=`routing · ${shown} tracks`},(t+.5)*1000)});
+ st.textContent='routing · 0 tracks';
+ requestAnimationFrame(()=>requestAnimationFrame(()=>paths.forEach(p=>p.style.strokeDashoffset=0)));
+}
+// copy buttons
+for(const b of document.querySelectorAll('.cb button'))b.addEventListener('click',async()=>{const t=b.previousElementSibling.textContent;try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch(e){b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1600)});
+}
+</script>
+</body>
+</html>
