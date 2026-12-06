@@ -8,7 +8,7 @@ use egui::{
 };
 use pcb_core::placement::PlacementIssue;
 use pcb_core::transform::local_to_board;
-use pcb_core::{LayerId, NetId, Pad, PadShape, SpatialItem, TrackSegment, Via};
+use pcb_core::{DrcKind, LayerId, NetId, Pad, PadShape, SpatialItem, TrackSegment, Via};
 
 use crate::state::{footprint_box, DiffMode, SourceMode, ViewerState};
 use crate::theme;
@@ -64,6 +64,9 @@ const SUGGESTION: Color32 = Color32::from_rgb(180, 120, 255);
 const GHOST_BAD: Color32 = Color32::from_rgb(255, 80, 80);
 const BETTER: Color32 = Color32::from_rgb(90, 210, 120);
 const WORSE: Color32 = Color32::from_rgb(240, 90, 90);
+const UNCONNECTED: Color32 = Color32::from_rgb(255, 150, 40);
+const SWAP: Color32 = Color32::from_rgb(0, 220, 255);
+const MEASURE: Color32 = Color32::from_rgb(255, 230, 120);
 
 /// What a primary-button drag on the canvas is doing.
 #[derive(Clone, Copy, PartialEq)]
@@ -183,11 +186,13 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     }
     paint_copper(&painter, &view, st);
     paint_footprint_drawings(&painter, &view, st);
+    paint_references(&painter, &view, st);
     paint_keepouts(&painter, &view, st);
     paint_locks(&painter, &view, st);
     paint_ratsnest(&painter, &view, st);
     let fading = paint_wavefront(&painter, &view, st, time);
     paint_suggestions(&painter, &view, st);
+    paint_pin_swaps(&painter, &view, st);
     let badges = paint_annotations(&painter, &view, st);
     paint_drc(&painter, &view, st);
     paint_drag(&painter, &view, st);
@@ -212,7 +217,17 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     if hover_net != st.hover_net {
         st.hover_net = hover_net;
     }
-    if response.clicked() && !space {
+    let measuring = st.measure.is_some();
+    if measuring {
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+        if let (true, Some(h)) = (response.clicked() && !space, hover) {
+            let mp = measure_point(st, &view, h, hovered_item);
+            st.measure_click(mp);
+        }
+    }
+    if response.clicked() && !space && !measuring {
         let badge = hover.and_then(|h| badges.iter().find(|(r, _)| r.contains(h)).map(|(_, id)| id.clone()));
         if let Some(id) = badge {
             st.selection = crate::state::Selection {
@@ -226,9 +241,21 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
                     st.toggle_part(&r);
                 }
             }
+        } else if hovered_item.is_none() {
+            // An airwire under the pointer (SPEC 12.1), else nothing.
+            let wire = hover.and_then(|h| airwire_at(st, view.board_of(h), tol));
+            st.select_item(None);
+            if let Some((net, a, b)) = wire {
+                st.selection.net = Some(net);
+                st.selection.airwire = Some((net, a, b));
+            }
         } else {
             st.select_item(hovered_item);
         }
+    }
+    if measuring {
+        let pointer = hover.map(|h| measure_point(st, &view, h, hovered_item).at);
+        paint_measure(&painter, &view, st, pointer);
     }
     if let (Some(h), Some(item)) = (hover, hovered_item) {
         if !panning && st.drag.is_none() && kind.is_none() {
@@ -267,12 +294,24 @@ fn shortcuts(ui: &Ui, st: &mut ViewerState, time: f64) {
     if ui.ctx().egui_wants_keyboard_input() {
         return;
     }
-    let (redo, undo, bottom, esc) = ui.input_mut(|i| {
+    let (redo, undo, bottom, esc, route, measure) = ui.input_mut(|i| {
         let redo = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || i.consume_key(Modifiers::COMMAND, Key::Y);
         let undo = i.consume_key(Modifiers::COMMAND, Key::Z);
         let bottom = i.consume_key(Modifiers::NONE, Key::B);
-        (redo, undo, bottom, i.key_pressed(Key::Escape))
+        let route = i.consume_key(Modifiers::NONE, Key::X);
+        let measure = i.consume_key(Modifiers::NONE, Key::M);
+        (redo, undo, bottom, i.key_pressed(Key::Escape), route, measure)
     });
+    if route && st.selection.airwire.is_some() {
+        st.route_connection(time);
+    }
+    if measure {
+        st.toggle_measure();
+    }
+    if esc && st.measure.is_some() {
+        st.measure = None;
+        return;
+    }
     if redo {
         st.redo(time);
     } else if undo {
@@ -470,7 +509,8 @@ fn paint_suggestions(p: &egui::Painter, v: &View, st: &ViewerState) {
     }
 }
 
-/// DRC markers: a red ring with a cross (SPEC 11.9).
+/// DRC markers: a red ring with a cross (SPEC 11.9); a pad cut off from
+/// its plane, an orange ring (SPEC 12.7).
 fn paint_drc(p: &egui::Painter, v: &View, st: &ViewerState) {
     if !st.layers.show_drc {
         return;
@@ -479,6 +519,10 @@ fn paint_drc(p: &egui::Painter, v: &View, st: &ViewerState) {
     for m in st.drc_markers() {
         let c = v.screen_of(m.at);
         if !v.rect.expand(20.0).contains(c) {
+            continue;
+        }
+        if m.kind == DrcKind::Unconnected {
+            p.circle_stroke(c, 8.0, Stroke::new(2.0, UNCONNECTED));
             continue;
         }
         let r = 7.0;
@@ -621,10 +665,14 @@ fn toolbar(ui: &mut Ui, st: &mut ViewerState) {
         if ui.toggle_value(&mut bottom, "Bottom view").on_hover_text("See the board from underneath (B)").changed() {
             st.set_bottom_view(bottom);
         }
+        let mut measuring = st.measure.is_some();
+        if ui.toggle_value(&mut measuring, "Measure").on_hover_text("Distances and copper gaps (M)").changed() {
+            st.toggle_measure();
+        }
         ui.toggle_value(&mut st.allow_overlaps, "Allow overlaps")
             .on_hover_text("Let moves through that overlap other parts or leave the board, with a warning");
         ui.separator();
-        if ui.add_enabled(st.can_undo(), egui::Button::new("Undo")).on_hover_text("Undo the last move (Ctrl+Z)").clicked() {
+        if ui.add_enabled(st.can_undo(), egui::Button::new("Undo")).on_hover_text("Undo the last move or routed connection (Ctrl+Z)").clicked() {
             st.undo(time);
         }
         if ui.add_enabled(st.can_redo(), egui::Button::new("Redo")).on_hover_text("Redo (Ctrl+Y)").clicked() {
@@ -1030,6 +1078,7 @@ fn paint_ratsnest(p: &egui::Painter, v: &View, st: &mut ViewerState) {
     if !st.layers.show_ratsnest {
         return;
     }
+    let picked = st.selection.airwire;
     let show_planes = st.layers.show_plane_ratsnest;
     let pads_per_net: std::collections::BTreeMap<NetId, usize> =
         st.net_stats().iter().map(|(n, s)| (*n, s.pads)).collect();
@@ -1071,6 +1120,133 @@ fn paint_ratsnest(p: &egui::Painter, v: &View, st: &mut ViewerState) {
                 continue;
             }
             p.extend(Shape::dashed_line(&[v.screen_of(w.from), v.screen_of(w.to)], s, 5.0, 3.0));
+        }
+    }
+    // The clicked airwire, thick; forgotten once it is routed.
+    if let Some((net, a, b)) = picked {
+        let near = |x: [f64; 2], y: [f64; 2]| (x[0] - y[0]).abs() < 1e-6 && (x[1] - y[1]).abs() < 1e-6;
+        let still = rn.get(&net).is_some_and(|ws| ws.iter().any(|w| (near(w.from, a) && near(w.to, b)) || (near(w.from, b) && near(w.to, a))));
+        if still {
+            p.line_segment([v.screen_of(a), v.screen_of(b)], Stroke::new(3.0, theme::HIGHLIGHT));
+        } else {
+            st.selection.airwire = None;
+        }
+    }
+}
+
+/// The airwire nearest `b` within `tol` (plane nets only when their
+/// airwires are shown).
+fn airwire_at(st: &mut ViewerState, b: [f64; 2], tol: f64) -> Option<(NetId, [f64; 2], [f64; 2])> {
+    if !st.layers.show_ratsnest {
+        return None;
+    }
+    let wires: Vec<(NetId, [f64; 2], [f64; 2])> =
+        st.history.ratsnest().iter().flat_map(|(n, ws)| ws.iter().map(move |w| (*n, w.from, w.to))).collect();
+    let planes = st.layers.show_plane_ratsnest;
+    wires
+        .into_iter()
+        .map(|w| (pcb_core::geometry::point_segment_distance(b, w.1, w.2), w))
+        .filter(|(d, _)| *d <= tol * 1.5)
+        .filter(|(_, w)| planes || !is_plane_net(st, w.0))
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|(_, w)| w)
+}
+
+/// Where a measure click lands: a pad or via centre, else the grid.
+fn measure_point(st: &ViewerState, v: &View, h: Pos2, item: Option<SpatialItem>) -> crate::finish::MeasurePoint {
+    let b = &st.history.state().board;
+    let at = match item {
+        Some(SpatialItem::Pad(id)) => st.history.index().find_pad(b, id).map(|p| p.position),
+        Some(SpatialItem::Via(id)) => b.vias.get(&id).map(|x| x.position),
+        _ => None,
+    };
+    let at = at.unwrap_or_else(|| {
+        let p = v.board_of(h);
+        if st.grid_snap {
+            let g = grid_step(v.zoom);
+            [(p[0] / g).round() * g, (p[1] / g).round() * g]
+        } else {
+            p
+        }
+    });
+    crate::finish::MeasurePoint { at, item }
+}
+
+/// The ruler from A to B (or to the pointer while B is not set).
+fn paint_measure(p: &egui::Painter, v: &View, st: &ViewerState, pointer: Option<[f64; 2]>) {
+    let Some(m) = st.measure else { return };
+    let hint = match (m.a, m.b) {
+        (None, _) => "Measure: click the first point (Esc or M ends)",
+        (Some(_), None) => "Measure: click the second point",
+        _ => "Measure: click to start again",
+    };
+    p.text(v.rect.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP, hint, FontId::proportional(12.0), MEASURE);
+    let Some(a) = m.a else { return };
+    let Some(b) = m.b.map(|x| x.at).or(pointer) else { return };
+    let (sa, sb) = (v.screen_of(a.at), v.screen_of(b));
+    let stroke = Stroke::new(1.5, MEASURE);
+    p.line_segment([sa, sb], stroke);
+    for c in [sa, sb] {
+        p.circle_stroke(c, 4.0, stroke);
+    }
+    let (dx, dy) = (b[0] - a.at[0], b[1] - a.at[1]);
+    let mut text = format!(
+        "Δx {:.3}  Δy {:.3}  d {:.3} mm  {:.1}°",
+        dx,
+        dy,
+        dx.hypot(dy),
+        dy.atan2(dx).to_degrees()
+    );
+    if m.b.is_some() {
+        if let Some(g) = st.measure_gap() {
+            text.push_str(&format!("  gap {g:.3} mm"));
+        }
+    }
+    let galley = p.layout_no_wrap(text, FontId::monospace(12.0), MEASURE);
+    let at = pos2((sa.x + sb.x) / 2.0, (sa.y + sb.y) / 2.0) + vec2(10.0, 10.0);
+    let r = Rect::from_min_size(at, galley.size() + vec2(10.0, 6.0));
+    p.rect_filled(r, CornerRadius::same(4), Color32::from_black_alpha(210));
+    p.galley(r.min + vec2(5.0, 3.0), galley, MEASURE);
+}
+
+/// Reference designators at each part's box centre, as KiCad draws
+/// `${REFERENCE}` on the fab layer (SPEC 12.8).
+fn paint_references(p: &egui::Painter, v: &View, st: &ViewerState) {
+    if !st.layers.show_references {
+        return;
+    }
+    let board = &st.history.state().board;
+    let back_active = st.layers.active == LayerId::BCu;
+    let (vlo, vhi) = v.visible();
+    for fp in board.footprints.values() {
+        let (lo, hi) = footprint_box(fp);
+        if hi[0] < vlo[0] || lo[0] > vhi[0] || hi[1] < vlo[1] || lo[1] > vhi[1] {
+            continue;
+        }
+        let mm = ((hi[0] - lo[0]).min(hi[1] - lo[1]) * 0.4).min(1.5);
+        let px = v.len(mm);
+        if px < 6.0 {
+            continue;
+        }
+        let back = fp.layer == LayerId::BCu;
+        let fab = LayerId::from_kicad_name(if back { "B.Fab" } else { "F.Fab" }).unwrap_or(fp.layer);
+        let a = if back == back_active { 0.95 } else { 0.45 };
+        let c = v.screen_of([(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]);
+        p.text(c, Align2::CENTER_CENTER, &fp.reference, FontId::proportional(px), theme::alpha(theme::layer_color(fab), a));
+    }
+}
+
+/// Suggested pin swaps: a cyan double arrow between the two pads.
+fn paint_pin_swaps(p: &egui::Painter, v: &View, st: &ViewerState) {
+    let Some((r, swaps)) = &st.pin_swaps else { return };
+    let board = &st.history.state().board;
+    let Some(fp) = board.footprints.get(r) else { return };
+    let at = |n: &str| fp.pads.iter().find(|q| q.pad_number == n).map(|q| v.screen_of(q.position));
+    let stroke = Stroke::new(2.0, SWAP);
+    for s in swaps {
+        if let (Some(a), Some(b)) = (at(&s.pad_a), at(&s.pad_b)) {
+            p.arrow(a, b - a, stroke);
+            p.arrow(b, a - b, stroke);
         }
     }
 }

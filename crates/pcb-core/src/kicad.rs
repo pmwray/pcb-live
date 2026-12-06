@@ -546,6 +546,7 @@ fn parse_footprint(v: &Value, layers: &LayerCtx, nets: &mut NetTable) -> Footpri
             rotation_deg: 0.0,
             shape,
             layers: pad_layers,
+            pin_function: child_text(p, "pinfunction").unwrap_or_default(),
         });
     }
     let graphics = elems(v).into_iter().filter_map(parse_fp_graphic).collect();
@@ -1069,8 +1070,13 @@ pub fn write_kicad_pcb(board: &BoardSnapshot) -> String {
             };
             let kind = if p.copper_layers().count() > 1 { "thru_hole" } else { "smd" };
             let abs = normalize_deg(fp.rotation_deg + p.local_rotation_deg);
+            let pinfn = if p.pin_function.is_empty() {
+                String::new()
+            } else {
+                format!("\t\t\t(pinfunction {})\n", quote(&p.pin_function))
+            };
             o.push_str(&format!(
-                "\t\t(pad {} {kind} {shape}\n\t\t\t(at {} {} {})\n\t\t\t(size {} {})\n\t\t\t(layers {})\n\t\t\t(net {} {})\n\t\t)\n",
+                "\t\t(pad {} {kind} {shape}\n\t\t\t(at {} {} {})\n\t\t\t(size {} {})\n\t\t\t(layers {})\n\t\t\t(net {} {})\n{pinfn}\t\t)\n",
                 quote(&p.pad_number),
                 fmt_num(p.local_position[0]),
                 fmt_num(p.local_position[1]),

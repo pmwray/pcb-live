@@ -6,9 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use pcb_core::{
-    compute_ratsnest, is_power_net_name, BoardEvent, BoardSnapshot, BridgeCommand, DemoBoardGenerator, EventSource,
-    LayerId, NetClass, NetId, RouteOptions, RouterStatus, Severity,
+    compute_ratsnest, is_power_net_name, BoardEvent, BoardSnapshot, BridgeCommand, Connection, DemoBoardGenerator,
+    EventSource, LayerId, NetClass, NetId, RouteOptions, RouterStatus, Severity,
 };
+use pcb_core::zonefill::{self, FillConfig};
 use pcb_core::placement::{check_placement, overlapping_pairs, PlacementIssue, ScoreIndex};
 use pcb_router::{RouteConfig, RouteSession, RouteSummary, RouterControl};
 use serde::Serialize;
@@ -75,6 +76,8 @@ pub struct StageRequest {
     pub net_classes: Option<Vec<NetClass>>,
     /// Keep each net's copper that is still good (SPEC 11.8).
     pub keep_valid_copper: Option<bool>,
+    /// Route only this airwire (SPEC 12.1); `nets` is then ignored.
+    pub connection: Option<Connection>,
 }
 
 impl StageRequest {
@@ -222,7 +225,10 @@ impl Engine {
         if board.footprints.is_empty() {
             return Err("no board loaded".into());
         }
-        let nets = if req.nets.is_empty() { None } else { Some(self.net_ids(&board, &req.nets)?) };
+        if let Some(c) = &req.connection {
+            self.net_ids(&board, std::slice::from_ref(&c.net_name))?;
+        }
+        let nets = if req.nets.is_empty() || req.connection.is_some() { None } else { Some(self.net_ids(&board, &req.nets)?) };
         let run = self.runs.fetch_add(1, Ordering::Relaxed) + 1;
         let d = &self.defaults;
         let stage_id = req.stage_id.unwrap_or_else(|| format!("bridge-route-{run}"));
@@ -239,8 +245,10 @@ impl Engine {
             nets,
             net_classes: req.net_classes.unwrap_or_else(|| d.net_classes.clone()),
             keep_valid_copper: req.keep_valid_copper.unwrap_or(false),
+            connection: req.connection,
             ..RouteConfig::default()
         };
+        let fill_cfg = self.fill_config(&cfg);
         let control = RouterControl::new();
         let interval = req.wavefront_interval.unwrap_or_else(|| self.wavefront_interval.load(Ordering::SeqCst));
         control.set_wavefront_interval(if req.emit_wavefront { interval.max(1) } else { 0 });
@@ -265,6 +273,11 @@ impl Engine {
         *self.current() = None;
         self.report_state();
         let (summary, completed_seq) = run.map_err(|e| format!("router thread failed: {e}"))?;
+        // SPEC 12.6: the pours follow the new copper, unless KiCad owns
+        // them.
+        if !self.board_from_kicad() {
+            self.refill_with(fill_cfg, source).await?;
+        }
         Ok(StageResult {
             stage_id,
             routed_nets: summary.routed_nets,
@@ -289,6 +302,53 @@ impl Engine {
             }
         }
         self.run_stage(req, source).await
+    }
+
+    /// Whether the head board was loaded by the KiCad sync daemon, which
+    /// refills zones in KiCad itself.
+    fn board_from_kicad(&self) -> bool {
+        self.hub.with_history(|h| {
+            h.events
+                .iter()
+                .rev()
+                .find(|e| matches!(e.event, BoardEvent::BoardLoaded(_)))
+                .is_some_and(|e| e.source == EventSource::KiCad10Ipc)
+        })
+    }
+
+    fn fill_config(&self, cfg: &RouteConfig) -> FillConfig {
+        let board = self.hub.head_board();
+        FillConfig {
+            clearance_mm: cfg.clearance_mm,
+            edge_clearance_mm: cfg.edge_clearance_mm,
+            net_clearance: cfg.net_clearances(&board),
+            ..FillConfig::default()
+        }
+    }
+
+    /// Refill the head board's copper zones (SPEC 12.6) and publish
+    /// `ZonesRefilled`; returns the number of zones refilled (0: the
+    /// board has none, and nothing is published).
+    pub async fn refill_zones(&self, options: RouteOptions, source: EventSource) -> EngineResult<usize> {
+        if self.board_from_kicad() {
+            return Err("this board comes from KiCad, which refills its own zones".into());
+        }
+        let _guard = self.route_lock.lock().await;
+        let cfg = self.fill_config(&self.drc_config(&options));
+        self.refill_with(cfg, source).await
+    }
+
+    async fn refill_with(&self, cfg: FillConfig, source: EventSource) -> EngineResult<usize> {
+        let board = self.hub.head_board();
+        if !board.zones.values().any(|z| z.keepout.is_none() && z.net_id != 0) {
+            return Ok(0);
+        }
+        let zones = tokio::task::spawn_blocking(move || zonefill::refill(&board, &cfg))
+            .await
+            .map_err(|e| format!("zone fill thread failed: {e}"))?;
+        let n = zones.len();
+        self.hub.publish(source, BoardEvent::ZonesRefilled { zones });
+        Ok(n)
     }
 
     pub fn rip_up(&self, names: &[String], source: EventSource) -> EngineResult<Vec<String>> {
@@ -350,6 +410,13 @@ impl Engine {
                 .await
                 .map(|_| ()),
             BridgeCommand::RipUpNets { net_names } => self.rip_up(&net_names, source).map(|_| ()),
+            BridgeCommand::RouteConnection { net_name, from, to, options } => {
+                let mut req = StageRequest::from_options(Vec::new(), options.unwrap_or_default());
+                req.label = Some(format!("Route connection {net_name}"));
+                req.connection = Some(Connection { net_name, from, to });
+                self.run_stage(req, source).await.map(|_| ())
+            }
+            BridgeCommand::RefillZones { options } => self.refill_zones(options.unwrap_or_default(), source).await.map(|_| ()),
             BridgeCommand::LoadDemoBoard => {
                 self.load_demo(source);
                 Ok(())

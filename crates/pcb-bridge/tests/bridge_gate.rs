@@ -189,6 +189,7 @@ async fn mcp_route_reaches_websocket_clients_in_order() {
             "pcb_load_board",
             "pcb_move_footprint",
             "pcb_ripup_nets",
+            "pcb_route_connection",
             "pcb_run_route_stage",
             "pcb_suggest_placement"
         ]
@@ -264,8 +265,23 @@ async fn tools_and_commands_edit_the_board() {
     read_until(&mut ws, |e| matches!(e, BoardEvent::NetRippedUp { .. })).await;
     assert!(bridge.tool_error("pcb_ripup_nets", json!({ "nets": ["NOPE"] })).await.contains("unknown nets"));
 
-    // Move a footprint with auto_reroute: FootprintMoved, then a reroute stage.
+    // Route one airwire of it (SPEC 12.1).
     let board = DemoBoardGenerator::new().board();
+    let id = board.net_id(&net).unwrap();
+    let wire = pcb_core::compute_ratsnest(&board)[&id][0].clone();
+    let one = bridge
+        .tool(
+            "pcb_route_connection",
+            json!({ "net": net, "from_x": wire.from[0], "from_y": wire.from[1], "to_x": wire.to[0], "to_y": wire.to[1] }),
+        )
+        .await;
+    assert_eq!(one["routed_nets"], json!(1), "{one}");
+    read_until(&mut ws, |e| matches!(e, BoardEvent::StageCompleted { .. })).await;
+    assert!(bridge.tool_error("pcb_route_connection", json!({ "net": "NOPE", "from_x": 0, "from_y": 0, "to_x": 1, "to_y": 1 })).await.contains("unknown nets"));
+    bridge.tool("pcb_ripup_nets", json!({ "nets": [net] })).await;
+    read_until(&mut ws, |e| matches!(e, BoardEvent::NetRippedUp { .. })).await;
+
+    // Move a footprint with auto_reroute: FootprintMoved, then a reroute stage.
     let (reference, fp) = board
         .footprints
         .iter()

@@ -23,10 +23,11 @@ pub mod ratsnest;
 pub mod rules;
 pub mod spatial;
 pub mod transform;
+pub mod zonefill;
 
 pub use demo::DemoBoardGenerator;
 pub use events::{
-    BoardEvent, BridgeCommand, EventEnvelope, EventSource, RouteOptions, RouterStatus, Severity,
+    BoardEvent, BridgeCommand, Connection, EventEnvelope, EventSource, RouteOptions, RouterStatus, Severity,
     WsClientMessage,
     WsServerMessage,
 };
@@ -38,5 +39,5 @@ pub use model::{
     ZoneKeepout,
 };
 pub use ratsnest::{compute_ratsnest, Airwire};
-pub use rules::{DrcKind, DrcMarker, NetClass};
+pub use rules::{diff_pairs, DrcKind, DrcMarker, NetClass};
 pub use spatial::{SpatialIndex, SpatialItem};

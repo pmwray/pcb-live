@@ -44,6 +44,7 @@ pub fn layers_and_nets(ui: &mut Ui, st: &mut ViewerState) {
     ui.checkbox(&mut st.layers.show_annotations, "Annotations");
     ui.checkbox(&mut st.layers.show_grid, "Grid");
     ui.checkbox(&mut st.layers.show_drc, "DRC markers");
+    ui.checkbox(&mut st.layers.show_references, "References");
 
     ui.separator();
     ui.heading("Nets");
@@ -61,6 +62,10 @@ pub fn layers_and_nets(ui: &mut Ui, st: &mut ViewerState) {
         .iter()
         .filter(|(id, name)| **id != 0 && (filter.is_empty() || name.to_lowercase().contains(&filter)))
         .map(|(id, n)| (*id, n.clone()))
+        .collect();
+    let paired: std::collections::BTreeSet<NetId> = pcb_core::diff_pairs(&st.history.state().board, &st.router.net_classes)
+        .into_iter()
+        .flat_map(|(p, n)| [p, n])
         .collect();
     let rows: Vec<(NetId, String, NetStatus, f64, usize)> = nets
         .into_iter()
@@ -91,6 +96,7 @@ pub fn layers_and_nets(ui: &mut Ui, st: &mut ViewerState) {
                     badge(ui, txt, col);
                     let selected = st.selection.net == Some(*id);
                     let short = name.rsplit('/').next().unwrap_or(name);
+                    let short = if paired.contains(id) { format!("{short} ⇄") } else { short.to_string() };
                     if ui
                         .selectable_label(selected, short)
                         .on_hover_text(format!("{name}\n{len:.2} mm routed, {vias} vias"))
@@ -153,6 +159,22 @@ pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
             .clicked()
         {
             st.rip_up_selected(time);
+        }
+        if ui
+            .add_enabled(st.selection.net.is_some() && !st.router_running(), egui::Button::new("Route Selected Net"))
+            .on_hover_text("Reroute the selected net, keeping its tracks that are still good")
+            .clicked()
+        {
+            st.route_selected_net(time);
+        }
+        let can_fill = (embedded && st.has_pours() && !st.fill_running()) || st.bridge_connected();
+        let fill_label = if st.fill_running() { "Filling…" } else { "Refill Zones" };
+        if ui
+            .add_enabled(can_fill, egui::Button::new(fill_label))
+            .on_hover_text("Pour the copper zones again around the current tracks (KiCad's own fill replaces it when the sync daemon runs)")
+            .clicked()
+        {
+            st.refill_zones(time, true);
         }
     });
     if embedded && cfg!(target_arch = "wasm32") {
@@ -298,8 +320,8 @@ fn last_reroute(ui: &mut Ui, st: &mut ViewerState) {
 /// The editable net class table (SPEC 11.6).
 fn net_classes(ui: &mut Ui, classes: &mut Vec<NetClass>) {
     let mut remove = None;
-    egui::Grid::new("net-classes").num_columns(7).spacing([4.0, 3.0]).show(ui, |ui| {
-        for h in ["Name", "Pattern", "Width", "Clear.", "Via ⌀", "Drill", ""] {
+    egui::Grid::new("net-classes").num_columns(8).spacing([4.0, 3.0]).show(ui, |ui| {
+        for h in ["Name", "Pattern", "Width", "Clear.", "Via ⌀", "Drill", "Pair gap", ""] {
             ui.label(RichText::new(h).small().weak());
         }
         ui.end_row();
@@ -310,6 +332,13 @@ fn net_classes(ui: &mut Ui, classes: &mut Vec<NetClass>) {
             for v in [&mut c.trace_width_mm, &mut c.clearance_mm, &mut c.via_diameter_mm, &mut c.via_drill_mm] {
                 ui.add(egui::DragValue::new(v).speed(0.005).range(0.05..=5.0).max_decimals(3));
             }
+            ui.horizontal(|ui| {
+                let mut on = c.diff_pair_gap_mm.is_some();
+                let mut gap = c.diff_pair_gap_mm.unwrap_or(0.2);
+                ui.checkbox(&mut on, "").on_hover_text("Route nets of this class as differential pairs (D+/D-, _P/_N, ...) with this gap");
+                ui.add_enabled(on, egui::DragValue::new(&mut gap).speed(0.005).range(0.05..=5.0).max_decimals(3));
+                c.diff_pair_gap_mm = on.then_some(gap);
+            });
             if ui.small_button("✕").on_hover_text("Remove this class").clicked() {
                 remove = Some(i);
             }
@@ -409,9 +438,14 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
         let rows: Vec<String> = markers
             .iter()
             .map(|m| {
+                if m.kind == DrcKind::Unconnected {
+                    let pad = b.pads().find(|p| p.id == m.a).map_or("?".to_string(), |p| format!("{}.{}", p.footprint_ref, p.pad_number));
+                    return format!("Unconnected {} {pad} (plane)", net_of(m.a));
+                }
                 let kind = match m.kind {
                     DrcKind::Clearance => "Clearance",
                     DrcKind::Edge => "Edge",
+                    DrcKind::Unconnected => "Unconnected",
                 };
                 let other = m.b.map_or_else(|| "edge".to_string(), net_of);
                 format!(
@@ -477,9 +511,183 @@ fn suggestions_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
 fn inspector(ui: &mut Ui, st: &mut ViewerState) {
     let time = ui.input(|i| i.time);
     actions(ui, st, time);
+    airwire_section(ui, st, time);
     inspector_grid(ui, st);
+    pin_swaps_section(ui, st, time);
     suggestions_section(ui, st, time);
     drc_section(ui, st, time);
+}
+
+/// The clicked airwire and its Route button (SPEC 12.1).
+fn airwire_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
+    let Some((net, a, b)) = st.selection.airwire else { return };
+    let name = st.history.state().board.net_name(net).unwrap_or("?").to_string();
+    ui.label(format!(
+        "Airwire {name}: ({:.2}, {:.2}) → ({:.2}, {:.2}), {:.2} mm",
+        a[0],
+        a[1],
+        b[0],
+        b[1],
+        (b[0] - a[0]).hypot(b[1] - a[1])
+    ));
+    let can = !st.router_running() && (st.mode == SourceMode::Embedded || st.bridge_connected());
+    if ui.add_enabled(can, egui::Button::new("Route this connection")).on_hover_text("X; undo removes it again").clicked() {
+        st.route_connection(time);
+    }
+}
+
+/// The selected part's pin swap group and suggestions (SPEC 12.3).
+fn pin_swaps_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
+    let Some(r) = st.selection.footprint.clone() else { return };
+    if !st.history.state().board.footprints.contains_key(&r) {
+        return;
+    }
+    egui::CollapsingHeader::new("Pin swaps").id_salt("pin-swaps").default_open(false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Swappable pads");
+            ui.add(egui::TextEdit::singleline(&mut st.swap_group(&r).pads).hint_text("2-9, 11, GPIO*").desired_width(140.0))
+                .on_hover_text("Pad numbers, ranges and pin-function globs firmware can reassign");
+        });
+        ui.horizontal(|ui| {
+            if ui.button("Suggest swaps").clicked() {
+                st.suggest_swaps(time, &r);
+            }
+            let has = st.pin_swaps.as_ref().is_some_and(|(p, s)| *p == r && !s.is_empty());
+            if ui.add_enabled(has, egui::Button::new("Copy list")).clicked() {
+                ui.ctx().copy_text(st.swap_list_text());
+            }
+            if st.pin_swaps.is_some() && ui.button("Clear").clicked() {
+                st.pin_swaps = None;
+            }
+        });
+        let Some((p, swaps)) = &st.pin_swaps else { return };
+        if *p != r {
+            return;
+        }
+        if swaps.is_empty() {
+            ui.label(RichText::new("No swap shortens the wiring.").weak());
+            return;
+        }
+        let b = &st.history.state().board;
+        let net = |n: NetId| b.net_name(n).filter(|s| !s.is_empty()).map_or("(no net)".to_string(), |s| s.rsplit('/').next().unwrap_or(s).to_string());
+        for s in swaps {
+            ui.label(
+                RichText::new(format!(
+                    "pad {} ⇄ pad {}: {} ⇄ {}  −{:.1} mm, −{} crossings",
+                    s.pad_a,
+                    s.pad_b,
+                    net(s.net_a),
+                    net(s.net_b),
+                    s.wire_gain_mm,
+                    s.crossing_gain
+                ))
+                .monospace()
+                .size(11.0),
+            );
+        }
+        ui.label(RichText::new("Nothing changes on the board: make these in the schematic and the firmware pin map.").small().weak());
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Lengths (SPEC 12.4)
+
+pub fn lengths(ui: &mut Ui, st: &mut ViewerState) {
+    let sort_id = ui.id().with("lengths-sort");
+    let (col, desc): (u8, bool) = ui.data(|d| d.get_temp(sort_id)).unwrap_or((0, false));
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut st.lengths_filter).hint_text("Filter nets").desired_width(160.0));
+    });
+    let filter = st.lengths_filter.to_lowercase();
+    let mut rows = st.length_rows();
+
+    egui::CollapsingHeader::new(format!("Length groups ({})", st.length_groups.len())).id_salt("length-groups").default_open(true).show(ui, |ui| {
+        let mut remove = None;
+        egui::Grid::new("length-groups-grid").num_columns(6).spacing([6.0, 3.0]).striped(true).show(ui, |ui| {
+            for h in ["Name", "Nets", "Max skew", "Shortest", "Longest", ""] {
+                ui.label(RichText::new(h).small().weak());
+            }
+            ui.end_row();
+            for (i, g) in st.length_groups.iter_mut().enumerate() {
+                ui.add(egui::TextEdit::singleline(&mut g.name).desired_width(70.0));
+                ui.add(egui::TextEdit::singleline(&mut g.pattern).hint_text("/D*, /A?").desired_width(110.0))
+                    .on_hover_text("Comma-separated net-name globs");
+                ui.horizontal(|ui| {
+                    let mut on = g.max_skew_mm.is_some();
+                    let mut v = g.max_skew_mm.unwrap_or(1.0);
+                    ui.checkbox(&mut on, "");
+                    ui.add_enabled(on, egui::DragValue::new(&mut v).speed(0.05).range(0.0..=1000.0).suffix(" mm"));
+                    g.max_skew_mm = on.then_some(v);
+                });
+                let routed: Vec<f64> = rows.iter().filter(|r| g.matches(&r.name) && r.routed_mm > 0.0).map(|r| r.routed_mm).collect();
+                let n = rows.iter().filter(|r| g.matches(&r.name)).count();
+                if routed.is_empty() {
+                    ui.label(format!("{n} nets"));
+                    ui.label("—");
+                } else {
+                    let lo = routed.iter().copied().fold(f64::INFINITY, f64::min);
+                    let hi = routed.iter().copied().fold(0.0, f64::max);
+                    let skew = hi - lo;
+                    let over = g.max_skew_mm.is_some_and(|m| skew > m);
+                    ui.label(format!("{n} nets, {lo:.2} mm"));
+                    let text = RichText::new(format!("{hi:.2} mm (skew {skew:.2})"));
+                    ui.label(if over { text.color(Color32::from_rgb(240, 90, 90)) } else { text });
+                }
+                if ui.small_button("✕").clicked() {
+                    remove = Some(i);
+                }
+                ui.end_row();
+            }
+        });
+        if let Some(i) = remove {
+            st.length_groups.remove(i);
+        }
+        if ui.button("Add group").clicked() {
+            let n = st.length_groups.len() + 1;
+            st.length_groups.push(crate::finish::LengthGroup { name: format!("Group {n}"), ..Default::default() });
+        }
+    });
+
+    rows.retain(|r| filter.is_empty() || r.name.to_lowercase().contains(&filter));
+    rows.sort_by(|a, b| {
+        let o = match col {
+            1 => a.routed_mm.total_cmp(&b.routed_mm),
+            2 => a.vias.cmp(&b.vias),
+            3 => a.unrouted_mm.total_cmp(&b.unrouted_mm),
+            _ => a.name.cmp(&b.name),
+        };
+        if desc { o.reverse() } else { o }
+    });
+    let mut new_sort = None;
+    let mut clicked = None;
+    egui::ScrollArea::vertical().id_salt("lengths-list").auto_shrink([false, false]).show(ui, |ui| {
+        egui::Grid::new("lengths-grid").num_columns(4).striped(true).spacing([12.0, 2.0]).show(ui, |ui| {
+            for (i, h) in ["Net", "Routed", "Vias", "Unrouted"].iter().enumerate() {
+                let mark = if col as usize == i { if desc { " ▼" } else { " ▲" } } else { "" };
+                if ui.add(egui::Button::new(RichText::new(format!("{h}{mark}")).small().strong()).frame(false)).clicked() {
+                    new_sort = Some((i as u8, col as usize == i && !desc));
+                }
+            }
+            ui.end_row();
+            for r in &rows {
+                let short = r.name.rsplit('/').next().unwrap_or(&r.name);
+                if ui.selectable_label(st.selection.net == Some(r.net), short).on_hover_text(&r.name).clicked() {
+                    clicked = Some(r.net);
+                }
+                ui.label(RichText::new(format!("{:.2} mm", r.routed_mm)).monospace());
+                ui.label(RichText::new(r.vias.to_string()).monospace());
+                let un = RichText::new(if r.unrouted_mm > 0.0 { format!("{:.2} mm", r.unrouted_mm) } else { "—".into() }).monospace();
+                ui.label(if r.unrouted_mm > 0.0 { un.color(Color32::from_rgb(230, 170, 40)) } else { un.weak() });
+                ui.end_row();
+            }
+        });
+    });
+    if let Some(s) = new_sort {
+        ui.data_mut(|d| d.insert_temp(sort_id, s));
+    }
+    if let Some(n) = clicked {
+        st.selection = crate::state::Selection { net: Some(n), ..Default::default() };
+    }
 }
 
 fn inspector_grid(ui: &mut Ui, st: &mut ViewerState) {

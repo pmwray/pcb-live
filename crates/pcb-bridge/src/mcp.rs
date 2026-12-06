@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use pcb_core::{EventSource, LayerId, Severity};
+use pcb_core::{Connection, EventSource, LayerId, Severity};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
@@ -136,6 +136,15 @@ fn tool_list() -> Value {
                 "required": ["stage_id", "label", "nets", "trace_width_mm", "clearance_mm", "emit_wavefront"] }
         },
         {
+            "name": "pcb_route_connection",
+            "description": "Route one airwire of a net: from the net's copper group nearest (from_x, from_y) to the group nearest (to_x, to_y). Nothing is ripped up and the net's other airwires are left alone. Returns the stage metrics.",
+            "inputSchema": { "type": "object", "properties": {
+                "net": { "type": "string" },
+                "from_x": { "type": "number" }, "from_y": { "type": "number" },
+                "to_x": { "type": "number" }, "to_y": { "type": "number" } },
+                "required": ["net", "from_x", "from_y", "to_x", "to_y"] }
+        },
+        {
             "name": "pcb_ripup_nets",
             "description": "Remove all tracks and vias of the named nets (NetRippedUp per net).",
             "inputSchema": { "type": "object", "properties": { "nets": nets }, "required": ["nets"] }
@@ -235,6 +244,20 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
                 excluded_layers: layers_arg(args)?,
                 emit_wavefront: args.get("emit_wavefront").and_then(Value::as_bool).unwrap_or(false),
                 keep_valid_copper: args.get("keep_valid_copper").and_then(Value::as_bool),
+                ..Default::default()
+            };
+            let r = engine.run_stage(req, src).await?;
+            serde_json::to_value(r).map_err(|e| e.to_string())
+        }
+        "pcb_route_connection" => {
+            let net = str_arg(args, "net")?.to_string();
+            let req = StageRequest {
+                label: Some(format!("Route connection {net}")),
+                connection: Some(Connection {
+                    net_name: net,
+                    from: [num_arg(args, "from_x")?, num_arg(args, "from_y")?],
+                    to: [num_arg(args, "to_x")?, num_arg(args, "to_y")?],
+                }),
                 ..Default::default()
             };
             let r = engine.run_stage(req, src).await?;

@@ -33,6 +33,16 @@ old SWIG `pcbnew` bindings.
   footprints. An `ItemsLocked` from the viewer or Claude is written to KiCad
   as one commit, "pcb-live lock" or "pcb-live unlock". A rip-up never removes
   locked copper, in the bridge or in KiCad.
+- **Track edits in KiCad (SPEC 12.5).** Every 0.5 s, when no stage is
+  running and nothing is waiting to be written, the daemon reads KiCad's
+  tracks and vias and compares them with the last copy it saw or wrote. New,
+  deleted and changed items go to the bridge as `SegmentAdded`,
+  `SegmentRemoved`, `ViaPlaced` and `ViaRemoved` (a changed item keeps its
+  ID), and lock flips as `ItemsLocked`. Arc tracks go as their chords. A
+  track on a net the snapshot doesn't know makes the daemon send the whole
+  board again.
+- **Pin functions.** Pads carry KiCad's `pinfunction` when kipy exposes it
+  (the kipy of KiCad 10.0 doesn't yet, so it is empty).
 - **Zone refills.** After each commit, KiCad refills its zones. The daemon
   sends the new fills to the bridge as `ZonesRefilled`, so the ratsnest and
   the viewer show the copper as poured now. Turn this off with
@@ -44,6 +54,10 @@ old SWIG `pcbnew` bindings.
     poll's baseline before the next poll, so the move is never reported back.
   - Polls and commits take turns, so a poll never reads a commit that is
     only half done.
+  - Each commit and lock write re-reads KiCad's tracks and vias in the same
+    KiCad call, and that read becomes the copper poll's baseline. A copper
+    poll that started before a write is thrown away, so the daemon's own
+    writes are never reported back as edits.
 - **When KiCad is busy or refuses a write.** KiCad turns API calls away while
   it refills zones or runs DRC. The poll skips those moments, and writes are
   retried for up to 60 s. If KiCad refuses a write, the bridge and KiCad no
@@ -114,7 +128,8 @@ The tests use a mock KiCad (`MockPort`), so KiCad doesn't have to be running.
 
 ## Limits
 
-- Edits made in KiCad other than footprint moves aren't sent to the bridge
-  as they happen: new tracks, deleted tracks, edited zones. Footprints added,
-  deleted or flipped in KiCad make the daemon send the whole board again,
-  which picks those edits up too.
+- Zone edits made in KiCad aren't sent to the bridge as they happen.
+  Footprints added, deleted or flipped in KiCad make the daemon send the
+  whole board again, which picks those edits up too.
+- A track edit made in KiCad in the instant before the daemon writes a
+  commit is taken into the baseline by the re-read and not reported.

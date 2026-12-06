@@ -45,6 +45,7 @@ log = logging.getLogger("pcb-live.sync")
 SOURCE = "KiCad10Ipc"
 COMMIT_MESSAGE = "pcb-live route update"
 POLL_INTERVAL_S = 0.05
+COPPER_POLL_S = 0.5  # SPEC 12.5: KiCad's tracks and vias are compared this often
 MOVE_EPS_MM = 0.01
 ROT_EPS_DEG = 0.1
 DEFAULT_BRIDGE_URL = "ws://127.0.0.1:9420"
@@ -245,6 +246,7 @@ class RawPad:
     size: Point
     shape: str  # "Rect" | "Circle" | "Oval" | "RoundRect"
     layers: list[str]
+    pin_function: str = ""
 
 
 @dataclass
@@ -407,6 +409,10 @@ class KiCadPort(Protocol):
         """Refill every zone and return the zones as refilled."""
         ...
 
+    def read_copper(self) -> tuple[list[RawTrack], list[RawVia]]:
+        """KiCad's tracks and vias as they are now (SPEC 12.5)."""
+        ...
+
     def set_locked(self, uuids: list[str], locked: bool, message: str) -> None:
         """Lock or unlock tracks, vias and footprints in one commit."""
         ...
@@ -435,6 +441,9 @@ class BoardIndex:
     arc_chords: dict[str, list[NewTrack]] = field(default_factory=dict)
     # KiCad UUIDs of locked tracks and vias: a rip-up leaves them.
     locked: set[str] = field(default_factory=set)
+    # KiCad's tracks and vias as last seen or written: UUID -> signature
+    # (SPEC 12.5). The copper poll reports what differs from it.
+    copper: dict[str, tuple[Any, ...]] = field(default_factory=dict)
 
     def bind(self, item_id: int, uuid: str, net: str) -> None:
         self.uuid_to_id[uuid] = item_id
@@ -492,6 +501,7 @@ def build_snapshot(raw: RawBoard) -> tuple[dict[str, Any], BoardIndex]:
                 "rotation_deg": normalize_deg(p.rotation_deg),
                 "shape": p.shape if p.shape in _PAD_SHAPES else "Rect",
                 "layers": [j for j in (layer_to_json(n) for n in p.layers) if j is not None],
+                "pin_function": p.pin_function,
             })
         graphics = []
         for g in fp.graphics:
@@ -529,19 +539,8 @@ def build_snapshot(raw: RawBoard) -> tuple[dict[str, Any], BoardIndex]:
         net_id = idx.net_ids.get(t.net, 0)
         if t.locked:
             idx.locked.add(t.uuid)
-        if t.mid is None:
-            sid = item_id_from_uuid(t.uuid)
-            idx.bind(sid, t.uuid, t.net)
-            segments[str(sid)] = _segment(sid, t.uuid, net_id, layer, t.start, t.end, t.width, t.locked)
-            continue
-        pts = arc_points(t.start, t.mid, t.end)
-        chords = idx.arc_chords.setdefault(t.uuid, [])
-        for i, (a, b) in enumerate(zip(pts, pts[1:])):
-            sid = fnv1a64(f"{t.uuid}#chord{i}")
-            idx.id_to_uuid[sid] = t.uuid
-            idx.net_of[sid] = t.net
-            chords.append(NewTrack(sid, t.net, t.layer, a, b, t.width))
-            segments[str(sid)] = _segment(sid, None, net_id, layer, a, b, t.width, t.locked)
+        for seg in _track_segments(idx, t, item_id_from_uuid(t.uuid)):
+            segments[str(seg["id"])] = seg
 
     vias: dict[str, Any] = {}
     for v in raw.vias:
@@ -549,17 +548,8 @@ def build_snapshot(raw: RawBoard) -> tuple[dict[str, Any], BoardIndex]:
         idx.bind(vid, v.uuid, v.net)
         if v.locked:
             idx.locked.add(v.uuid)
-        vias[str(vid)] = {
-            "id": vid,
-            "kicad_uuid": v.uuid,
-            "net_id": idx.net_ids.get(v.net, 0),
-            "position": [v.position[0], v.position[1]],
-            "diameter_mm": v.diameter,
-            "drill_mm": v.drill,
-            "start_layer": layer_to_json(v.start_layer) or "FCu",
-            "end_layer": layer_to_json(v.end_layer) or "BCu",
-            "locked": v.locked,
-        }
+        vias[str(vid)] = _via_json(idx, v, vid)
+    idx.copper = copper_signatures(raw.tracks, raw.vias)
 
     zones = {str(z["id"]): z for z in zones_json(raw.zones, idx)}
 
@@ -573,6 +563,112 @@ def build_snapshot(raw: RawBoard) -> tuple[dict[str, Any], BoardIndex]:
         "zones": zones,
     }
     return snapshot, idx
+
+
+def _track_segments(idx: BoardIndex, t: RawTrack, sid: int) -> list[dict[str, Any]]:
+    """``TrackSegment`` JSON for one KiCad track (an arc as its chords),
+    bound in ``idx``. ``sid`` is the ID of a straight track."""
+    layer = layer_to_json(t.layer)
+    net_id = idx.net_ids.get(t.net, 0)
+    if t.mid is None:
+        idx.bind(sid, t.uuid, t.net)
+        return [_segment(sid, t.uuid, net_id, layer, t.start, t.end, t.width, t.locked)]
+    out = []
+    pts = arc_points(t.start, t.mid, t.end)
+    chords = idx.arc_chords.setdefault(t.uuid, [])
+    chords.clear()
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        cid = fnv1a64(f"{t.uuid}#chord{i}")
+        idx.id_to_uuid[cid] = t.uuid
+        idx.net_of[cid] = t.net
+        chords.append(NewTrack(cid, t.net, t.layer, a, b, t.width))
+        out.append(_segment(cid, None, net_id, layer, a, b, t.width, t.locked))
+    return out
+
+
+def _via_json(idx: BoardIndex, v: RawVia, vid: int) -> dict[str, Any]:
+    return {
+        "id": vid,
+        "kicad_uuid": v.uuid,
+        "net_id": idx.net_ids.get(v.net, 0),
+        "position": [v.position[0], v.position[1]],
+        "diameter_mm": v.diameter,
+        "drill_mm": v.drill,
+        "start_layer": layer_to_json(v.start_layer) or "FCu",
+        "end_layer": layer_to_json(v.end_layer) or "BCu",
+        "locked": v.locked,
+    }
+
+
+def _signature(item: RawTrack | RawVia) -> tuple[Any, ...]:
+    """Everything the bridge sees of a track or via, except its lock (last)."""
+    if isinstance(item, RawTrack):
+        return ("T", item.net, item.layer, item.start, item.end, item.width, item.mid, item.locked)
+    return ("V", item.net, item.position, item.diameter, item.drill, item.start_layer, item.end_layer, item.locked)
+
+
+def copper_signatures(tracks: Iterable[RawTrack], vias: Iterable[RawVia]) -> dict[str, tuple[Any, ...]]:
+    return {
+        **{t.uuid: _signature(t) for t in tracks if layer_to_json(t.layer) is not None},
+        **{v.uuid: _signature(v) for v in vias},
+    }
+
+
+def copper_events(idx: BoardIndex, tracks: list[RawTrack], vias: list[RawVia]) -> list[Any] | None:
+    """Events that bring the bridge from ``idx.copper`` to KiCad's copper
+    now (SPEC 12.5), updating ``idx``. ``None`` when an item is on a net the
+    snapshot does not know: send the whole board instead."""
+    known = set(idx.net_ids)
+    if any(t.net not in known for t in tracks) or any(v.net not in known for v in vias):
+        return None
+    now = copper_signatures(tracks, vias)
+    by_uuid: dict[str, RawTrack | RawVia] = {t.uuid: t for t in tracks}
+    by_uuid.update({v.uuid: v for v in vias})
+    events: list[Any] = []
+    locks: dict[bool, tuple[list[int], list[int]]] = {True: ([], []), False: ([], [])}
+
+    def ids_of(uuid: str, sig: tuple[Any, ...]) -> list[int]:
+        if sig[0] == "T" and sig[6] is not None:
+            return [c.id for c in idx.arc_chords.get(uuid, [])]
+        return [idx.uuid_to_id.get(uuid, item_id_from_uuid(uuid))]
+
+    for uuid, old in idx.copper.items():
+        new = now.get(uuid)
+        if new == old:
+            continue
+        ids = ids_of(uuid, old)
+        if new is not None and new[:-1] == old[:-1]:
+            # Only the lock changed.
+            segs, vs = locks[bool(new[-1])]
+            (segs if old[0] == "T" else vs).extend(ids)
+            continue
+        for i in ids:
+            events.append({"SegmentRemoved": {"segment_id": i}} if old[0] == "T" else {"ViaRemoved": {"via_id": i}})
+        if new is None:
+            for i in ids:
+                idx.unbind(i)
+            idx.arc_chords.pop(uuid, None)
+    for uuid, sig in now.items():
+        was = idx.copper.get(uuid)
+        if was == sig or (was is not None and sig[:-1] == was[:-1]):
+            continue
+        item = by_uuid[uuid]
+        keep = idx.uuid_to_id.get(uuid, item_id_from_uuid(uuid))
+        if isinstance(item, RawTrack):
+            if was is not None and was[6] is not None:
+                for c in idx.arc_chords.pop(uuid, []):
+                    idx.unbind(c.id)
+            events.extend({"SegmentAdded": s} for s in _track_segments(idx, item, keep))
+        else:
+            idx.bind(keep, uuid, item.net)
+            events.append({"ViaPlaced": _via_json(idx, item, keep)})
+    for uuid, sig in now.items():
+        (idx.locked.add if sig[-1] else idx.locked.discard)(uuid)
+    for locked, (segs, vs) in locks.items():
+        if segs or vs:
+            events.append({"ItemsLocked": {"segments": segs, "vias": vs, "footprints": [], "locked": locked}})
+    idx.copper = now
+    return events
 
 
 def zones_json(raw_zones: Iterable[RawZone], idx: BoardIndex) -> list[dict[str, Any]]:
@@ -737,6 +833,7 @@ class Stats:
     boards_sent: int = 0
     moves_applied: int = 0
     refills: int = 0
+    copper_edits_sent: int = 0
     bridge_errors: int = 0
     write_failures: int = 0
 
@@ -748,9 +845,15 @@ class SyncDaemon:
         poll_interval: float = POLL_INTERVAL_S,
         auto_reroute: bool = True,
         refill_zones: bool = True,
+        copper_interval: float = COPPER_POLL_S,
     ) -> None:
         self.port = port
         self.poll_interval = poll_interval
+        self.copper_interval = copper_interval
+        self._last_copper = 0.0
+        # Bumped by every write to KiCad's copper (and every board load): a
+        # copper poll that started before it is thrown away.
+        self._copper_gen = 0
         self.auto_reroute = auto_reroute
         self.refill = refill_zones
         self._ws: Connection | None = None
@@ -799,6 +902,7 @@ class SyncDaemon:
         raw = await self._call(self.port.read_board)
         snapshot, idx = build_snapshot(raw)
         self.idx = idx
+        self._copper_gen += 1
         self.buffer = RouteBuffer(idx)
         self._settling.clear()
         self._pending_reroute.clear()
@@ -859,10 +963,44 @@ class SyncDaemon:
             self.stats.reroutes_sent += 1
             log.info("reroute %d nets: %s", len(nets), ", ".join(nets))
 
+    def _copper_quiet(self) -> bool:
+        """No stage running and nothing waiting to be written."""
+        return self.live and not self._in_stage and not self._busy() and not self.buffer
+
+    async def poll_copper(self, ws: Connection) -> None:
+        """Send KiCad's track and via edits to the bridge (SPEC 12.5)."""
+        if not self._copper_quiet():
+            return
+        gen = self._copper_gen
+        try:
+            tracks, vias = await self._call(self.port.read_copper, patient=False)
+        except KiCadBusy:
+            return
+        except Exception as e:
+            if str(e) != self._last_poll_error:
+                log.warning("cannot read tracks from KiCad: %s", e)
+                self._last_poll_error = str(e)
+            return
+        if gen != self._copper_gen or not self._copper_quiet():
+            return  # a write (or a new stage) came in meanwhile
+        events = copper_events(self.idx, tracks, vias)
+        if events is None:
+            log.info("tracks on a new net in KiCad; resending the board")
+            await self.send_board(ws)
+            return
+        for ev in events:
+            await ws.send(self.publish(ev))
+        if events:
+            self.stats.copper_edits_sent += len(events)
+            log.info("sent %d track and via edits from KiCad", len(events))
+
     async def poll_loop(self, ws: Connection) -> None:
         while True:
             await asyncio.sleep(self.poll_interval)
             await self.poll_once(ws)
+            if time.monotonic() - self._last_copper >= self.copper_interval:
+                self._last_copper = time.monotonic()
+                await self.poll_copper(ws)
 
     # ---- bridge -> KiCad ---------------------------------------------
 
@@ -946,7 +1084,10 @@ class SyncDaemon:
     async def _flush_locks(self) -> None:
         locks, self._pending_locks = self._pending_locks, []
         for uuids, locked in locks:
-            await self._call(self.port.set_locked, uuids, locked, "pcb-live lock" if locked else "pcb-live unlock")
+            msg = "pcb-live lock" if locked else "pcb-live unlock"
+            self._copper_gen += 1
+            _, copper = await self._call(self._write_and_read, self.port.set_locked, uuids, locked, msg)
+            self._rebase(copper)
             log.info("%s %d items in KiCad", "locked" if locked else "unlocked", len(uuids))
 
     async def _flush_moves(self) -> bool:
@@ -969,16 +1110,44 @@ class SyncDaemon:
         changes = self.buffer.take()
         if changes.empty():
             return False
-        created = await self._call(self.port.apply, changes, COMMIT_MESSAGE)
+        self._copper_gen += 1
+        created, copper = await self._call(self._write_and_read, self.port.apply, changes, COMMIT_MESSAGE)
         nets = {t.id: t.net for t in changes.add_tracks} | {v.id: v.net for v in changes.add_vias}
         for item_id, uuid in created.items():
             self.idx.bind(item_id, uuid, nets.get(item_id, ""))
+        self._rebase(copper)
         self.stats.commits += 1
         log.info(
             "committed: %d nets ripped, %d removed, %d tracks, %d vias",
             len(changes.rip_nets), len(changes.remove_uuids), len(changes.add_tracks), len(changes.add_vias),
         )
         return True
+
+    def _write_and_read(
+        self, write: Callable[..., R], *args: Any
+    ) -> tuple[R, tuple[list[RawTrack], list[RawVia]]]:
+        """A write and the copper re-read after it, in one KiCad call, so
+        the copper poll never sees the write as an edit (SPEC 12.5)."""
+        out = write(*args)
+        # The write is done: retrying it would apply it twice, so only the
+        # read waits out a busy KiCad.
+        deadline = time.monotonic() + BUSY_TIMEOUT_S
+        while True:
+            try:
+                return out, self.port.read_copper()
+            except KiCadBusy:
+                if time.monotonic() > deadline:
+                    raise RuntimeError("KiCad stayed busy after a write") from None
+                time.sleep(BUSY_RETRY_S)
+
+    def _rebase(self, copper: tuple[list[RawTrack], list[RawVia]]) -> None:
+        tracks, vias = copper
+        self.idx.copper = copper_signatures(tracks, vias)
+        for t in tracks:
+            (self.idx.locked.add if t.locked else self.idx.locked.discard)(t.uuid)
+        for v in vias:
+            (self.idx.locked.add if v.locked else self.idx.locked.discard)(v.uuid)
+        self._copper_gen += 1
 
     async def _refill(self) -> None:
         """Refill KiCad's zones and send the new fills to the bridge."""
@@ -1091,7 +1260,7 @@ class KipyPort:
 
     @_busy_as_kicadbusy
     def read_board(self) -> RawBoard:
-        from kipy.board_types import ArcTrack, BoardArc, BoardCircle, BoardPolygon, BoardRectangle, BoardSegment
+        from kipy.board_types import BoardArc, BoardCircle, BoardPolygon, BoardRectangle, BoardSegment
         from kipy.proto.board.board_types_pb2 import BoardLayer, PadStackShape
         from kipy.util.board_layer import iter_copper_layers
 
@@ -1130,35 +1299,11 @@ class KipyPort:
                     size=self._mm(cu.size) if cu is not None else (0.0, 0.0),
                     shape=shapes.get(cu.shape, "Rect") if cu is not None else "Rect",
                     layers=[n for n in (self._layer(layer) for layer in ps.layers) if n not in absent],
+                    pin_function=_pin_function(pad),
                 ))
             rec.graphics = self._footprint_graphics(fp)
             raw.footprints.append(rec)
-        for t in b.get_tracks():
-            raw.tracks.append(RawTrack(
-                uuid=str(t.id.value),
-                net=str(t.net.name),
-                layer=self._layer(t.layer),
-                start=self._mm(t.start),
-                end=self._mm(t.end),
-                width=t.width / 1e6,
-                mid=self._mm(t.mid) if isinstance(t, ArcTrack) else None,
-                locked=_is_locked(t),
-            ))
-        for v in b.get_vias():
-            start, end = copper[0], copper[-1]
-            drill = v.padstack.drill
-            if drill.start_layer and drill.end_layer:  # BL_UNDEFINED is 0
-                start, end = self._layer(drill.start_layer), self._layer(drill.end_layer)
-            raw.vias.append(RawVia(
-                uuid=str(v.id.value),
-                net=str(v.net.name),
-                position=self._mm(v.position),
-                diameter=v.diameter / 1e6,
-                drill=v.drill_diameter / 1e6,
-                start_layer=start,
-                end_layer=end,
-                locked=_is_locked(v),
-            ))
+        raw.tracks, raw.vias = self._read_copper(copper)
         raw.zones = self._read_zones()
         for s in b.get_shapes():
             if s.layer != BoardLayer.BL_Edge_Cuts:
@@ -1179,6 +1324,44 @@ class KipyPort:
                     ring = self._poly(p.outline)
                     raw.edges.append(ring + ring[:1])
         return raw
+
+    @_busy_as_kicadbusy
+    def read_copper(self) -> tuple[list[RawTrack], list[RawVia]]:
+        return self._read_copper([self._layer(layer) for layer in _copper_stack(self.board)])
+
+    def _read_copper(self, copper: list[str]) -> tuple[list[RawTrack], list[RawVia]]:
+        from kipy.board_types import ArcTrack
+
+        b = self.board
+        tracks: list[RawTrack] = []
+        vias: list[RawVia] = []
+        for t in b.get_tracks():
+            tracks.append(RawTrack(
+                uuid=str(t.id.value),
+                net=str(t.net.name),
+                layer=self._layer(t.layer),
+                start=self._mm(t.start),
+                end=self._mm(t.end),
+                width=t.width / 1e6,
+                mid=self._mm(t.mid) if isinstance(t, ArcTrack) else None,
+                locked=_is_locked(t),
+            ))
+        for v in b.get_vias():
+            start, end = copper[0], copper[-1]
+            drill = v.padstack.drill
+            if drill.start_layer and drill.end_layer:  # BL_UNDEFINED is 0
+                start, end = self._layer(drill.start_layer), self._layer(drill.end_layer)
+            vias.append(RawVia(
+                uuid=str(v.id.value),
+                net=str(v.net.name),
+                position=self._mm(v.position),
+                diameter=v.diameter / 1e6,
+                drill=v.drill_diameter / 1e6,
+                start_layer=start,
+                end_layer=end,
+                locked=_is_locked(v),
+            ))
+        return tracks, vias
 
     def _read_zones(self) -> list[RawZone]:
         from kipy.proto.board.board_types_pb2 import ZoneType
@@ -1360,6 +1543,15 @@ def _is_locked(item: Any) -> bool:
 
     proto = getattr(item, "_proto", None)
     return proto is not None and getattr(proto, "locked", 0) == LockedState.LS_LOCKED
+
+
+def _pin_function(pad: Any) -> str:
+    """A pad's ``pinfunction``, where this kipy exposes it (SPEC 12.3)."""
+    for name in ("pin_function", "pinfunction"):
+        value = getattr(pad, name, None)
+        if isinstance(value, str):
+            return value
+    return ""
 
 
 def _set_locked(item: Any, locked: bool) -> None:

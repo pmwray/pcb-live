@@ -18,14 +18,17 @@ pub enum PanelId {
     LayersNets,
     RouterInspector,
     Timeline,
+    /// Routed lengths and length groups (SPEC 12.4).
+    Lengths,
 }
 
 impl PanelId {
-    const ALL: [PanelId; 4] = [
+    const ALL: [PanelId; 5] = [
         PanelId::Canvas,
         PanelId::LayersNets,
         PanelId::RouterInspector,
         PanelId::Timeline,
+        PanelId::Lengths,
     ];
 
     fn label(&self) -> String {
@@ -34,6 +37,7 @@ impl PanelId {
             PanelId::LayersNets => "Layers & Nets",
             PanelId::RouterInspector => "Router & Inspector",
             PanelId::Timeline => "Timeline & Agent Log",
+            PanelId::Lengths => "Lengths",
         }
         .to_string()
     }
@@ -61,7 +65,7 @@ fn default_layout() -> Layout<PanelId> {
             axis: SplitAxis::Vertical,
             size: SplitSize::FixedSecond(200.0),
             first: Box::new(upper),
-            second: tabs(PanelId::Timeline),
+            second: Box::new(Node::Tabs { panels: vec![PanelId::Timeline, PanelId::Lengths], active: 0 }),
         }),
         floating: Vec::new(),
     }
@@ -105,7 +109,7 @@ impl PcbLiveApp {
                         let placement = match p {
                             PanelId::LayersNets => Placement::Split(Zone::Left),
                             PanelId::RouterInspector => Placement::Split(Zone::Right),
-                            PanelId::Timeline => Placement::Split(Zone::Bottom),
+                            PanelId::Timeline | PanelId::Lengths => Placement::Split(Zone::Bottom),
                             PanelId::Canvas => Placement::Split(Zone::Center),
                         };
                         let action = match anchor {
@@ -155,6 +159,7 @@ impl eframe::App for PcbLiveApp {
                     PanelId::LayersNets => panels::layers_and_nets(ui, view),
                     PanelId::RouterInspector => panels::router_and_inspector(ui, view),
                     PanelId::Timeline => panels::timeline_and_log(ui, view),
+                    PanelId::Lengths => panels::lengths(ui, view),
                 },
             );
             for action in out.actions {

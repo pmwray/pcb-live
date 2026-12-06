@@ -42,6 +42,7 @@ class MockPort:
         self.refills = 0
         self.reads = 0
         self.lock_commits: list[tuple[list[str], bool, str]] = []
+        self.copper_reads = 0
         self._next = 0
 
     def read_board(self) -> sd.RawBoard:
@@ -96,6 +97,10 @@ class MockPort:
         for z in self.raw.zones:
             z.fills = {layer: [list(z.outline)] for layer in z.layers}
         return self.raw.zones
+
+    def read_copper(self) -> tuple[list[sd.RawTrack], list[sd.RawVia]]:
+        self.copper_reads += 1
+        return [replace(t) for t in self.raw.tracks], [replace(v) for v in self.raw.vias]
 
     def set_locked(self, uuids: list[str], locked: bool, message: str) -> None:
         self.lock_commits.append((list(uuids), locked, message))
@@ -277,7 +282,8 @@ async def until(cond: Callable[[], bool], timeout: float = 5.0) -> None:
 
 async def test_move_reroute_commit_round_trip_without_echo(mock_bridge: MockBridge) -> None:
     kicad = MockPort(two_part_board())
-    daemon = sd.SyncDaemon(kicad, poll_interval=0.01)
+    # The copper poll runs on every pass: the commit must not come back as edits.
+    daemon = sd.SyncDaemon(kicad, poll_interval=0.01, copper_interval=0.0)
     async with websockets.connect(mock_bridge.url) as ws:
         task = asyncio.create_task(daemon.run(ws))
         try:
@@ -321,6 +327,64 @@ async def test_move_reroute_commit_round_trip_without_echo(mock_bridge: MockBrid
     assert kicad.refills == 1
     assert daemon.stats.echoes_ignored == 3  # our BoardLoaded, FootprintMoved, ZonesRefilled
     assert daemon.stats.commits == 1
+    assert daemon.stats.copper_edits_sent == 0
+    assert kicad.copper_reads > 5
+
+
+def test_copper_diff_adds_removes_changes_and_locks() -> None:
+    raw = two_part_board()
+    raw.vias.append(sd.RawVia("uuid-via", "SIG", (5.0, 5.0), 0.6, 0.3))
+    raw.tracks.append(sd.RawTrack("uuid-arc", "SIG", "F.Cu", (0.0, 0.0), (2.0, 0.0), 0.2, mid=(1.0, 1.0)))
+    _, idx = sd.build_snapshot(raw)
+    chords = [c.id for c in idx.arc_chords["uuid-arc"]]
+    assert sd.copper_events(idx, raw.tracks, raw.vias) == []
+
+    old, via, arc = raw.tracks[0], raw.vias[0], raw.tracks[1]
+    moved = replace(old, end=(18.0, 10.0))
+    new = sd.RawTrack("uuid-new", "GND", "B.Cu", (1.0, 1.0), (2.0, 2.0), 0.3)
+    events = sd.copper_events(idx, [moved, new, arc], [replace(via, locked=True)])
+    assert events is not None
+    kinds = [next(iter(e)) for e in events]
+    old_id = sd.item_id_from_uuid("uuid-old-track")
+    # The changed track keeps its ID; the arc's chords go with it.
+    assert events[kinds.index("SegmentRemoved")] == {"SegmentRemoved": {"segment_id": old_id}}
+    added = [e["SegmentAdded"] for e in events if "SegmentAdded" in e]
+    assert [a["id"] for a in added] == [old_id, sd.item_id_from_uuid("uuid-new")]
+    assert added[0]["end"] == [18.0, 10.0] and added[1]["layer"] == "BCu"
+    assert {"ItemsLocked": {"segments": [], "vias": [sd.item_id_from_uuid("uuid-via")], "footprints": [], "locked": True}} in events
+    assert "uuid-via" in idx.locked
+
+    events = sd.copper_events(idx, [moved, new], [])
+    assert events is not None
+    removed = sorted(e["SegmentRemoved"]["segment_id"] for e in events if "SegmentRemoved" in e)
+    assert removed == sorted(chords)
+    assert {"ViaRemoved": {"via_id": sd.item_id_from_uuid("uuid-via")}} in events
+    assert "uuid-arc" not in idx.arc_chords
+    assert sd.copper_events(idx, [moved, new], []) == []
+    # A net the snapshot does not know: resend the board.
+    assert sd.copper_events(idx, [replace(new, net="NEW")], []) is None
+
+
+async def test_track_edits_in_kicad_reach_the_bridge(mock_bridge: MockBridge) -> None:
+    kicad = MockPort(two_part_board())
+    daemon = sd.SyncDaemon(kicad, poll_interval=0.01, copper_interval=0.0)
+    async with websockets.connect(mock_bridge.url) as ws:
+        task = asyncio.create_task(daemon.run(ws))
+        try:
+            await until(lambda: len(mock_bridge.kinds("BoardLoaded")) == 1)
+            kicad.raw.tracks.append(sd.RawTrack("uuid-user", "GND", "F.Cu", (11.0, 10.0), (21.0, 10.0), 0.25))
+            await until(lambda: len(mock_bridge.kinds("SegmentAdded")) == 1)
+            kicad.raw.tracks = [t for t in kicad.raw.tracks if t.uuid != "uuid-old-track"]
+            await until(lambda: len(mock_bridge.kinds("SegmentRemoved")) == 1)
+            reads = kicad.copper_reads
+            await until(lambda: kicad.copper_reads >= reads + 10)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    (seg,) = mock_bridge.kinds("SegmentAdded")
+    assert seg["id"] == sd.item_id_from_uuid("uuid-user") and seg["kicad_uuid"] == "uuid-user"
+    assert mock_bridge.kinds("SegmentRemoved") == [{"segment_id": sd.item_id_from_uuid("uuid-old-track")}]
+    assert kicad.commits == []  # the daemon's own edits are not written back
 
 
 async def test_bare_rip_up_is_committed_after_quiet(mock_bridge: MockBridge) -> None:

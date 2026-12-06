@@ -36,6 +36,8 @@ pub struct RouteConfig {
     /// Keep each net's copper that is still good, and route only what is
     /// missing (SPEC 11.8). Off: rip up every unlocked item of the net.
     pub keep_valid_copper: bool,
+    /// Route only this airwire (SPEC 12.1): nothing is ripped up or pruned.
+    pub connection: Option<pcb_core::Connection>,
 }
 
 /// The sizes one net routes with.
@@ -112,6 +114,7 @@ impl Default for RouteConfig {
             nets: None,
             net_classes: Vec::new(),
             keep_valid_copper: false,
+            connection: None,
         }
     }
 }

@@ -550,3 +550,63 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 - On the web, the default WebSocket URL is `ws://<page host>:9420` (the host the page was served from), not `127.0.0.1`.
 - `pcb-bridge --host 0.0.0.0` listens on every interface. The bridge has no authentication: only use it on a trusted network or a VPN such as Tailscale. The web viewer is served with `trunk serve --address 0.0.0.0` from `crates/pcb-viewer`.
 - Below 700 px of window width, the viewer starts with the side panels closed (they open from the View menu).
+
+
+## 12. Finishing Tools (after Section 11)
+
+As in Section 11, every frame and snapshot that was valid before still parses: new fields are `#[serde(default)]` and new events and commands are new enum variants.
+
+### 12.1 Route one connection
+- `RouteConfig` and the bridge's stage request gain `connection: Option<Connection { net_name, from: [f64; 2], to: [f64; 2] }>`. With it, the run routes only that net, and only the airwire from `from` to `to`. Nothing is ripped up or pruned. The search starts from the connected group of the net's pads and copper nearest `from` and ends on the group nearest `to`. The other groups are left alone. The run counts one routed net when the two groups are joined.
+- New command `RouteConnection { net_name, from, to, options }`, and a new MCP tool `pcb_route_connection { net, from_x, from_y, to_x, to_y }` (eight tools in total).
+- Viewer: an airwire can be clicked. It is selected (drawn thick, with its net selected), and **X** or the Inspector's **Route this connection** button routes it, in embedded mode or on the bridge. **Route selected net** in the Router panel reroutes the selected net with `keep_valid_copper`.
+- **Undo for routing.** When a stage the viewer started with Route this connection completes, the undo stack (11.2) gets one entry holding the segments and vias the stage added. Undo publishes `SegmentRemoved`/`ViaRemoved` for them; redo publishes them again with the same IDs. Undo of a route is skipped (and dropped) if any of its items is already gone.
+
+### 12.2 Differential pairs
+- `NetClass` gains `#[serde(default)] diff_pair_gap_mm: Option<f64>`. Two nets of such a class are a pair when their names, case-insensitively, are equal apart from a suffix pair `+`/`-`, `_P`/`_N`, `P`/`N`, `DP`/`DM`, or `D+`/`D-` (`pcb_core::rules::diff_pairs`). The first of each pair is P.
+- When both nets of a pair are in a run, they are routed together, before the other nets:
+  - Pairs are routed only when each net has exactly two pads and no kept copper. The ends are the midpoints of the P pad and the N pad nearest it. From each end the pair first leads out square to the line through its two pads, towards the other end, by the larger pad's half-size + clearance + w + gap, so neither track sweeps past its partner's pad; the centre-line search runs between the two lead-out points.
+  - A centre line is routed between the ends on a map built with P and N as one net, a track width of `2w + gap` and a via diameter of `2s + via diameter`, where `s = max((w + gap) / 2, (via diameter + clearance) / 2)`.
+  - The centre line is offset by `±(w + gap)/2` (vias by `±s`) to give the P and N tracks, with mitred corners. Short stubs join each pad centre to its offset track.
+  - P keeps the side its first pad is on. The offsets and stubs are not searched, so before anything is committed they are checked for clearance against the board. If P's side is not the same at both ends (the pair would have to cross), the centre line cannot be routed, or the check fails, the two nets are routed separately and an annotation says `routed uncoupled: <reason>`.
+- The viewer's net class table gains a **Pair gap** column (empty: not a pair class). The Nets list marks paired nets with `⇄`.
+
+### 12.3 Pin swap suggestions
+- `Pad` gains `#[serde(default)] pin_function: String` (KiCad's `pinfunction`; the parser reads it, the writer writes it and the sync daemon fills it when kipy gives it).
+- A **swap group** is a footprint reference and a list of pads that firmware can reassign: pad numbers and ranges (`2-9, 11, 14-20`) and/or pin-function globs (`GPIO*`). The groups are kept in the viewer (persisted), edited in the Inspector's **Pin swaps** section for the selected part.
+- `pcb_core::placement::suggest_pin_swaps(board, reference, pads, max) -> Vec<PinSwap { pad_a, pad_b, net_a, net_b, wire_gain_mm, crossing_gain }>`: repeated greedy improvement. Each round it tries every pair of group pads where at least one has a signal net (an unconnected pad can take a net). It applies the swap that lowers `wire_mm + 2 mm × crossings` (the placement score, 11.4) the most, and stops when no swap helps or after `max` swaps. Power nets, plane nets and pads with tracks or vias on them are not moved.
+- Viewer: **Suggest swaps** lists the swaps with their gains and draws each as a cyan double arrow between the two pads. Nothing changes on the board: the swaps belong in the schematic and the firmware pin map. **Copy list** copies them as text (`U201 pad 12 (GPIO7) ⇄ pad 15 (GPIO10): /A3 ⇄ /D5`).
+
+### 12.4 Length report
+- A new dock panel **Lengths** (a tab beside Timeline) has a row per net: routed track length, via count, and the airwire length still unrouted. It can be sorted by any column and filtered by name.
+- **Length groups** (persisted): a name and a comma-separated list of net-name globs, as for net classes. Each group shows its nets, its shortest and longest routed length, and the skew (longest − shortest), in red when the skew is over the group's limit (optional, mm). Clicking a net selects it.
+
+### 12.5 Track edits in KiCad reach the bridge
+- The sync daemon reads KiCad's tracks and vias every 0.5 s (`KiCadPort.read_copper()`), when no stage is in progress and nothing is waiting to be written. It compares them with its baseline:
+  - a new track or via → `SegmentAdded`/`ViaPlaced`;
+  - a deleted one → `SegmentRemoved`/`ViaRemoved`;
+  - a changed one → removed then added, with the same ID;
+  - a changed lock flag → `ItemsLocked`.
+- Arc tracks are added and removed as their chords, as in the snapshot. Events go out with source `KiCad10Ipc`, so the daemon ignores them when they come back.
+- The baseline is replaced whenever the daemon writes to KiCad (route commits and locks): the write and the re-read happen in one KiCad call, and a poll that started before a write is thrown away. So the daemon never reports its own writes back.
+
+### 12.6 Zone refill without KiCad
+- `pcb_core::zonefill::refill(board, cfg: &FillConfig) -> Vec<Zone>` refills every copper zone (not keep-outs):
+  - It works on a raster of `grid_mm` (default 0.1 mm) cells inside the zone outline.
+  - It removes cells closer than the clearance to another net's copper on that layer (the larger of `clearance_mm` and that net's class clearance), closer than `edge_clearance_mm` to the board outline, or inside a keep-out that forbids pours.
+  - It drops islands that touch no copper of the zone's net. The net's own pads join the pour solidly (no thermal spokes).
+  - It traces the result into polygons with holes, joined by slits as KiCad's fills are. The result is an approximation; KiCad's own fill replaces it whenever the sync daemon refills.
+- Embedded viewer: after each completed stage and each move gesture, the board's zones are refilled (worker thread natively, inline on the web) and published as `ZonesRefilled`. The **Refill zones** button in the Router panel does it by hand.
+- Bridge: after each stage it runs, and on the new `RefillZones` command, unless its board was loaded by the sync daemon (`BoardLoaded` source `KiCad10Ipc`), which refills in KiCad instead.
+
+### 12.7 Plane connection check
+- `pcb_core::ratsnest::plane_report(board) -> Vec<(NetId, ItemId)>`: for each net with a filled zone, the pads that are not in the same connected island as the net's largest fill (by bounding-box area).
+- `DrcKind` gains `Unconnected`. `drc::check_board` adds one `Unconnected` marker per such pad (`a` the pad, `b` none, at the pad centre), so they appear in DRC reports and counts.
+- Viewer: Unconnected markers are drawn as orange rings, and the DRC list shows them as `Unconnected GND U5.3 (plane)`.
+
+### 12.8 Reference designators
+- Each footprint's reference is drawn at the centre of its box (the pads and drawings), the way KiCad draws `${REFERENCE}` on the fab layer. Its height is 40% of the box's smaller side, at most 1.5 mm and at least 6 px on screen (hidden below that). It uses the colour of its side's fab layer, bright for the active side. A **References** row in the Layers panel shows or hides them (default on).
+
+### 12.9 Measure tool
+- **Measure** (toolbar toggle, key **M**): the first click sets point A and the second sets B. Each click snaps to the centre of the pad or via under the pointer, else to the grid when grid snap is on. The canvas shows a ruler line and `Δx 1.250  Δy 0.400  d 1.312 mm  17.7°`.
+- When both clicks hit copper items of different nets, the edge-to-edge gap between them is shown too (`gap 0.142 mm`, from `pcb_router::drc::item_gap`). A third click starts a new measurement; Esc or M ends the tool.

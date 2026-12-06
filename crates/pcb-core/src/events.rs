@@ -239,6 +239,15 @@ pub struct RouteOptions {
     pub keep_valid_copper: Option<bool>,
 }
 
+/// One airwire to route (SPEC 12.1): the run joins the net's group of
+/// pads and copper nearest `from` to the group nearest `to`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Connection {
+    pub net_name: String,
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+}
+
 /// Commands to `pcb-bridge`. The first three are SPEC 9.4; the rest and
 /// `RerouteNets::options` are the amendment in SPEC 10 (older clients'
 /// frames still parse).
@@ -264,6 +273,19 @@ pub enum BridgeCommand {
     SetWavefrontInterval { interval: usize },
     /// Check the whole board and publish `DrcReported` (SPEC 11.9).
     RunDrc {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options: Option<RouteOptions>,
+    },
+    /// Route one airwire of a net (SPEC 12.1).
+    RouteConnection {
+        net_name: String,
+        from: [f64; 2],
+        to: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options: Option<RouteOptions>,
+    },
+    /// Refill the board's zones and publish `ZonesRefilled` (SPEC 12.6).
+    RefillZones {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         options: Option<RouteOptions>,
     },

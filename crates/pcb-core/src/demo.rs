@@ -112,6 +112,7 @@ fn footprint(
                     LayerId::from_kicad_name("F.Paste").unwrap(),
                 ]
             },
+            pin_function: String::new(),
         })
         .collect::<Vec<_>>();
     let graphics = outlines(&pads);

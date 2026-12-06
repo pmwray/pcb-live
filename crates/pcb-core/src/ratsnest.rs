@@ -193,6 +193,46 @@ impl UnionFind {
 
 /// Connected islands of one net, each as its anchor points.
 fn islands(items: &[NetItem]) -> Vec<Vec<[f64; 2]>> {
+    let roots = island_roots(items);
+    let mut groups: BTreeMap<usize, Vec<[f64; 2]>> = BTreeMap::new();
+    for (i, it) in items.iter().enumerate() {
+        it.anchors(groups.entry(roots[i]).or_default());
+    }
+    // A fill reaching nothing has no anchors and is not an island.
+    groups.into_values().filter(|g| !g.is_empty()).collect()
+}
+
+/// For each plane net (one with a filled zone), the pads that are not in
+/// the island of its largest fill, by bounding-box area (SPEC 12.7).
+pub fn plane_report(board: &BoardSnapshot) -> Vec<(NetId, crate::model::ItemId)> {
+    let planes: BTreeSet<NetId> = board
+        .zones
+        .values()
+        .filter(|z| z.keepout.is_none() && z.net_id != 0 && z.filled.iter().any(|p| p.len() >= 3))
+        .map(|z| z.net_id)
+        .collect();
+    let mut out = Vec::new();
+    for (net, items) in bucket(board, Some(&planes)) {
+        let roots = island_roots(&items);
+        let area = |it: &NetItem| match it {
+            NetItem::Fill(f) => (f.hi[0] - f.lo[0]) * (f.hi[1] - f.lo[1]),
+            _ => -1.0,
+        };
+        let Some(main) = (0..items.len()).max_by(|a, b| area(&items[*a]).total_cmp(&area(&items[*b]))) else { continue };
+        let plane = roots[main];
+        for (i, it) in items.iter().enumerate() {
+            if let NetItem::Pad(p) = it {
+                if roots[i] != plane {
+                    out.push((net, p.id));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Union-find root of each item's island.
+fn island_roots(items: &[NetItem]) -> Vec<usize> {
     let n = items.len();
     let mut uf = UnionFind::new(n);
     if n <= 64 {
@@ -230,13 +270,7 @@ fn islands(items: &[NetItem]) -> Vec<Vec<[f64; 2]>> {
             }
         }
     }
-    let mut groups: BTreeMap<usize, Vec<[f64; 2]>> = BTreeMap::new();
-    for (i, it) in items.iter().enumerate() {
-        let root = uf.find(i);
-        it.anchors(groups.entry(root).or_default());
-    }
-    // A fill reaching nothing has no anchors and is not an island.
-    groups.into_values().filter(|g| !g.is_empty()).collect()
+    (0..n).map(|i| uf.find(i)).collect()
 }
 
 /// Closest anchor pair between two islands.

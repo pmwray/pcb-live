@@ -32,6 +32,7 @@ fn net_classes_set_track_width_and_the_report_is_clean() {
         clearance_mm: 0.2,
         via_diameter_mm: 0.7,
         via_drill_mm: 0.35,
+        diff_pair_gap_mm: None,
     };
     let cfg = RouteConfig { net_classes: vec![class.clone()], ..RouteConfig::default() };
     let h = routed_history(cfg.clone());

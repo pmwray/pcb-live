@@ -182,7 +182,38 @@ pub fn check_board(board: &BoardSnapshot, cfg: &RouteConfig) -> Vec<DrcMarker> {
             }
         }
     }
+    // Plane-net pads the plane does not reach (SPEC 12.7).
+    let pads: HashMap<ItemId, &Pad> = board.pads().map(|p| (p.id, p)).collect();
+    for (_, id) in pcb_core::ratsnest::plane_report(board) {
+        if let Some(p) = pads.get(&id) {
+            let layer = p.copper_layers().next().unwrap_or(LayerId::FCu);
+            out.push(DrcMarker { kind: DrcKind::Unconnected, a: id, b: None, layer, at: p.position, gap_mm: 0.0, required_mm: 0.0 });
+        }
+    }
     out
+}
+
+/// Edge-to-edge gap between two copper items (tracks, vias or pads), for
+/// the viewer's measure tool (SPEC 12.9). `None` if either is unknown.
+pub fn item_gap(board: &BoardSnapshot, a: ItemId, b: ItemId) -> Option<f64> {
+    let items = board_items(board);
+    let find = |id: ItemId| items.iter().find(|i| i.id == id);
+    let (x, y) = (find(a)?, find(b)?);
+    Some(match (&x.shape, &y.shape) {
+        (Shape::Pad(p), Shape::Pad(q)) => {
+            // Each pad's outline edges against the other pad.
+            let edges = |p: &Pad| -> Vec<([f64; 2], [f64; 2])> {
+                let (hx, hy) = (p.size_mm[0] / 2.0, p.size_mm[1] / 2.0);
+                let c = [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]]
+                    .map(|l| pcb_core::transform::local_to_board(p.position, p.rotation_deg, l));
+                (0..4).map(|k| (c[k], c[(k + 1) % 4])).collect()
+            };
+            let d1 = edges(q).iter().map(|(s, e)| pad_segment_distance(p, *s, *e)).fold(f64::INFINITY, f64::min);
+            let d2 = edges(p).iter().map(|(s, e)| pad_segment_distance(q, *s, *e)).fold(f64::INFINITY, f64::min);
+            d1.min(d2)
+        }
+        (s, t) => gap(s, t).max(0.0),
+    })
 }
 
 /// A point between two shapes, for placing a marker.

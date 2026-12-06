@@ -282,6 +282,9 @@ pub struct Pad {
     pub rotation_deg: f64, // Computed board-space absolute angle
     pub shape: PadShape,
     pub layers: Vec<LayerId>,
+    /// KiCad's `pinfunction` (the symbol pin's name), if known.
+    #[serde(default)]
+    pub pin_function: String,
 }
 
 impl Pad {

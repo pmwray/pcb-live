@@ -134,6 +134,8 @@ pub struct LayerView {
     pub show_grid: bool,
     /// DRC markers (SPEC 11.9).
     pub show_drc: bool,
+    /// Reference designators on parts (SPEC 12.8).
+    pub show_references: bool,
 }
 
 impl Default for LayerView {
@@ -147,6 +149,7 @@ impl Default for LayerView {
             show_annotations: true,
             show_grid: true,
             show_drc: true,
+            show_references: true,
         }
     }
 }
@@ -182,6 +185,8 @@ pub struct Selection {
     /// Every selected part, the primary one included (SPEC 11.3).
     pub footprints: BTreeSet<String>,
     pub annotation: Option<String>,
+    /// A clicked airwire: its net and ends (SPEC 12.1).
+    pub airwire: Option<(NetId, [f64; 2], [f64; 2])>,
 }
 
 /// Where a part sits: origin, rotation and side.
@@ -209,6 +214,14 @@ impl Pose {
 #[derive(Clone, Debug, PartialEq)]
 pub struct MoveRecord {
     pub parts: Vec<(String, Pose, Pose)>,
+}
+
+/// One undoable action: a gesture moving parts, or a routed connection
+/// (SPEC 11.2, 12.1).
+#[derive(Clone, Debug, PartialEq)]
+pub enum UndoEntry {
+    Move(MoveRecord),
+    Route(crate::finish::RouteRecord),
 }
 
 pub const UNDO_LIMIT: usize = 100;
@@ -460,8 +473,8 @@ pub struct ViewerState {
     pub log_scroll_to_cursor: bool,
     /// The parts being dragged, if any.
     pub drag: Option<GroupDrag>,
-    pub undo: Vec<MoveRecord>,
-    pub redo: Vec<MoveRecord>,
+    pub undo: Vec<UndoEntry>,
+    pub redo: Vec<UndoEntry>,
     /// The `loaded_seq` the undo stacks belong to.
     undo_loaded: Option<u64>,
     /// Let moves with placement issues through, with a warning.
@@ -479,6 +492,21 @@ pub struct ViewerState {
     pub box_start: Option<[f64; 2]>,
     /// Bring this box into view on the next frame.
     pub focus: Option<Focus>,
+    /// A "Route connection" this viewer asked for, not yet started.
+    pub(crate) awaiting_route_undo: bool,
+    /// The running "Route connection" stage and the copper it has added.
+    pub(crate) route_capture: Option<(String, crate::finish::RouteRecord)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fill_job: Option<std::sync::mpsc::Receiver<Vec<pcb_core::Zone>>>,
+    /// Pin swap groups, one per part (SPEC 12.3).
+    pub swap_groups: Vec<crate::finish::SwapGroup>,
+    /// The last swap suggestions: the part and its swaps.
+    pub pin_swaps: Option<(String, Vec<placement::PinSwap>)>,
+    /// Length groups (SPEC 12.4).
+    pub length_groups: Vec<crate::finish::LengthGroup>,
+    pub lengths_filter: String,
+    /// The measure tool, while on (SPEC 12.9).
+    pub measure: Option<crate::finish::Measure>,
 }
 
 /// Persisted part of the viewer state.
@@ -489,6 +517,10 @@ pub struct Persisted {
     pub router: Option<RouterParams>,
     pub grid_snap: Option<bool>,
     pub allow_overlaps: Option<bool>,
+    #[serde(default)]
+    pub swap_groups: Option<Vec<crate::finish::SwapGroup>>,
+    #[serde(default)]
+    pub length_groups: Option<Vec<crate::finish::LengthGroup>>,
 }
 
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:9420";
@@ -549,6 +581,15 @@ impl ViewerState {
             hover_net: None,
             box_start: None,
             focus: None,
+            awaiting_route_undo: false,
+            route_capture: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            fill_job: None,
+            swap_groups: p.swap_groups.unwrap_or_default(),
+            pin_swaps: None,
+            length_groups: p.length_groups.unwrap_or_default(),
+            lengths_filter: String::new(),
+            measure: None,
         };
         s.start_demo(0.0);
         s
@@ -561,6 +602,8 @@ impl ViewerState {
             router: Some(self.router.clone()),
             grid_snap: Some(self.grid_snap),
             allow_overlaps: Some(self.allow_overlaps),
+            swap_groups: Some(self.swap_groups.iter().filter(|g| !g.pads.trim().is_empty()).cloned().collect()),
+            length_groups: Some(self.length_groups.clone()),
         }
     }
 
@@ -590,6 +633,7 @@ impl ViewerState {
             self.history.follow_live();
         }
         self.sync_undo();
+        self.track_route_undo();
     }
 
     fn reset_board_state(&mut self) {
@@ -601,6 +645,9 @@ impl ViewerState {
         self.undo_loaded = None;
         self.score_cache = None;
         self.report_cache = None;
+        self.awaiting_route_undo = false;
+        self.route_capture = None;
+        self.pin_swaps = None;
     }
 
     /// Reset to the demo board and route it: natively with the embedded
@@ -662,6 +709,7 @@ impl ViewerState {
             SourceMode::Embedded => {
                 self.pump_router(time, dt);
                 self.pump_drc(time);
+                self.pump_fill(time);
                 let due = self.demo.poll(dt);
                 for e in due {
                     self.publish(time, EventSource::DemoGenerator, e);
@@ -731,7 +779,7 @@ impl ViewerState {
         match self.mode {
             SourceMode::Embedded => {
                 #[cfg(not(target_arch = "wasm32"))]
-                self.spawn_router(time, None, false);
+                self.spawn_router(time, None, false, None);
                 #[cfg(target_arch = "wasm32")]
                 {
                     let _ = time;
@@ -750,16 +798,29 @@ impl ViewerState {
         }
     }
 
+    /// Start the embedded router on `nets` (all unfinished: `None`), or on
+    /// one airwire (`connection`, SPEC 12.1).
     #[cfg(not(target_arch = "wasm32"))]
-    fn spawn_router(&mut self, time: f64, nets: Option<BTreeSet<NetId>>, keep_valid_copper: bool) {
+    pub(crate) fn spawn_router(
+        &mut self,
+        time: f64,
+        nets: Option<BTreeSet<NetId>>,
+        keep_valid_copper: bool,
+        connection: Option<pcb_core::Connection>,
+    ) {
         self.stop_router();
         self.route_runs += 1;
         let board = self.history.head().board.clone();
+        let label = match &connection {
+            Some(c) => format!("{} {}", crate::finish::ROUTE_CONNECTION_LABEL, c.net_name),
+            None => "Embedded router (rust_router)".into(),
+        };
         let cfg = pcb_router::RouteConfig {
             stage_id: format!("embedded-route-{}-{}", self.history.latest_seq(), self.route_runs),
-            label: "Embedded router (rust_router)".into(),
+            label,
             nets: nets.as_ref().map(|n| n.iter().copied().collect()),
             keep_valid_copper,
+            connection,
             ..self.router.route_config()
         };
         self.control = pcb_router::RouterControl::new();
@@ -819,6 +880,8 @@ impl ViewerState {
             if done {
                 self.live = None;
                 self.route_status.running = false;
+                // SPEC 12.6: pours follow the new copper.
+                self.refill_zones(time, false);
             }
         }
     }
@@ -1141,11 +1204,7 @@ impl ViewerState {
     pub fn move_parts(&mut self, time: f64, moves: Vec<(String, Pose)>) -> bool {
         match self.apply_moves(time, moves, true) {
             Some(rec) => {
-                self.undo.push(rec);
-                if self.undo.len() > UNDO_LIMIT {
-                    self.undo.remove(0);
-                }
-                self.redo.clear();
+                self.push_undo(UndoEntry::Move(rec));
                 true
             }
             None => false,
@@ -1160,26 +1219,46 @@ impl ViewerState {
         !self.redo.is_empty() && self.can_move_parts()
     }
 
-    /// Put the parts of the last gesture back where they were.
+    /// Put the parts of the last gesture back where they were, or take a
+    /// routed connection out again. A route whose copper has partly gone
+    /// is dropped instead.
     pub fn undo(&mut self, time: f64) {
-        if !self.can_move_parts() {
+        if !self.can_move_parts() || self.router_running() {
             return;
         }
-        let Some(rec) = self.undo.pop() else { return };
-        let back = rec.parts.iter().map(|(r, from, _)| (r.clone(), *from)).collect();
-        self.apply_moves(time, back, false);
-        self.redo.push(rec);
+        let Some(e) = self.undo.pop() else { return };
+        match &e {
+            UndoEntry::Move(rec) => {
+                let back = rec.parts.iter().map(|(r, from, _)| (r.clone(), *from)).collect();
+                self.apply_moves(time, back, false);
+            }
+            UndoEntry::Route(rec) => {
+                if !self.undo_route(time, rec) {
+                    return;
+                }
+            }
+        }
+        self.redo.push(e);
     }
 
-    /// Make the last undone gesture again.
+    /// Make the last undone action again.
     pub fn redo(&mut self, time: f64) {
-        if !self.can_move_parts() {
+        if !self.can_move_parts() || self.router_running() {
             return;
         }
-        let Some(rec) = self.redo.pop() else { return };
-        let again = rec.parts.iter().map(|(r, _, to)| (r.clone(), *to)).collect();
-        self.apply_moves(time, again, false);
-        self.undo.push(rec);
+        let Some(e) = self.redo.pop() else { return };
+        match &e {
+            UndoEntry::Move(rec) => {
+                let again = rec.parts.iter().map(|(r, _, to)| (r.clone(), *to)).collect();
+                self.apply_moves(time, again, false);
+            }
+            UndoEntry::Route(rec) => {
+                if !self.redo_route(time, rec) {
+                    return;
+                }
+            }
+        }
+        self.undo.push(e);
     }
 
     /// Clear the undo stacks when a different board is loaded.
@@ -1279,6 +1358,9 @@ impl ViewerState {
     fn reroute_moved(&mut self, time: f64, nets: BTreeMap<NetId, String>, what: &str) {
         if nets.is_empty() {
             self.notice(time, format!("Moved {what}; no signal nets to reroute"), false);
+            if self.mode == SourceMode::Embedded {
+                self.refill_zones(time, false);
+            }
             return;
         }
         let keep = self.router.keep_valid_copper;
@@ -1294,10 +1376,13 @@ impl ViewerState {
                         Some(Some(prev)) => Some(prev.union(&mine).copied().collect()),
                         None => Some(mine),
                     };
-                    self.spawn_router(time, merged, keep);
+                    self.spawn_router(time, merged, keep, None);
                 }
                 #[cfg(target_arch = "wasm32")]
-                let _ = (time, keep);
+                {
+                    let _ = keep;
+                    self.refill_zones(time, false);
+                }
             }
             SourceMode::Remote => {
                 let mut options = self.router.to_options();

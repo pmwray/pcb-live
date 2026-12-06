@@ -1,8 +1,9 @@
-//! Net classes (SPEC 11.6) and DRC markers (SPEC 11.9).
+//! Net classes (SPEC 11.6), differential pairs (SPEC 12.2) and DRC
+//! markers (SPEC 11.9).
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{is_power_net_name, ItemId, LayerId};
+use crate::model::{is_power_net_name, BoardSnapshot, ItemId, LayerId, NetId};
 
 /// Routing sizes for the nets a pattern matches.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -16,6 +17,10 @@ pub struct NetClass {
     pub clearance_mm: f64,
     pub via_diameter_mm: f64,
     pub via_drill_mm: f64,
+    /// Gap between the two tracks of a differential pair in this class;
+    /// `None`: the class has no pairs (SPEC 12.2).
+    #[serde(default)]
+    pub diff_pair_gap_mm: Option<f64>,
 }
 
 impl NetClass {
@@ -28,6 +33,7 @@ impl NetClass {
             clearance_mm: 0.2,
             via_diameter_mm: 0.8,
             via_drill_mm: 0.4,
+            diff_pair_gap_mm: None,
         }]
     }
 
@@ -46,6 +52,57 @@ impl NetClass {
     pub fn find<'a>(classes: &'a [NetClass], net_name: &str) -> Option<&'a NetClass> {
         classes.iter().find(|c| c.matches(net_name))
     }
+}
+
+/// Suffix pairs that make two nets a differential pair, P first.
+const PAIR_SUFFIXES: [(&str, &str); 5] = [("D+", "D-"), ("DP", "DM"), ("_P", "_N"), ("+", "-"), ("P", "N")];
+
+/// The base of `name` and whether it is the P side, when it ends in one of
+/// the pair suffixes.
+fn pair_base(name: &str) -> Vec<(String, bool)> {
+    let up = name.to_uppercase();
+    let mut out = Vec::new();
+    for (p, n) in PAIR_SUFFIXES {
+        if let Some(b) = up.strip_suffix(p) {
+            out.push((format!("{b}|{p}{n}"), true));
+        }
+        if let Some(b) = up.strip_suffix(n) {
+            out.push((format!("{b}|{p}{n}"), false));
+        }
+    }
+    out
+}
+
+/// Differential pairs (P, N): nets of a class with a pair gap whose names
+/// differ only by a pair suffix (SPEC 12.2), each net in one pair at most.
+pub fn diff_pairs(board: &BoardSnapshot, classes: &[NetClass]) -> Vec<(NetId, NetId)> {
+    use std::collections::BTreeMap;
+    let mut sides: BTreeMap<String, (Vec<NetId>, Vec<NetId>)> = BTreeMap::new();
+    for (id, name) in &board.nets {
+        if *id == 0 || name.is_empty() {
+            continue;
+        }
+        let Some(class) = NetClass::find(classes, name) else { continue };
+        if class.diff_pair_gap_mm.is_none() {
+            continue;
+        }
+        for (base, p) in pair_base(name) {
+            let e = sides.entry(format!("{}|{base}", class.name)).or_default();
+            if p { e.0.push(*id) } else { e.1.push(*id) }
+        }
+    }
+    let mut used = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for (ps, ns) in sides.values() {
+        if let ([p], [n]) = (ps.as_slice(), ns.as_slice()) {
+            if p != n && !used.contains(p) && !used.contains(n) {
+                used.insert(*p);
+                used.insert(*n);
+                out.push((*p, *n));
+            }
+        }
+    }
+    out
 }
 
 /// Case-insensitive glob with `*` (any run) and `?` (one character).
@@ -81,6 +138,8 @@ pub enum DrcKind {
     Clearance,
     /// Copper closer than the edge clearance to the board outline.
     Edge,
+    /// A pad of a plane net that the plane does not reach (SPEC 12.7).
+    Unconnected,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -97,6 +156,22 @@ pub struct DrcMarker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diff_pairs_by_suffix() {
+        let mut b = BoardSnapshot::default();
+        for (id, n) in [(1, "/USB_DP"), (2, "/USB_DM"), (3, "/HOST_D+"), (4, "/HOST_D-"), (5, "/A0"), (6, "/LVDS_P"), (7, "/LVDS_N")] {
+            b.nets.insert(id, n.into());
+        }
+        let usb = NetClass {
+            name: "USB".into(),
+            pattern: "*USB*,*HOST_D?".into(),
+            diff_pair_gap_mm: Some(0.2),
+            ..NetClass::defaults().remove(0)
+        };
+        let pairs = diff_pairs(&b, &[usb]);
+        assert_eq!(pairs, vec![(3, 4), (1, 2)]);
+    }
 
     #[test]
     fn globs_and_power_classes() {

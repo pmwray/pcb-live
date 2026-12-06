@@ -376,10 +376,159 @@ impl ScoreIndex {
     }
 }
 
+// ----- pin swaps ------------------------------------------------------------
+
+/// One suggested swap of the nets on two pads of a part (SPEC 12.3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PinSwap {
+    pub pad_a: String,
+    pub pad_b: String,
+    pub net_a: NetId,
+    pub net_b: NetId,
+    pub wire_gain_mm: f64,
+    pub crossing_gain: i64,
+}
+
+/// The pads of `fp` a swap group names: comma-separated pad numbers,
+/// numeric ranges (`2-9`) and pin-function globs (`GPIO*`).
+pub fn swap_group_pads(fp: &Footprint, spec: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |n: &str| {
+        if !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    };
+    for tok in spec.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+        let range = tok.split_once('-').and_then(|(a, b)| Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?)));
+        if let Some((a, b)) = range {
+            for p in &fp.pads {
+                if p.pad_number.parse::<u32>().is_ok_and(|n| n >= a.min(b) && n <= a.max(b)) {
+                    push(&p.pad_number);
+                }
+            }
+            continue;
+        }
+        for p in &fp.pads {
+            if p.pad_number == tok || (!p.pin_function.is_empty() && crate::rules::glob(tok, &p.pin_function)) {
+                push(&p.pad_number);
+            }
+        }
+    }
+    out
+}
+
+/// Placement cost a swap tries to lower: wire length plus 2 mm a crossing.
+fn swap_cost(s: &PlacementScore) -> f64 {
+    s.wire_mm + 2.0 * s.crossings as f64
+}
+
+/// Greedy pin swaps among `pads` of `reference` that lower the placement
+/// score, best first, at most `max`. Power and plane nets, and pads with
+/// tracks or vias on them, stay where they are.
+pub fn suggest_pin_swaps(board: &BoardSnapshot, reference: &str, pads: &[String], max: usize) -> Vec<PinSwap> {
+    let Some(fp0) = board.footprints.get(reference) else { return Vec::new() };
+    let signal = signal_nets(board);
+    let routed = |p: &crate::model::Pad| {
+        board.segments.values().any(|s| {
+            s.net_id == p.net_id && p.on_layer(s.layer) && (p.contains(s.start, s.width_mm / 2.0) || p.contains(s.end, s.width_mm / 2.0))
+        }) || board.vias.values().any(|v| v.net_id == p.net_id && p.contains(v.position, v.diameter_mm / 2.0))
+    };
+    // Pads that may take part: unconnected, or on a signal net, not routed.
+    let movable: Vec<usize> = fp0
+        .pads
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| pads.contains(&p.pad_number))
+        .filter(|(_, p)| (p.net_id == 0 || signal.contains_key(&p.net_id)) && !routed(p))
+        .map(|(i, _)| i)
+        .collect();
+    let mut work = board.clone();
+    let mut out = Vec::new();
+    for _ in 0..max {
+        let ix = ScoreIndex::build(&work);
+        let base = swap_cost(&ix.score);
+        let fp = &work.footprints[reference];
+        let mut best: Option<(f64, usize, usize, PlacementScore)> = None;
+        for (x, &a) in movable.iter().enumerate() {
+            for &b in &movable[x + 1..] {
+                let (na, nb) = (fp.pads[a].net_id, fp.pads[b].net_id);
+                if na == nb {
+                    continue;
+                }
+                let mut f = fp.clone();
+                f.pads[a].net_id = nb;
+                f.pads[b].net_id = na;
+                let s = ix.with_moved(&work, std::slice::from_ref(&f));
+                let gain = base - swap_cost(&s);
+                if gain > 1e-6 && best.as_ref().is_none_or(|(g, ..)| gain > *g) {
+                    best = Some((gain, a, b, s));
+                }
+            }
+        }
+        let Some((_, a, b, s)) = best else { break };
+        let f = work.footprints.get_mut(reference).expect("present");
+        let (na, nb) = (f.pads[a].net_id, f.pads[b].net_id);
+        f.pads[a].net_id = nb;
+        f.pads[b].net_id = na;
+        out.push(PinSwap {
+            pad_a: f.pads[a].pad_number.clone(),
+            pad_b: f.pads[b].pad_number.clone(),
+            net_a: na,
+            net_b: nb,
+            wire_gain_mm: ix.score.wire_mm - s.wire_mm,
+            crossing_gain: ix.score.crossings as i64 - s.crossings as i64,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::demo::DemoBoardGenerator;
+
+    #[test]
+    fn pin_swaps_untangle_crossed_nets() {
+        // U1 pads 1 and 2 go to U2 pads 2 and 1: crossed. Swapping them
+        // uncrosses the wires and shortens them.
+        let mut board = DemoBoardGenerator::new().board();
+        board.segments.clear();
+        board.vias.clear();
+        let refs: Vec<String> = board.footprints.iter().filter(|(_, f)| f.pads.len() >= 2).map(|(r, _)| r.clone()).take(2).collect();
+        let (u1, u2) = (refs[0].clone(), refs[1].clone());
+        for f in board.footprints.values_mut() {
+            for p in &mut f.pads {
+                p.net_id = 0;
+            }
+        }
+        board.nets.insert(901, "SA".into());
+        board.nets.insert(902, "SB".into());
+        let place = |b: &mut BoardSnapshot, r: &str, x: f64| {
+            let f = b.footprints.get_mut(r).unwrap();
+            f.position = [x, 0.0];
+            f.rotation_deg = 0.0;
+            f.layer = LayerId::FCu;
+            f.pads.truncate(2);
+            f.pads[0].local_position = [0.0, -1.0];
+            f.pads[1].local_position = [0.0, 1.0];
+            f.recompute_pads();
+        };
+        place(&mut board, &u1, 0.0);
+        place(&mut board, &u2, 10.0);
+        board.footprints.retain(|r, _| *r == u1 || *r == u2);
+        board.outline.clear();
+        board.footprints.get_mut(&u1).unwrap().pads[0].net_id = 901;
+        board.footprints.get_mut(&u1).unwrap().pads[1].net_id = 902;
+        board.footprints.get_mut(&u2).unwrap().pads[0].net_id = 902;
+        board.footprints.get_mut(&u2).unwrap().pads[1].net_id = 901;
+        let group: Vec<String> = board.footprints[&u1].pads.iter().map(|p| p.pad_number.clone()).collect();
+        let swaps = suggest_pin_swaps(&board, &u1, &group, 5);
+        assert_eq!(swaps.len(), 1, "{swaps:?}");
+        assert_eq!(swaps[0].crossing_gain, 1);
+        assert!(swaps[0].wire_gain_mm > 0.0);
+        let fp = &board.footprints[&u1];
+        assert_eq!(swap_group_pads(fp, &format!("{}, nothing", fp.pads[0].pad_number)), vec![fp.pads[0].pad_number.clone()]);
+    }
 
     fn moved(board: &BoardSnapshot, r: &str, dx: f64, dy: f64, rot: f64) -> Footprint {
         let mut f = board.footprints[r].clone();

@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use grid_router::live::{Cell, LiveSearch, LiveStep, SearchParams};
 use grid_router::GridRouter;
 use pcb_core::ids::fnv1a64;
+use pcb_core::geometry::dist;
 use pcb_core::{
-    compute_ratsnest, is_power_net_name, BoardEvent, BoardSnapshot, ItemId, LayerId, NetId, Severity,
+    compute_ratsnest, is_power_net_name, BoardEvent, BoardSnapshot, ItemId, LayerId, NetClass, NetId, Severity,
     TrackSegment, Via,
 };
 use serde::Serialize;
@@ -71,6 +72,31 @@ struct NetJob {
     pending: Vec<PadTarget>,
     search: Option<LiveSearch>,
     failed: bool,
+    /// A differential pair's centre line (SPEC 12.2).
+    pair: Option<PairPlan>,
+}
+
+/// A differential pair being routed as one centre line.
+struct PairPlan {
+    p: NetId,
+    n: NetId,
+    /// Pad centres: P and N at the start, then P and N at the end.
+    p1: [f64; 2],
+    n1: [f64; 2],
+    p2: [f64; 2],
+    n2: [f64; 2],
+    c1: [f64; 2],
+    c2: [f64; 2],
+    /// Where the centre line's search starts and ends: a lead-out from
+    /// each end's midpoint, square to its two pads, so neither track
+    /// sweeps past its partner's pad.
+    s1: [f64; 2],
+    s2: [f64; 2],
+    /// Track offset from the centre line, and via offset.
+    d: f64,
+    s: f64,
+    sizes: NetSizes,
+    adapter: BoardToRouterAdapter,
 }
 
 pub struct RouteSession {
@@ -92,6 +118,8 @@ pub struct RouteSession {
     next_id: u64,
     wave_cells: Vec<[f32; 2]>,
     since_wave: usize,
+    /// Differential pairs to route together, P → N (SPEC 12.2).
+    pairs: BTreeMap<NetId, NetId>,
 }
 
 impl RouteSession {
@@ -115,9 +143,10 @@ impl RouteSession {
             .filter(|(id, name)| {
                 let id = **id;
                 routable(id)
-                    && match &cfg.nets {
-                        Some(list) => list.contains(&id),
-                        None => {
+                    && match (&cfg.connection, &cfg.nets) {
+                        (Some(c), _) => **name == c.net_name,
+                        (None, Some(list)) => list.contains(&id),
+                        (None, None) => {
                             !(cfg.skip_power_nets && is_power_net_name(name))
                                 && ratsnest.get(&id).is_some_and(|w| !w.is_empty())
                         }
@@ -129,7 +158,9 @@ impl RouteSession {
         let mut work = board.clone();
         let mut ripped = Vec::new();
         let mut removed = (Vec::new(), Vec::new());
-        if cfg.keep_valid_copper {
+        if cfg.connection.is_some() {
+            // One airwire: everything already there stays.
+        } else if cfg.keep_valid_copper {
             let mut item_net: BTreeMap<ItemId, (NetId, bool)> = BTreeMap::new();
             for s in work.segments.values() {
                 item_net.insert(s.id, (s.net_id, !s.locked));
@@ -193,6 +224,18 @@ impl RouteSession {
             })
             .collect();
         nets.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        // Pairs go first, as their P net; N comes with it.
+        let mut pairs = BTreeMap::new();
+        if cfg.connection.is_none() {
+            for (p, n) in pcb_core::diff_pairs(&work, &cfg.net_classes) {
+                if chosen.contains(&p) && chosen.contains(&n) {
+                    pairs.insert(p, n);
+                }
+            }
+        }
+        let paired_n: BTreeSet<NetId> = pairs.values().copied().collect();
+        nets.retain(|(_, n)| !paired_n.contains(n));
+        nets.sort_by_key(|(_, n)| !pairs.contains_key(n));
 
         // One obstacle map per distinct set of sizes in use (SPEC 11.6).
         let mut sizes: Vec<NetSizes> = Vec::new();
@@ -249,6 +292,7 @@ impl RouteSession {
             next_id: 0,
             wave_cells: Vec::new(),
             since_wave: 0,
+            pairs,
         }
     }
 
@@ -332,7 +376,14 @@ impl RouteSession {
     fn advance_nets(&mut self, interval: usize, obs: &mut dyn RouterObserver) -> Advance {
         let Some(job) = self.job.as_mut() else {
             match self.queue.pop_front() {
-                Some(net) => self.start_net(net),
+                Some(net) => match self.pairs.remove(&net) {
+                    Some(n) => {
+                        if let Err(why) = self.start_pair(net, n) {
+                            self.uncouple(net, n, &why, obs);
+                        }
+                    }
+                    None => self.start_net(net),
+                },
                 None => {
                     self.finish(obs);
                     return Advance { finished: true, ..Default::default() };
@@ -383,6 +434,29 @@ impl RouteSession {
                     obs.on_event(event);
                     return Advance { wavefront: true, ..Default::default() };
                 }
+                Advance::default()
+            }
+            LiveStep::Found(path) if job.pair.is_some() => {
+                self.since_wave = 0;
+                self.wave_cells.clear();
+                let mut job = self.job.take().unwrap();
+                let plan = job.pair.take().unwrap();
+                match self.commit_pair(&plan, &path, obs) {
+                    Ok(()) => {
+                        self.summary.routed_nets += 2;
+                        Advance { net_finished: true, ..Default::default() }
+                    }
+                    Err(why) => {
+                        self.uncouple(plan.p, plan.n, &why, obs);
+                        Advance::default()
+                    }
+                }
+            }
+            LiveStep::Failed { .. } if job.pair.is_some() => {
+                let plan = self.job.take().unwrap().pair.unwrap();
+                self.wave_cells.clear();
+                self.since_wave = 0;
+                self.uncouple(plan.p, plan.n, "no coupled path", obs);
                 Advance::default()
             }
             LiveStep::Found(path) => {
@@ -465,7 +539,16 @@ impl RouteSession {
         }
         let name = self.board.net_name(net).unwrap_or_default().to_string();
         let mut connected = HashSet::new();
-        if !targets.is_empty() {
+        if let (Some(c), false) = (&self.cfg.connection, targets.is_empty()) {
+            // One airwire: from the group nearest `from` to the one nearest `to`.
+            let near = |t: &PadTarget, q: [f64; 2]| {
+                t.cells.iter().map(|c| dist(adapter.mm_of(c.0, c.1), q)).fold(f64::INFINITY, f64::min)
+            };
+            let pick = |q: [f64; 2]| (0..targets.len()).min_by(|a, b| near(&targets[*a], q).total_cmp(&near(&targets[*b], q))).unwrap();
+            let (src, dst) = (pick(c.from), pick(c.to));
+            connected.extend(targets[src].cells.iter().copied());
+            targets = if dst == src { Vec::new() } else { vec![targets.swap_remove(dst)] };
+        } else if !targets.is_empty() {
             // Start from the group nearest the others' centre.
             let n = targets.len() as f64;
             let c = targets.iter().fold([0.0, 0.0], |a, t| [a[0] + t.position[0] / n, a[1] + t.position[1] / n]);
@@ -478,7 +561,320 @@ impl RouteSession {
             let t = targets.remove(first);
             connected.extend(t.cells);
         }
-        self.job = Some(NetJob { net, name, map, connected, pending: targets, search: None, failed: false });
+        self.job = Some(NetJob { net, name, map, connected, pending: targets, search: None, failed: false, pair: None });
+    }
+
+    /// Route a pair's nets one by one after all, and say why.
+    fn uncouple(&mut self, p: NetId, n: NetId, why: &str, obs: &mut dyn RouterObserver) {
+        let pn = self.board.net_name(p).unwrap_or_default().to_string();
+        let nn = self.board.net_name(n).unwrap_or_default().to_string();
+        let at = self.board.pads().find(|q| q.net_id == p).map_or([0.0, 0.0], |q| q.position);
+        obs.on_event(BoardEvent::AnnotationAdded {
+            id: format!("{}:uncoupled:{pn}", self.cfg.stage_id),
+            x_mm: at[0],
+            y_mm: at[1],
+            text: format!("{pn} / {nn} routed uncoupled: {why}"),
+            severity: Severity::Warning,
+        });
+        self.queue.push_front(n);
+        self.queue.push_front(p);
+    }
+
+    /// Set up a pair's centre-line search (SPEC 12.2).
+    fn start_pair(&mut self, p: NetId, n: NetId) -> Result<(), String> {
+        let pads = |net: NetId| -> Vec<pcb_core::Pad> { self.board.pads().filter(|q| q.net_id == net).cloned().collect() };
+        let (pp, np) = (pads(p), pads(n));
+        if pp.len() != 2 || np.len() != 2 {
+            return Err(format!("{} and {} pads, not two each", pp.len(), np.len()));
+        }
+        let has_copper = |net: NetId| {
+            self.board.segments.values().any(|s| s.net_id == net) || self.board.vias.values().any(|v| v.net_id == net)
+        };
+        if has_copper(p) || has_copper(n) {
+            return Err("the pair already has copper".into());
+        }
+        let pname = self.board.net_name(p).unwrap_or_default().to_string();
+        let sizes = self.cfg.sizes_for(&pname);
+        let gap = NetClass::find(&self.cfg.net_classes, &pname).and_then(|c| c.diff_pair_gap_mm).unwrap_or(sizes.clearance_mm);
+        let w = sizes.trace_width_mm;
+        let d = (w + gap) / 2.0;
+        let s = d.max((sizes.via_diameter_mm + sizes.clearance_mm) / 2.0);
+        // N's copper counts as P's, so the pair's own pads are free.
+        let mut merged = self.board.clone();
+        for f in merged.footprints.values_mut() {
+            for q in &mut f.pads {
+                if q.net_id == n {
+                    q.net_id = p;
+                }
+            }
+        }
+        let centre = NetSizes {
+            trace_width_mm: 2.0 * w + gap,
+            clearance_mm: sizes.clearance_mm,
+            via_diameter_mm: 2.0 * s + sizes.via_diameter_mm,
+            via_drill_mm: sizes.via_drill_mm,
+        };
+        let clearances: BTreeMap<NetId, f64> = {
+            let classes = self.cfg.net_clearances(&merged);
+            merged.nets.keys().map(|k| (*k, classes.get(k).copied().unwrap_or(self.cfg.clearance_mm))).collect()
+        };
+        let adapter = BoardToRouterAdapter::with_clearances(&merged, &self.cfg.with_sizes(centre), clearances);
+        let mut map = adapter.map_for_net(p);
+        let (p1, p2) = (pp[0].clone(), pp[1].clone());
+        let near = |q: &pcb_core::Pad, to: &pcb_core::Pad| dist(q.position, to.position);
+        let (n1, n2) = if near(&np[0], &p1) + near(&np[1], &p2) <= near(&np[1], &p1) + near(&np[0], &p2) {
+            (np[0].clone(), np[1].clone())
+        } else {
+            (np[1].clone(), np[0].clone())
+        };
+        let mid = |a: [f64; 2], b: [f64; 2]| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        let (c1, c2) = (mid(p1.position, n1.position), mid(p2.position, n2.position));
+        // Lead out square to the pad pair, towards the other end, far
+        // enough that a 45-degree turn clears both pads.
+        let lead_out = |a: &pcb_core::Pad, b: &pcb_core::Pad, c: [f64; 2], other: [f64; 2]| -> [f64; 2] {
+            let ax = [b.position[0] - a.position[0], b.position[1] - a.position[1]];
+            let l = (ax[0] * ax[0] + ax[1] * ax[1]).sqrt().max(1e-12);
+            let mut nrm = [-ax[1] / l, ax[0] / l];
+            if nrm[0] * (other[0] - c[0]) + nrm[1] * (other[1] - c[1]) < 0.0 {
+                nrm = [-nrm[0], -nrm[1]];
+            }
+            let half = |q: &pcb_core::Pad| q.size_mm[0].max(q.size_mm[1]) / 2.0;
+            let len = half(a).max(half(b)) + sizes.clearance_mm + w + gap;
+            [c[0] + nrm[0] * len, c[1] + nrm[1] * len]
+        };
+        let (s1, s2) = (lead_out(&p1, &n1, c1, c2), lead_out(&p2, &n2, c2, c1));
+        let end_cells = |a: &pcb_core::Pad, b: &pcb_core::Pad, c: [f64; 2]| -> Vec<Cell> {
+            let (gx, gy) = adapter.cell_of(c);
+            a.copper_layers()
+                .filter(|l| b.on_layer(*l))
+                .filter_map(|l| adapter.layers.index_of(l))
+                .map(|li| (gx, gy, li))
+                .collect()
+        };
+        let (src, dst) = (end_cells(&p1, &n1, s1), end_cells(&p2, &n2, s2));
+        if src.is_empty() || dst.is_empty() {
+            return Err("pair pads share no routed layer".into());
+        }
+        for c in src.iter().chain(&dst) {
+            map.add_source_target_cell(c.0, c.1, c.2 as usize);
+        }
+        self.job = Some(NetJob {
+            net: p,
+            name: pname,
+            map,
+            connected: src.into_iter().collect(),
+            pending: vec![PadTarget { label: format!("{}.{}", p2.footprint_ref, p2.pad_number), position: s2, cells: dst }],
+            search: None,
+            failed: false,
+            pair: Some(PairPlan {
+                p,
+                n,
+                p1: p1.position,
+                n1: n1.position,
+                p2: p2.position,
+                n2: n2.position,
+                c1,
+                c2,
+                s1,
+                s2,
+                d,
+                s,
+                sizes,
+                adapter,
+            }),
+        });
+        Ok(())
+    }
+
+    /// Offset a found centre line into the pair's two tracks and commit
+    /// them, or say why not.
+    fn commit_pair(&mut self, plan: &PairPlan, path: &[Cell], obs: &mut dyn RouterObserver) -> Result<(), String> {
+        let a = &plan.adapter;
+        let mut path = path.to_vec();
+        if let (Some(f), Some(l)) = (path.first(), path.last()) {
+            let (f, l) = (a.mm_of(f.0, f.1), a.mm_of(l.0, l.1));
+            if dist(f, plan.s1) + dist(l, plan.s2) > dist(f, plan.s2) + dist(l, plan.s1) {
+                path.reverse();
+            }
+        }
+        // Runs of corner points per layer; a via between consecutive runs.
+        let mut runs: Vec<(Vec<[f64; 2]>, u8)> = Vec::new();
+        let mut last_dir: Option<(i32, i32)> = None;
+        for (k, c) in path.iter().enumerate() {
+            let pt = a.mm_of(c.0, c.1);
+            if k == 0 {
+                runs.push((vec![pt], c.2));
+                continue;
+            }
+            let prev = path[k - 1];
+            if c.2 != prev.2 {
+                runs.push((vec![pt], c.2));
+                last_dir = None;
+                continue;
+            }
+            let dir = ((c.0 - prev.0).signum(), (c.1 - prev.1).signum());
+            let run = &mut runs.last_mut().unwrap().0;
+            if last_dir.is_some_and(|d| d == dir) {
+                *run.last_mut().unwrap() = pt;
+            } else {
+                run.push(pt);
+            }
+            last_dir = Some(dir);
+        }
+        // The lead-outs back to each end's midpoint.
+        if let Some(r) = runs.first_mut() {
+            r.0.insert(0, plan.c1);
+        }
+        if let Some(r) = runs.last_mut() {
+            r.0.push(plan.c2);
+        }
+        for (r, _) in &mut runs {
+            r.dedup_by(|x, y| dist(*x, *y) < 1e-9);
+        }
+        runs.retain(|(r, _)| r.len() >= 2);
+        if runs.is_empty() {
+            return Err("pair ends too close together".into());
+        }
+        let unit = |a: [f64; 2], b: [f64; 2]| {
+            let l = dist(a, b).max(1e-12);
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        };
+        let normal = |d: [f64; 2]| [-d[1], d[0]];
+        let dot = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
+        let sub = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
+        let first = &runs[0].0;
+        let last = &runs.last().unwrap().0;
+        let n0 = normal(unit(first[0], first[1]));
+        let n9 = normal(unit(last[last.len() - 2], last[last.len() - 1]));
+        let side = |v: f64| if v >= 0.0 { 1.0 } else { -1.0 };
+        let sgn = side(dot(n0, sub(plan.p1, plan.c1)));
+        let end = dot(n9, sub(plan.p2, plan.c2));
+        if end.abs() > 1e-9 && side(end) != sgn {
+            return Err("the pair would have to cross over".into());
+        }
+        // Offset each run by `o` (× sign): mitred corners; ends at a via
+        // use the via offset.
+        let offset_run = |pts: &[[f64; 2]], o: f64, via_start: bool, via_end: bool| -> Vec<[f64; 2]> {
+            let m = pts.len();
+            (0..m)
+                .map(|k| {
+                    let nin = (k > 0).then(|| normal(unit(pts[k - 1], pts[k])));
+                    let nout = (k + 1 < m).then(|| normal(unit(pts[k], pts[k + 1])));
+                    let (nv, mag) = match (nin, nout) {
+                        (Some(a), Some(b)) => {
+                            let s = [a[0] + b[0], a[1] + b[1]];
+                            let l = (s[0] * s[0] + s[1] * s[1]).sqrt().max(1e-12);
+                            let mdir = [s[0] / l, s[1] / l];
+                            (mdir, o / dot(mdir, a).max(0.3))
+                        }
+                        (Some(a), None) => (a, if via_end { plan.s * o.signum() } else { o }),
+                        (None, Some(b)) => (b, if via_start { plan.s * o.signum() } else { o }),
+                        (None, None) => (n0, o),
+                    };
+                    [pts[k][0] + nv[0] * mag, pts[k][1] + nv[1] * mag]
+                })
+                .collect()
+        };
+        let sz = plan.sizes;
+        let nr = runs.len();
+        let mut segs: Vec<(NetId, LayerId, [f64; 2], [f64; 2])> = Vec::new();
+        let mut vias: Vec<(NetId, [f64; 2])> = Vec::new();
+        for (net, sign, start_pad, end_pad) in [(plan.p, sgn, plan.p1, plan.p2), (plan.n, -sgn, plan.n1, plan.n2)] {
+            let mut prev_end: Option<[f64; 2]> = None;
+            for (k, (pts, li)) in runs.iter().enumerate() {
+                let layer = a.layers.layer(*li);
+                let mut off = offset_run(pts, sign * plan.d, k > 0, k + 1 < nr);
+                if let Some(v) = prev_end {
+                    // The via the previous run ended on.
+                    off[0] = v;
+                }
+                let mut line = off.clone();
+                if k == 0 {
+                    line.insert(0, start_pad);
+                }
+                if k + 1 == nr {
+                    line.push(end_pad);
+                }
+                for w in line.windows(2) {
+                    if dist(w[0], w[1]) > 1e-9 {
+                        segs.push((net, layer, w[0], w[1]));
+                    }
+                }
+                if k + 1 < nr {
+                    let v = *off.last().unwrap();
+                    vias.push((net, v));
+                    prev_end = Some(v);
+                }
+            }
+        }
+        // The offsets and stubs are not searched, so check them before
+        // committing anything.
+        let mut trial = self.board.clone();
+        let mut ids = BTreeSet::new();
+        for (k, (net, layer, s, e)) in segs.iter().enumerate() {
+            let id = u64::MAX - k as u64;
+            ids.insert(id);
+            let seg = TrackSegment { id, kicad_uuid: None, net_id: *net, layer: *layer, start: *s, end: *e, width_mm: sz.trace_width_mm, locked: false };
+            trial.segments.insert(id, seg);
+        }
+        for (k, (net, at)) in vias.iter().enumerate() {
+            let id = u64::MAX / 2 - k as u64;
+            ids.insert(id);
+            let via = Via {
+                id,
+                kicad_uuid: None,
+                net_id: *net,
+                position: *at,
+                diameter_mm: sz.via_diameter_mm,
+                drill_mm: sz.via_drill_mm,
+                start_layer: LayerId::FCu,
+                end_layer: LayerId::BCu,
+                locked: false,
+            };
+            trial.vias.insert(id, via);
+        }
+        if let Some(v) = drc::clearance_violations(&trial, sz.clearance_mm, Some(&ids)).first() {
+            return Err(format!("too tight near ({:.2}, {:.2}): {:.3} mm gap", v.at[0], v.at[1], v.gap_mm));
+        }
+        for (net, layer, s, e) in segs {
+            self.emit_segment(net, layer, s, e, sz.trace_width_mm, obs);
+        }
+        for (net, at) in vias {
+            self.emit_via(net, at, sz, obs);
+        }
+        Ok(())
+    }
+
+    fn emit_segment(&mut self, net: NetId, layer: LayerId, start: [f64; 2], end: [f64; 2], width: f64, obs: &mut dyn RouterObserver) {
+        let seg = TrackSegment { id: self.new_id(), kicad_uuid: None, net_id: net, layer, start, end, width_mm: width, locked: false };
+        for a in &mut self.adapters {
+            a.add_segment(&seg);
+        }
+        self.created.insert(seg.id);
+        self.board.segments.insert(seg.id, seg.clone());
+        self.summary.segments += 1;
+        obs.on_event(BoardEvent::SegmentAdded(seg));
+    }
+
+    fn emit_via(&mut self, net: NetId, position: [f64; 2], sz: NetSizes, obs: &mut dyn RouterObserver) {
+        let via = Via {
+            id: self.new_id(),
+            kicad_uuid: None,
+            net_id: net,
+            position,
+            diameter_mm: sz.via_diameter_mm,
+            drill_mm: sz.via_drill_mm,
+            start_layer: LayerId::FCu,
+            end_layer: LayerId::BCu,
+            locked: false,
+        };
+        for a in &mut self.adapters {
+            a.add_via(&via);
+        }
+        self.created.insert(via.id);
+        self.board.vias.insert(via.id, via.clone());
+        self.summary.vias += 1;
+        obs.on_event(BoardEvent::ViaPlaced(via));
     }
 
     /// Turn a found path into tracks and vias, emit them, and make them

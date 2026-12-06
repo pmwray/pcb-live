@@ -174,6 +174,7 @@ mod tests {
                 rotation_deg: 0.0,
                 shape: PadShape::Rect,
                 layers: vec![LayerId::FCu],
+                pin_function: String::new(),
             }],
             graphics: vec![],
             locked: false,
