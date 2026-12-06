@@ -157,7 +157,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
   <div>
    <h1>pcb-live<span>User guide</span></h1>
    <p>A live view of a printed circuit board while it is being placed and routed. Use it beside KiCad as you drag parts, on its own with its built-in router, in a browser on any device, or as the board Claude Code works on while you watch.</p>
-   <div class="cta"><a class="btn" href="https://pcb-live.pages.dev/">Try it in your browser</a><a class="btn ghost" href="#install">Install</a></div>
+   <div class="cta"><a class="btn" href="https://pmwray.github.io/pcb-live/app/">Try it in your browser</a><a class="btn ghost" href="#install">Install</a></div>
    <ul class="facts"><li>Desktop and web</li><li>Two-way KiCad 10 sync</li><li>Built-in autorouter</li><li>Claude Code tools</li></ul>
   </div>
   <div>
@@ -178,8 +178,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
 <section class="try band" id="try"><div class="wrap trygrid">
  <div>
   <h2>Try it in your browser</h2>
-  <p>The full viewer runs at <b>pcb-live.pages.dev</b>, with nothing to install. It opens on the demo board and starts routing straight away, using the same router as the desktop app, running in your browser.</p>
-  <a class="addr" href="https://pcb-live.pages.dev/"><span class="lock" aria-hidden="true"></span><span class="url">pcb-live.pages.dev</span><span class="go">Open the demo</span></a>
+  <p>The full viewer runs at <b>pmwray.github.io/pcb-live/app</b>, with nothing to install. It opens on the demo board and starts routing straight away, using the same router as the desktop app, running in your browser.</p>
+  <a class="addr" href="https://pmwray.github.io/pcb-live/app/"><span class="lock" aria-hidden="true"></span><span class="url">pmwray.github.io/pcb-live/app</span><span class="go">Open the demo</span></a>
   <p class="small">Works in current Chrome, Edge, Firefox and Safari, on desktop, tablet and phone. A board you open is read in your browser and is never uploaded.</p>
  </div>
  <ol class="tries">
@@ -200,7 +200,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
   <div class="card cb2"><h3>KiCad plugin</h3><p>A <b>pcb-live</b> button in KiCad's PCB editor that opens the viewer synced with your board. It carries its own copy of the viewer and bridge, so it needs nothing else.</p><p class="small">In KiCad: Plugin and Content Manager → <b>Install from File…</b> and choose the downloaded zip.</p></div>
  </div>
  <div class="scroll"><table class="stack need"><thead><tr><th>You want to</th><th>You need</th></tr></thead><tbody>
-  <tr><td>See what pcb-live does</td><td>Nothing: <a href="https://pcb-live.pages.dev/">open the hosted version</a></td></tr>
+  <tr><td>See what pcb-live does</td><td>Nothing: <a href="https://pmwray.github.io/pcb-live/app/">open the hosted version</a></td></tr>
   <tr><td>Route or review a board file</td><td>The hosted version or the desktop app</td></tr>
   <tr><td>Work on a board open in KiCad</td><td>The KiCad plugin</td></tr>
   <tr><td>Let Claude Code place and route while you watch</td><td>The desktop app</td></tr>
@@ -261,7 +261,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
   <div class="steps">
    <div>
     <h3>In the browser</h3>
-    <p>Open <a href="https://pcb-live.pages.dev/">pcb-live.pages.dev</a>, press <b>Open…</b> or drop your board on the page. The router and file reading run in background workers, and the file never leaves your browser.</p>
+    <p>Open <a href="https://pmwray.github.io/pcb-live/app/">the hosted version</a>, press <b>Open…</b> or drop your board on the page. The router and file reading run in background workers, and the file never leaves your browser.</p>
    </div>
    <div>
     <h3>On the desktop</h3>
@@ -338,7 +338,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
    <tr><td><code>pcb-viewer board.kicad_pcb</code></td><td>That board, ready to route</td></tr>
    <tr><td><code>pcb-viewer --connect ws://127.0.0.1:9420</code></td><td>The board on a running bridge</td></tr>
   </tbody></table></div>
-  <p style="margin-top:16px">In the web viewer the bridge address defaults to the host that served the page, port 9420, so a tablet on your network can watch a bridge started with <code>--host 0.0.0.0</code>.</p>
+  <p style="margin-top:16px">The web viewer looks for a bridge on your own computer, <code>ws://127.0.0.1:9420</code>. Served from a machine on your network, it looks on that machine instead, so a tablet can watch a bridge started there with <code>--host 0.0.0.0</code>.</p>
  </div>
 </div></section>
 

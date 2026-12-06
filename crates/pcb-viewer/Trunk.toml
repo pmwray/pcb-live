@@ -2,6 +2,9 @@
 target = "index.html"
 # Its own folder: Trunk empties it, and ../../dist holds the KiCad plugin.
 dist = "../../dist/web"
+# Relative asset paths, so the site works in any folder (GitHub Pages serves
+# it under /pcb-live/app/).
+public_url = "./"
 
 [serve]
 addresses = ["127.0.0.1"]

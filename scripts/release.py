@@ -4,6 +4,7 @@
     python scripts/release.py plugin [--download-base URL]
     python scripts/release.py web [--no-opt]
     python scripts/release.py checksums
+    python scripts/release.py site [--web-dir dist/web]
     python scripts/release.py check-tag v0.1.0
 
 ``build`` compiles pcb-viewer and pcb-bridge for each target and writes the
@@ -23,6 +24,10 @@ will be downloadable from (a GitHub release's download folder).
 skips wasm-opt (Trunk can't download it on Windows on Arm).
 
 ``checksums`` writes ``SHA256SUMS.txt`` for the files in ``dist/release``.
+
+``site`` assembles the GitHub Pages site in ``dist/site``: the user guide as
+``index.html`` and the web viewer (a Trunk build, default ``dist/web``) in
+``app/``.
 
 ``check-tag`` fails unless the tag is ``v`` + the workspace version.
 
@@ -176,6 +181,17 @@ def checksums() -> None:
     print(f"checksums: {len(lines)} files")
 
 
+def site(web_dir: Path) -> None:
+    if not (web_dir / "index.html").exists():
+        raise SystemExit(f"no web build in {web_dir}; run `trunk build` first")
+    out = fresh(ROOT / "dist" / "site")
+    shutil.copy2(ROOT / "docs" / "user-guide.html", out / "index.html")
+    shutil.copytree(web_dir, out / "app")
+    (out / ".nojekyll").write_text("", encoding="utf-8")  # serve files as they are
+    files = sum(1 for f in out.rglob("*") if f.is_file())
+    print(f"site:    {out} ({files} files)")
+
+
 def check_tag(tag: str) -> None:
     want = f"v{version()}"
     if tag != want:
@@ -193,6 +209,8 @@ def main() -> int:
     w = sub.add_parser("web", help="the browser version, zipped")
     w.add_argument("--no-opt", action="store_true", help="skip wasm-opt")
     sub.add_parser("checksums", help="SHA256SUMS.txt for dist/release")
+    s = sub.add_parser("site", help="the GitHub Pages site: guide and web viewer")
+    s.add_argument("--web-dir", type=Path, default=ROOT / "dist" / "web", help="a Trunk build of the viewer")
     t = sub.add_parser("check-tag", help="fail unless the tag matches Cargo.toml")
     t.add_argument("tag")
     args = ap.parse_args()
@@ -205,6 +223,8 @@ def main() -> int:
         web(args.no_opt)
     elif args.cmd == "checksums":
         checksums()
+    elif args.cmd == "site":
+        site(args.web_dir.resolve())
     else:
         check_tag(args.tag)
     return 0

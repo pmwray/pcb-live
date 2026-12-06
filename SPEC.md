@@ -567,7 +567,7 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 ### 11.13 Phone and tablet (web viewer)
 - Touch: one-finger drag on a part (or a selected part's box) moves it; one-finger drag elsewhere pans; two-finger pinch zooms about the pinch centre. Mouse: left-drag on empty board also pans (Shift+left-drag draws a selection box), so panning no longer needs Space or the middle button (both still work).
 - The Inspector shows **Rotate 90°**, **Flip**, **Undo** and **Redo** buttons for the selected part(s), so every keyboard action has a button.
-- On the web, the default WebSocket URL is `ws://<page host>:9420` (the host the page was served from), not `127.0.0.1`.
+- On the web, the default WebSocket URL is `ws://<page host>:9420` (the host the page was served from) when that host is on a local network or VPN: `localhost`, an IP address, a one-word name, or a `.local`, `.lan`, `.home.arpa`, `.internal`, `.localhost` or `.ts.net` name. From a public site (GitHub Pages, Cloudflare Pages) it is `ws://127.0.0.1:9420`, the user's own computer.
 - `pcb-bridge --host 0.0.0.0` listens on every interface. The bridge has no authentication: only use it on a trusted network or a VPN such as Tailscale. The web viewer is served with `trunk serve --address 0.0.0.0` from `crates/pcb-viewer`.
 - Below 700 px of window width, the viewer starts with the side panels closed (they open from the View menu).
 

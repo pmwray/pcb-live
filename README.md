@@ -5,7 +5,7 @@ Watch the autorouter lay tracks as it searches, drag parts and see only the
 copper they broke rerouted, scrub back through every change, and keep KiCad in
 step the whole time.
 
-**Try it in your browser: <https://pcb-live.pages.dev/>** — the demo board
+**Try it in your browser: <https://pmwray.github.io/pcb-live/app/>** — the demo board
 starts routing as soon as the page loads, and you can open your own
 `.kicad_pcb` (it never leaves your browser).
 
@@ -19,7 +19,7 @@ starts routing as soon as the page loads, and you can open your own
   and suggest parts, route, rip up and annotate, while you watch every step in
   the viewer.
 - **On its own.** Open a board file in the desktop app or the
-  [hosted version](https://pcb-live.pages.dev/) and route it with the built-in
+  [hosted version](https://pmwray.github.io/pcb-live/app/) and route it with the built-in
   router.
 
 ## Features
@@ -40,7 +40,7 @@ starts routing as soon as the page loads, and you can open your own
 - **Everywhere**: native desktop, and the same viewer in the browser with
   routing in Web Workers, touch gestures for tablets and phones.
 
-The [user guide](docs/user-guide.html) covers setup, every panel, keys,
+The [user guide](https://pmwray.github.io/pcb-live/) covers setup, every panel, keys,
 the Claude Code tools and troubleshooting.
 
 ## Install

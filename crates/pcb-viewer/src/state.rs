@@ -534,14 +534,33 @@ pub struct Persisted {
 
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:9420";
 
-/// The bridge URL to start with: on the web, the host that served the page
-/// (so a phone reaches the bridge on the same machine); else localhost.
+/// The bridge URL to start with. On the web, when the page came from a
+/// machine on your own network (so a phone reaches the bridge beside the
+/// server that served it), that machine; from a public site such as GitHub
+/// Pages, this computer. Natively, this computer.
 pub fn default_ws_url() -> String {
     #[cfg(target_arch = "wasm32")]
-    if let Some(host) = web_sys::window().and_then(|w| w.location().hostname().ok()).filter(|h| !h.is_empty()) {
+    if let Some(host) = web_sys::window().and_then(|w| w.location().hostname().ok()).and_then(|h| local_bridge_host(&h)) {
         return format!("ws://{host}:9420");
     }
     DEFAULT_WS_URL.to_string()
+}
+
+/// `host` when it names a machine on a local network or VPN, where a bridge
+/// may run: localhost, an IP address, a one-word name, or a local or
+/// Tailscale domain. `None` for public sites.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn local_bridge_host(host: &str) -> Option<String> {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if h.is_empty() {
+        return None;
+    }
+    let bare = h.trim_start_matches('[').trim_end_matches(']');
+    let local = h == "localhost"
+        || bare.parse::<core::net::IpAddr>().is_ok()
+        || !h.contains('.')
+        || [".localhost", ".local", ".lan", ".home.arpa", ".internal", ".ts.net"].iter().any(|d| h.ends_with(d));
+    local.then(|| host.trim().to_string())
 }
 
 impl ViewerState {
@@ -1912,6 +1931,16 @@ impl ViewerState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bridge_is_looked_for_beside_local_servers_only() {
+        for local in ["localhost", "127.0.0.1", "192.168.1.20", "[::1]", "mypc", "desk.local", "nas.home.arpa", "box.tail1234.ts.net"] {
+            assert_eq!(local_bridge_host(local).as_deref(), Some(local), "{local}");
+        }
+        for public in ["pmwray.github.io", "pcb-live.pages.dev", "example.com", ""] {
+            assert_eq!(local_bridge_host(public), None, "{public}");
+        }
+    }
 
     #[test]
     fn layer_toggles_round_trip() {

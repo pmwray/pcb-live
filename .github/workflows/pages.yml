@@ -1,0 +1,93 @@
+# Publishes https://pmwray.github.io/pcb-live/: the user guide at the root
+# and the web viewer in /app/.
+#
+# The viewer is built from the latest release's tag, so the hosted version
+# always matches the downloads; the guide comes from main. It redeploys after
+# each successful release, when the guide changes on main, and on
+# "Run workflow".
+#
+# Needs, once, in the repository settings: Pages -> Source: GitHub Actions,
+# and main as the default branch (Pages deploys only from it).
+
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy
+    # After a release run, only when it was a successful version tag.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Latest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh release view --repo '${{ github.repository }}' --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out ${{ steps.release.outputs.tag }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          path: release-src
+
+      - name: Rust target
+        run: rustup target add wasm32-unknown-unknown
+        working-directory: release-src
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: release-src
+          key: pages
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+
+      - name: Build the web viewer
+        # Relative asset paths, as the site lives under /pcb-live/app/.
+        run: trunk build --release --public-url ./
+        working-directory: release-src/crates/pcb-viewer
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Assemble the site
+        run: python scripts/release.py site --web-dir release-src/dist/web
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

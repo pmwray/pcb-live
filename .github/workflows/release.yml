@@ -173,7 +173,7 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           body: |
-            Try pcb-live without installing anything at https://pcb-live.pages.dev/.
+            Try pcb-live without installing anything at https://pmwray.github.io/pcb-live/app/.
 
             **Desktop app** (`pcb-viewer` and `pcb-bridge`): download the archive for your system, unpack it anywhere and run `pcb-viewer`.
             - Windows: `pcb-live-*-windows-x86_64.zip`, or `-aarch64` for Windows on Arm.
