@@ -458,18 +458,26 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
             })
             .collect();
         let mut clicked = None;
+        let picked = st.selected_drc.as_ref().map(|(m, _)| m.clone());
         egui::ScrollArea::vertical().id_salt("drc-list").max_height(160.0).show_rows(ui, 16.0, rows.len(), |ui, range| {
             for i in range {
-                if ui.selectable_label(false, RichText::new(&rows[i]).monospace().size(11.0)).clicked() {
+                let on = picked.as_ref() == Some(&markers[i]);
+                if ui.selectable_label(on, RichText::new(&rows[i]).monospace().size(11.0)).clicked() {
                     clicked = Some(i);
                 }
             }
         });
         if let Some(i) = clicked {
             let m = &markers[i];
-            let item = item_of(st, m.a);
-            st.select_item(item);
-            st.focus = Some(Focus { lo: [m.at[0] - 1.0, m.at[1] - 1.0], hi: [m.at[0] + 1.0, m.at[1] + 1.0], keep_zoom: true });
+            if picked.as_ref() == Some(m) {
+                // A second click lets it go.
+                st.selected_drc = None;
+            } else {
+                let item = item_of(st, m.a);
+                st.select_item(item);
+                st.focus = Some(Focus { lo: [m.at[0] - 1.0, m.at[1] - 1.0], hi: [m.at[0] + 1.0, m.at[1] + 1.0], keep_zoom: true });
+                st.selected_drc = Some((m.clone(), time));
+            }
         }
     });
 }
