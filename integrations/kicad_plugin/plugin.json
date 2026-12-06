@@ -1,0 +1,22 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "com.github.pwray.pcb-live",
+  "name": "pcb-live",
+  "description": "Open the pcb-live viewer on this board: watch routing live, move parts and reroute, with every change synced back to KiCad.",
+  "runtime": {
+    "type": "python",
+    "min_version": "3.11"
+  },
+  "actions": [
+    {
+      "identifier": "open-viewer",
+      "name": "pcb-live",
+      "description": "Open the pcb-live viewer, synced with this board",
+      "show-button": true,
+      "scopes": ["pcb"],
+      "entrypoint": "launch.py",
+      "icons-light": ["icons/pcb-live-light-24.png", "icons/pcb-live-light-48.png"],
+      "icons-dark": ["icons/pcb-live-dark-24.png", "icons/pcb-live-dark-48.png"]
+    }
+  ]
+}

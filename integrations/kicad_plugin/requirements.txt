@@ -1,0 +1,2 @@
+kicad-python>=0.9.3
+websockets>=13

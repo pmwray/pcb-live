@@ -3,8 +3,23 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+/// `pcb-viewer [--connect ws://host:port]`: with `--connect`, the viewer
+/// connects to that bridge on start instead of running the demo (the
+/// KiCad plugin starts it this way).
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    let mut args = std::env::args().skip(1);
+    let mut connect = None;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--connect" => connect = args.next(),
+            "--help" | "-h" => {
+                println!("usage: pcb-viewer [--connect ws://127.0.0.1:9420]");
+                return Ok(());
+            }
+            other => eprintln!("pcb-viewer: ignoring unknown argument {other}"),
+        }
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("pcb-live")
@@ -15,7 +30,7 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "pcb-live",
         options,
-        Box::new(|cc| Ok(Box::new(pcb_viewer::PcbLiveApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(pcb_viewer::PcbLiveApp::with_connect(cc, connect)))),
     )
 }
 

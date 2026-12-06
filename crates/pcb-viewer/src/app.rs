@@ -86,6 +86,16 @@ pub struct PcbLiveApp {
 }
 
 impl PcbLiveApp {
+    /// Like `new`, then connect to the bridge at `url` (if any) at once.
+    pub fn with_connect(cc: &eframe::CreationContext<'_>, url: Option<String>) -> Self {
+        let mut app = Self::new(cc);
+        if let Some(url) = url {
+            app.view.ws_url = url;
+            app.view.connect(&cc.egui_ctx, 0.0);
+        }
+        app
+    }
+
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let (dock, persisted) = match cc.storage {
             Some(s) => (
