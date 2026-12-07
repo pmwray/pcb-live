@@ -635,3 +635,207 @@ As in Section 11, every frame and snapshot that was valid before still parses: n
 ### 12.9 Measure tool
 - **Measure** (toolbar toggle, key **M**): the first click sets point A and the second sets B. Each click snaps to the centre of the pad or via under the pointer, else to the grid when grid snap is on. The canvas shows a ruler line and `Δx 1.250  Δy 0.400  d 1.312 mm  17.7°`.
 - When both clicks hit copper items of different nets, the edge-to-edge gap between them is shown too (`gap 0.142 mm`, from `pcb_router::drc::item_gap`). A third click starts a new measurement; Esc or M ends the tool.
+
+
+## 13. Companion Parts (after Section 12)
+
+As in Sections 11 and 12, every frame and snapshot that was valid before still parses: new fields are `#[serde(default)]` and new events and commands are new enum variants.
+
+A chip's decoupling capacitors belong next to its power pins. When the chip moves, they should move with it, and when one ends up far from its pin, the viewer should say so. (On the A500 board a latch was moved without its caps, and no check caught it: its four VCC pins ended up more than 11 mm from the nearest cap.)
+
+### 13.1 Finding companions
+- **Ground net:** a net whose name, after the last `/`, case-insensitively is `GND`, `VSS`, `0V`, or starts or ends with `GND` (`AGND`, `GNDA`, `DGND`, `GND_ISO`). `pcb_core::model::is_ground_net_name`.
+- **Rail:** a power-named net (`is_power_net_name`) that is not a ground net, or a net that a decoupling-style capacitor (two pads, reference `C` followed by a digit) joins to a ground net. The second clause catches rails named like signals, such as `/Core and Bus/DVDD` or `VREG_AVDD`. `pcb_core::placement::rail_nets`.
+  - Under the second clause, when any pad on the net has a pin function (KiCad's `pinfunction`), at least one of them must be a supply pin (`is_power_pin_function`): it starts with `+`, or contains `VDD`, `VCC`, `VBUS`, `VIN`, `VOUT`, `VREG`, `VBAT` or `VSYS`, or is a power-named net name. A net with no pin functions at all (older boards) is a rail by the capacitor alone.
+  - This keeps signals with a cap to ground from being rails: a debounce cap on a button line (`~{FREEZE}` on the A500), an RC on an enable pin (`ESP_EN`) and a crystal's load caps (`XIN`). A resistor to ground never makes a rail, so pull-downs don't either.
+- **Decoupling capacitor:** a footprint with exactly two pads, whose reference starts with `C` followed by a digit, with one pad on a ground net and the other on a rail.
+- **Owner:** among footprints with three or more pads that have a pad on the cap's rail, the one with the rail pad nearest the cap's rail pad (centre to centre). The cap is that footprint's **companion** when the distance is at most `companion_max_mm` (default 10 mm). Otherwise it has no owner. The nearest rail pad is the cap's **pin**, and that distance is its **pin distance**.
+- **KiCad groups override this.** `Footprint` gains `#[serde(default)] group: Option<String>` (the uuid of the KiCad group it belongs to, the innermost one if groups nest). The parser reads `(group … (members …))` and the writer writes it back. The sync daemon fills it when kipy exposes groups, and leaves it empty otherwise. Footprints in the same group always move together, whatever their kind. When a group holds exactly one footprint with three or more pads, the group's decoupling caps are its companions, wherever they sit. A cap that is in a group is never claimed by an owner outside its group.
+- `pcb_core::placement::companions(board, cfg) -> CompanionMap { owner_of: BTreeMap<String, String>, of_owner: BTreeMap<String, Vec<String>>, links: Vec<DecapLink { cap, owner: Option<String>, pin: Option<String>, rail: NetId, distance_mm: Option<f64> }> }`. It is cached per head seq, like the placement score (11.4).
+
+### 13.2 Moving with companions
+- A **Move companions** toolbar toggle (default on, persisted). While it is on, every viewer move of a part (drag, rotate, flip, a set gesture, undo and redo, and accepting a suggestion) also moves its companions and its group members.
+  - They get the same rigid transform as the part, about the part's origin: the same translation, the same rotation about the origin, and on a flip the same mirror and change of side. A cap under a top-side chip on B.Cu stays under it; flipping the chip to the bottom brings the cap to the top.
+  - A companion that is also in the selected set is moved once, by the set gesture.
+  - A locked companion (11.7) stays where it is, and the notice says so (`C212 is locked and stayed`).
+- **Alt** held at the start of a drag, rotate or flip moves the part alone, as if the toggle were off.
+- While dragging, the companions are drawn as ghosts with the part, and the placement checks (11.1) run on them as well. A companion's overlap with its own owner or with another companion of the same owner doesn't count. A companion's issues refuse the move in the same way as the part's.
+- Releasing publishes one `FootprintMoved` per part that changed, companions included, and their pre-move pads go in `vacated_pads` (11.8a), so their plane fan-outs are cleared and redone. The reroute covers the union of the moved parts' nets. It is one undo entry.
+- `pcb_move_footprint` gains an optional `move_companions` (default true), with the same behaviour.
+
+### 13.3 Decoupling check
+- `pcb_core::placement::decoupling_report(board, cfg) -> Vec<DecouplingIssue>`, with `cfg.decap_max_mm` (default 5 mm, persisted, editable in the Inspector):
+  - `PinWithoutCap { reference, pad, rail, nearest_cap: Option<(String, f64)> }`: a rail pad of a footprint with three or more pads that has no decoupling cap on its rail within `decap_max_mm`. Pads of a footprint whose value contains `DNP` are skipped, and so are rails that reach the footprint only through a single pad of a two- or three-pad part (regulators' and switches' own inputs are left to the user).
+  - `CapFar { cap, owner, pin, distance_mm }`: a companion whose pin distance is over `decap_max_mm`.
+  - `CapUnowned { cap, rail }`: a decoupling cap with no owner within `companion_max_mm` (often left over after a part was swapped or moved).
+- Several rail pads on one footprint each need their own cap within the limit: one cap does not cover pins on opposite sides of a 48-pin chip.
+- `DrcKind` gains `Decoupling`. `drc::check_board` adds one marker per issue: at the pad for `PinWithoutCap`, and at the cap for the other two. They are drawn as yellow rings, and the DRC list shows them as `Decoupling U201.18 (+3V3): nearest cap C203 at 7.8 mm`. `DrcMarker` gains `#[serde(default)] detail: Option<String>`, which holds that text. They count as warnings, not errors (`DrcKind::is_warning`): `StageCompleted::drc_violations` leaves them out (`drc::violations`), and the viewer shows their count separately. The copper checks alone are `drc::check_copper`, which a reroute that keeps valid copper (11.8) uses to find broken items.
+- `RouteOptions` gains `decap_max_mm`, so a viewer's setting reaches the bridge's DRC.
+- The placement checks (11.1) gain `DecouplingFar { cap, owner, distance_mm }` while dragging a cap away from its pin. It is a warning, shown under the ghost, and never refuses the move.
+- Inspector: for a selected part, a **Decoupling** section lists each rail pad with its nearest cap and distance (red over the limit), then the part's companions. For a selected cap, it shows its owner, pin and distance, or "no owner".
+- `pcb_get_board_summary` gains `decoupling` (each issue with its DRC-list text) and `companions` (`of_owner`). Its `drc_markers` counts violations only, and a new `drc_warnings` counts the decoupling warnings.
+- `pcb_move_footprint`'s result gains `moved` (the part, then its companions and group members) and `stayed` (locked companions left where they were).
+
+### 13.4 Acceptance
+- On the A500-ARClone board as it stood on 2026-12-07:
+  - The report gives `PinWithoutCap` for all four VCC pins of U201 (pins 7, 18, 31 and 42).
+  - It gives `PinWithoutCap` for U203 pins 18 and 31, whose nearest cap is about 8 mm away.
+  - It gives `CapFar` or `CapUnowned` for C206 and C209, the caps left behind at (181, 136) and (187, 136).
+  - It gives no issue for U205 (RP2354B), U207 or U211.
+- Dragging U206 in the viewer moves C215 and C218 with it, keeps them on B.Cu, and leaves their pin distances unchanged. With Alt held, U206 moves alone and the two caps get `CapFar` markers.
+- Unit tests cover ground and rail detection, owner choice when two chips share a rail, group override, and the flip transform of a B.Cu companion.
+
+
+## 14. Assistant in the Web Viewer (after Section 13)
+
+The design and its reasons are in `docs/webllm-assistant-design.md`. As before, every frame and snapshot that was valid before still parses. **This section applies to the web viewer only:** the desktop viewer and `pcb-bridge` don't change, apart from the shared `pcb-core` code named below.
+
+The rule throughout is that **code computes the facts and makes every change; the model reads, explains and proposes.** The model never receives the board file. It never sees anything but facts packets and query results, and it never changes the board except through an action button the user applies.
+
+Build in four waves (14.11), each with its own acceptance gate.
+
+### 14.0 Shared definitions
+- **Assistant:** the WebLLM model in its own Web Worker, plus the panels that show its answers.
+- **Facts packet:** the JSON that code builds for one request (14.3). It is the only board knowledge the model receives.
+- **Decision step:** a point where the model must choose from a list that code provides: a query type, action buttons, or a ranking of candidates.
+- **Action button:** a button under an answer that runs an existing viewer command. Code builds the menu of possible buttons, and the model can only choose from it by ID.
+- **Assistant backend:** `trait AssistantBackend { fn decide(&self, packet, choices: &[Choice], max: usize) -> Vec<(ChoiceId, Option<f64>)>; fn write(&self, packet, instruction) -> TokenStream; fn embed(&self, texts) -> Vec<Vec<f32>>; }`. Section 14 has one implementation, the browser backend (14.1). A later Cloudflare Workers AI integration adds a cloud one.
+
+### 14.1 Model worker, models and loading
+- **The worker.** WebLLM's worker engine runs in a third Web Worker, `assistant-worker.js`, started on first use. Rust talks to it through a small JS shim (`assistant.js`, loaded by Trunk) using JSON messages, as for `pcb-worker` (9.6):
+  - Requests: `Load { model_id }`, `Decide { packet, choices, max, schema }`, `Write { packet, instruction, request_id }`, `Embed { texts }`, `Cancel { request_id }`.
+  - Responses: `LoadProgress`, `Loaded`, `Decision`, `Token`, `Done`, `Embedded`, `Error`.
+- **Decisions are always constrained.** `Decide` uses WebLLM's JSON-schema output, so the model can only return IDs from `choices`. A choice's probability is returned when the engine gives one.
+- **The model list.** A short list in settings, defaulting to a 3–4B model (Qwen or Phi class, 4-bit, with tool calling, about 2 GB), plus a 1–1.5B model (about 1 GB) for weaker GPUs and tablets. Only one model is loaded at a time, and the choice is remembered.
+  - Each entry shows its size and its eval-suite score per feature (14.10). The scores ship as `assistant-evals.json`.
+  - **Test on this device** loads the selected model and times its load and its answer speed on a fixed request.
+  - Every answer notes which model wrote it.
+- **The download.** The model downloads on first use, after asking. The first Explain or question shows the model's name and size, with **Download** and **Not now**. A progress bar shows in the Assistant tab, and the pending request runs when the model is loaded. WebLLM's browser cache keeps the model afterwards.
+- **No WebGPU, or no model yet.** Explain (14.5–14.7) answers from templates (14.3), with the same action buttons. Ask the board, placement goals and datasheet drafting show "needs the assistant model" and an explanation.
+
+### 14.2 Where answers appear
+- **Explain buttons in the Inspector:**
+  - in each row of the DRC list (11.9);
+  - in the Inspector for a selected airwire (12.1), when its last route attempt failed;
+  - in the Inspector for a selected part.
+
+  The answer streams into the Inspector under the button.
+- **The Assistant tab** in the bottom dock, beside Timeline and Lengths, holds Ask the board (14.8), placement goals (14.9), part tables (14.8a) and the model download progress.
+- **Checked links.** In every answer, code finds part references, `ref.pad` pins and net names that exist on the board, and turns them into links that select and centre the item, as Find does (11.11). A name that looks like a reference or net but isn't on the board is struck through.
+- **History.** The Assistant tab keeps its conversation per board, in browser storage, keyed by board name and outline. Each answer is stamped with the head seq it was written at, and marked **out of date** once the board has changed since then.
+
+### 14.3 Facts packets and templates
+- `pcb_core::assist` builds the facts packets (serde types, also unit-tested natively):
+  - `DrcFacts`: the marker, both items (kind, net, net class, layer, owning part and pad), the gap and required gap, and the parts and nets within 2 mm.
+  - `AirwireFacts`: the net, both ends, and the blockers at each end (14.6).
+  - `PartFacts`: pose, side and value; the net on each pad; companions and decoupling issues (13.1, 13.3); unrouted nets; overlaps; pin-swap suggestions (12.3); part-table misses (14.8a).
+- Every packet carries an `actions` list: the action buttons that make sense for it, each `{ id, label, command }`.
+- **Templates:** one fixed-text explanation per DRC kind and per blocker kind, filled in from the packet. They are the fallback (14.1), the model's examples in its prompt, and the eval baseline (14.10).
+
+### 14.4 Action buttons
+- The model's decision step picks up to three of the packet's `actions` (`Decide`, max 3), and writes one sentence for each.
+- **Looking actions run on click:** select, centre, highlight a net.
+- **Board-changing actions preview first:**
+  - a route as a dashed path, from a dry run of the router;
+  - a move as a violet ghost, as for suggestions (11.10);
+  - a rip-up as the affected copper dimmed.
+
+  **Apply** runs the command as a normal viewer action, with placement checks, a reroute where it applies, and an undo entry. **Cancel** drops the preview.
+- **On a KiCad-linked bridge** (the head board came from a `BoardLoaded` with source `KiCad10Ipc`), the menu only offers:
+  - looking actions;
+  - route one connection (12.1);
+  - moves;
+  - a reroute of one signal net.
+
+  Rip-ups, multi-net reroutes and power-net reroutes are left out, and the template or model may suggest them in words. This is a filter on the menu, so it can be lifted later.
+
+### 14.5 Explain a DRC marker (wave 1)
+- Explain on a DRC row builds `DrcFacts` and asks for:
+  - what is wrong, in one or two sentences;
+  - the likely cause (for example a duplicate segment, a track too close to a fine-pitch pad, or a class clearance tighter than the board's);
+  - up to three action buttons.
+
+### 14.6 Why won't this route (wave 1)
+- `pcb_router::blockers::airwire_blockers(board, cfg, net, from, to) -> AirwireBlockers`. For each end, it reports:
+  - whether the pad can leave on its own layer, and in which directions;
+  - whether a via fits within 1.5 mm, and what blocks it if not;
+  - the items that close off the escape: tracks, pads and vias, with their nets and parts;
+  - whether another layer was excluded (for example In1.Cu).
+
+  Each end is classed as `BoxedIn`, `NoViaRoom`, `LayerExcluded` or `PathBlocked`.
+- The router records failed airwires from its last run. Explain on one builds `AirwireFacts` and asks for the reason and the way out. Ways out include:
+  - shove the named tracks in KiCad's interactive router;
+  - swap pins (12.3);
+  - move a named part;
+  - allow a layer.
+
+  Action buttons cover the ones the viewer can do.
+
+### 14.7 Review this part (wave 1)
+- Explain on a selected part builds `PartFacts` and asks for a short review:
+  - decoupling first;
+  - then unrouted nets, overlaps and pin swaps;
+  - then part-table misses, once wave 3 exists.
+
+  The answer has up to three action buttons.
+
+### 14.8 Ask the board (wave 2)
+- **Read-only query tools.** Each is a `pcb_core::assist::query` function with a JSON schema:
+  - **Nets and parts:** `find`, `net_info`, `part_info`.
+  - **Routing state:** `unrouted` (with blockers, 14.6), `lengths` (12.4), `layer_usage`.
+  - **Checks:** `drc_markers`, `decoupling` (13.3), `part_rule_misses` (14.8a), `placement_score`, `overlaps`.
+- **On the default model:** the model may make up to four query calls per question. Code validates every argument against the board, for example that a net or part exists and a layer name is valid. A bad call returns an error naming the closest matches, never a guess. The model then writes the answer from the results.
+- **On the small model, intent-first mode:** one `Decide` picks a single query type and extracts the names from the question. Code runs that query, and the model words the answer. Follow-ups and multi-part questions need the default model.
+- Geometry queries (items near a point, gaps, distances) are not included. The Measure tool (12.9) covers them.
+
+### 14.8a Part requirement tables (wave 3)
+- **Storage.** Tables live in the sidecar file `<board>.pcblive.json`, saved in browser storage and exportable and importable as a file. A table is `PartRules { reference_or_value, rules: Vec<PartRule> }`. Each `PartRule` has:
+  - a `kind`, one of:
+    - `CapsPerRailPin { rail_glob, min_count, value, max_mm }`;
+    - `BulkCap { rail_glob, min_uf, max_mm }`;
+    - `StrapPin { pad, level: High | Low | Float, via: Option<String> }`;
+    - `RailVoltage { rail_glob, min_v, max_v }`;
+  - a `quote` and a `page`;
+  - `confirmed: bool`.
+- **The check.** Code checks confirmed rules only. `CapsPerRailPin` and `BulkCap` use Section 13's distances. `StrapPin` checks the pad's net and its pull resistor's other net. A miss is a `DrcKind::PartRule` marker, which counts as a warning.
+- **Reading a datasheet.**
+  1. Drop a PDF on a selected part. pdf.js extracts its text with page numbers, in the browser.
+  2. Code splits the text into sections by headings and pages.
+  3. Sections are ranked by keywords (VDD, decoupling, bypass, 100 nF, recommended operating, strapping, boot, layout), and by meaning with a small embedding model run with Transformers.js (`embed`, downloaded on first use, about 25–100 MB).
+  4. The extracted text and its index are kept in browser storage per part number.
+  5. The top sections, each tagged with its page, go to the model, which drafts the rules.
+  6. Every drafted row shows its quote and page and starts unconfirmed. The Inspector's **Part rules** table confirms, edits or deletes each row.
+- There is no OCR. A PDF with no text layer says so.
+
+### 14.9 Placement proposals (wave 4)
+- **Requests.** A placement request is either:
+  - the selected parts plus a goal typed in the Assistant tab (which may be empty); or
+  - **Find worst**, which ranks every part by its share of `wire_mm + 2 mm × crossings` (11.4) and takes the worst five.
+- **Candidates.** For each part, the task worker (9.6) tries poses on a grid near the part's net centre (both sides only if the part has no companions), with its companions moved along (13.2). It keeps the best five by score with no placement issues (11.1).
+- **Choosing.** The model's decision step ranks a part's candidates against the goal and picks up to three. Code publishes each as `PlacementSuggested` (11.10), with the model's sentence as its `reason`. Accept and Reject work as before.
+
+### 14.10 Eval suite
+- `crates/pcb-viewer/assist-evals/` holds cases built from real boards, starting with the A500-ARClone board as of 2026-12-07. Each case is a facts packet or a question, plus checks that code can score:
+  - the expected action IDs;
+  - names that must appear;
+  - the expected queries;
+  - for drafting, the expected rules from a hand-checked table.
+- KiCad-checked DRC cases are included, because pcb-bridge's DRC doesn't match KiCad's on the A500 board.
+- A headless browser runner (`assist-evals/run.mjs`) runs every listed model through the suite and writes `assistant-evals.json`, with a score per feature and per model. Rerun it whenever the model list or a prompt changes.
+
+### 14.11 Waves and acceptance
+1. **Base and explanations:** 14.0–14.7 and 14.10.
+   - With no model loaded, Explain on every DRC kind and blocker kind gives a template answer with working action buttons.
+   - With the default model, the eval suite's wave-1 cases score at least as well as the templates on action choice.
+   - On the A500 board, Explain on an airwire that failed for lack of room reports `BoxedIn` with the named neighbouring tracks.
+   - On a KiCad-linked bridge, no rip-up or multi-net button is offered.
+2. **Ask the board:** 14.8.
+   - The eval questions answer with only valid query calls, at most four per question.
+   - The small model passes the single-intent questions in intent-first mode.
+3. **Part requirement tables:** 14.8a.
+   - From the RP2350 and 74LVC16373 datasheets, the drafts include the per-pin decoupling rules with correct quotes and pages.
+   - Once confirmed, U201's missing caps on the A500 board are reported as `PartRule` misses.
+4. **Placement proposals:** 14.9.
+   - Find worst returns up to five parts with suggestions that have no placement issues.
+   - Every suggestion lowers the placement score.
+   - Accepting one moves the part's companions with it.
