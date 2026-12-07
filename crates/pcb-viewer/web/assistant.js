@@ -91,12 +91,25 @@
 
   async function decide(p) {
     needEngine();
-    const reply = await engine.chat.completions.create({
-      messages: p.messages,
-      temperature: 0,
-      max_tokens: 64,
-      response_format: { type: "json_object", schema: JSON.stringify(p.schema) },
-    });
+    // The schema first. With some models the engine's grammar rejects
+    // the model's own tokens ("rejected the newly sampled token"), and
+    // plain JSON mode fails the same way; then no format. The viewer checks every decision
+    // against the menu (read_decision), so a button can't be made up.
+    const formats = [{ type: "json_object", schema: JSON.stringify(p.schema) }, undefined];
+    let reply;
+    for (const [i, response_format] of formats.entries()) {
+      try {
+        reply = await engine.chat.completions.create({
+          messages: p.messages,
+          temperature: 0,
+          max_tokens: 64,
+          ...(response_format ? { response_format } : {}),
+        });
+        break;
+      } catch (e) {
+        if (!/grammar/i.test(String(e)) || i === formats.length - 1) throw e;
+      }
+    }
     const json = reply.choices?.[0]?.message?.content ?? "";
     send("Decision", { request_id: p.request_id, json, probabilities: null });
   }

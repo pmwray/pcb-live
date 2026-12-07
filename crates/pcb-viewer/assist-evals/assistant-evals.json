@@ -34,7 +34,8 @@
         "failed": 0
       }
     },
-    "answer_ms": 0.0
+    "answer_ms": 0.0,
+    "unconstrained": 0
   },
   "models": [
     {
@@ -71,7 +72,8 @@
       },
       "load_ms": 2374.2999999523163,
       "answer_ms": 22167.579545454544,
-      "tokens_per_s": 6.017171469948161
+      "tokens_per_s": 6.017171469948161,
+      "unconstrained": 0
     }
   ]
 }

@@ -253,6 +253,8 @@ struct RawReply {
     tokens: usize,
     #[serde(default)]
     error: Option<String>,
+    #[serde(default)]
+    decide_mode: Option<String>,
 }
 
 fn score(dir: &Path) -> Res<()> {
@@ -281,7 +283,7 @@ fn score(dir: &Path) -> Res<()> {
                 // The model's own pick, as the viewer checks it; an
                 // unreadable decision scores no buttons.
                 let picked = read_decision(&r.decision, &c.choices, MAX_ACTIONS).unwrap_or_default();
-                Some((r.id.clone(), Reply { id: r.id, picked, text: r.text, decide_ms: r.decide_ms, write_ms: r.write_ms, tokens: r.tokens, error: r.error }))
+                Some((r.id.clone(), Reply { id: r.id, picked, text: r.text, decide_ms: r.decide_ms, write_ms: r.write_ms, tokens: r.tokens, error: r.error, decide_mode: r.decide_mode }))
             })
             .collect();
         let mut s = eval::score_suite(&board, &suite, &run.model, &replies);
@@ -302,6 +304,9 @@ fn print_report(r: &EvalReport) {
                 "  {k:<10} n={:<3} action {:.2}  names {:.2}  invented {:.2}/answer  failed {}",
                 f.cases, f.action, f.names, f.invented, f.failed
             );
+        }
+        if m.unconstrained > 0 {
+            eprintln!("  {} decisions made without the schema (the engine's grammar failed)", m.unconstrained);
         }
         if let (Some(ms), Some(tps)) = (m.answer_ms, m.tokens_per_s) {
             eprintln!("  {:.1} s per answer, {tps:.1} tokens/s", ms / 1000.0);

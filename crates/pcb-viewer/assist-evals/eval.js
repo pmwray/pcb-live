@@ -41,17 +41,34 @@ function readDecision(json, choices, max) {
   }
 }
 
+// As the viewer's shim: the schema first; when the engine's grammar
+// fails (seen with Qwen 2.5 3B), no format. The scorer checks every decision against the menu anyway.
+async function decide(engine, messages, schema) {
+  const formats = [
+    ["schema", { type: "json_object", schema: JSON.stringify(schema) }],
+    // Plain JSON mode fails in the same engines, so straight to no format.
+    ["free", undefined],
+  ];
+  let last;
+  for (const [mode, response_format] of formats) {
+    try {
+      const d = await engine.chat.completions.create({ messages, temperature: 0, max_tokens: 64, ...(response_format ? { response_format } : {}) });
+      return { json: d.choices?.[0]?.message?.content ?? "", mode };
+    } catch (e) {
+      last = e;
+      if (!/grammar/i.test(String(e))) throw e;
+    }
+  }
+  throw last;
+}
+
 async function runCase(engine, c) {
   const r = { id: c.id, decision: "", text: "", decide_ms: 0, write_ms: 0, tokens: 0 };
   try {
     let t = performance.now();
-    const d = await engine.chat.completions.create({
-      messages: c.decide,
-      temperature: 0,
-      max_tokens: 64,
-      response_format: { type: "json_object", schema: JSON.stringify(c.schema) },
-    });
-    r.decision = d.choices?.[0]?.message?.content ?? "";
+    const d = await decide(engine, c.decide, c.schema);
+    r.decision = d.json;
+    r.decide_mode = d.mode;
     r.decide_ms = performance.now() - t;
     // As the viewer: an unreadable or empty pick writes about the
     // template's buttons (the scorer still scores the pick itself).

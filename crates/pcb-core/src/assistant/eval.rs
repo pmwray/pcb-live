@@ -260,6 +260,10 @@ pub struct Reply {
     pub tokens: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// How the decision was asked for: `schema`, or after the engine's
+    /// grammar failed, `json` or `free`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decide_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -319,6 +323,10 @@ pub struct ModelScores {
     pub answer_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens_per_s: Option<f64>,
+    /// Decisions made without the schema, because the engine's grammar
+    /// rejected the model's tokens.
+    #[serde(default)]
+    pub unconstrained: usize,
 }
 
 /// `assistant-evals.json` (14.1, 14.10).
@@ -372,7 +380,9 @@ pub fn score_suite(board: &BoardSnapshot, suite: &Suite, model: &str, replies: &
             (k, FeatureScore { action: a / d, names: n / d, invented: i / d, ..f })
         })
         .collect();
+    let unconstrained = replies.values().filter(|r| r.decide_mode.as_deref().is_some_and(|m| m != "schema")).count();
     ModelScores {
+        unconstrained,
         model: model.to_string(),
         features,
         load_ms: None,
