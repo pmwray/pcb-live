@@ -763,7 +763,10 @@ Build in four waves (14.11), each with its own acceptance gate.
   - whether another layer was excluded (for example In1.Cu).
 
   Each end is classed as `BoxedIn`, `NoViaRoom`, `LayerExcluded` or `PathBlocked`.
-- The router records failed airwires from its last run. Explain on one builds `AirwireFacts` and asks for the reason and the way out. Ways out include:
+  - Escapes are eight probes, 45° apart, of a track of the net's width reaching 1 mm past the pad's edge, checked against other nets' copper with their class clearances, the board edge and track keep-outs.
+  - A via spot counts only if a straight track reaches it, and a probe from it is free on another allowed layer. Spots in the pad count, as the router places vias there. A through-hole pad on two allowed layers is its own via, so it is never `NoViaRoom`, but it adds no way out beyond its own probes.
+  - `BoxedIn`: no free probe and no via way out. `LayerExcluded`: the same, but a probe is free on an excluded layer the pad is on. `NoViaRoom`: a probe is free, but no via way out. `PathBlocked`: the end can leave; its blockers are the items across the straight way to the other end, nearest first. At most six blockers per end.
+- The router records failed airwires from its last run: `RouteSummary::failed_airwires`, each `{ net, from, to, reason }`, from the nearest point of the net's routed part (snapped to a pad within two grid steps) to each group it could not reach. Explain on one builds `AirwireFacts` and asks for the reason and the way out. Ways out include:
   - shove the named tracks in KiCad's interactive router;
   - swap pins (12.3);
   - move a named part;

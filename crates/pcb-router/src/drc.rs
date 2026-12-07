@@ -20,23 +20,23 @@ pub struct Violation {
 }
 
 /// Copper shapes for the check.
-enum Shape<'a> {
+pub(crate) enum Shape<'a> {
     Track { a: [f64; 2], b: [f64; 2], half: f64 },
     Disc { c: [f64; 2], r: f64 },
     Pad(&'a Pad),
 }
 
-struct Item<'a> {
-    id: ItemId,
-    net: NetId,
-    layers: Vec<LayerId>,
-    shape: Shape<'a>,
-    lo: [f64; 2],
-    hi: [f64; 2],
+pub(crate) struct Item<'a> {
+    pub(crate) id: ItemId,
+    pub(crate) net: NetId,
+    pub(crate) layers: Vec<LayerId>,
+    pub(crate) shape: Shape<'a>,
+    pub(crate) lo: [f64; 2],
+    pub(crate) hi: [f64; 2],
 }
 
 /// Copper items of the board, with their bounding boxes.
-fn board_items(board: &BoardSnapshot) -> Vec<Item<'_>> {
+pub(crate) fn board_items(board: &BoardSnapshot) -> Vec<Item<'_>> {
     let mut items: Vec<Item> = Vec::new();
     for s in board.segments.values() {
         let h = s.width_mm / 2.0;
@@ -292,7 +292,7 @@ fn closest_on_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] + t * dx, a[1] + t * dy]
 }
 
-fn gap(a: &Shape, b: &Shape) -> f64 {
+pub(crate) fn gap(a: &Shape, b: &Shape) -> f64 {
     match (a, b) {
         (Shape::Track { a: a0, b: a1, half: ha }, Shape::Track { a: b0, b: b1, half: hb }) => {
             segment_segment_distance(*a0, *a1, *b0, *b1) - ha - hb
