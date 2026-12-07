@@ -93,7 +93,16 @@ async function runCase(engine, c) {
   return r;
 }
 
+// `?delete=ID`: remove one model from this browser's cache, and stop.
+async function deleteModel(id) {
+  await webllm.deleteModelAllInfoInCache(id);
+  const left = await webllm.hasModelInCache(id);
+  log(left ? `ERROR ${id} is still in the cache` : `deleted ${id} from the cache`);
+  await fetch("/done", { method: "POST", body: left ? "error" : "ok" });
+}
+
 async function main() {
+  if (params.get("delete")) return deleteModel(params.get("delete"));
   if (!("gpu" in navigator) || !(await navigator.gpu.requestAdapter())) {
     log("ERROR no WebGPU adapter in this browser");
     await fetch("/done", { method: "POST", body: "no webgpu" });

@@ -7,6 +7,8 @@
 //   node crates/pcb-viewer/assist-evals/run.mjs [--models ID,ID] [--only PREFIX,..] [--limit N] [--headed] [--browser PATH]
 //   cargo run --release -p pcb-bridge --bin assist-evals -- score
 //
+// `--delete MODEL` removes one model from the runner's cache instead.
+//
 // Models are downloaded on first use into `.browser/` beside this file
 // (ignored by git), so later runs start fast.
 
@@ -97,6 +99,7 @@ server.listen(Number(opt("--port") ?? 8093), "127.0.0.1", () => {
   if (opt("--models")) q.set("models", opt("--models"));
   if (opt("--limit")) q.set("limit", opt("--limit"));
   if (opt("--only")) q.set("only", opt("--only"));
+  if (opt("--delete")) q.set("delete", opt("--delete"));
   const page = `http://127.0.0.1:${port}/eval.html?${q}`;
   const flags = [
     `--user-data-dir=${join(here, ".browser")}`,
