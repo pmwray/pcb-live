@@ -11,7 +11,11 @@
 //! * [`drc_facts`]: the [`DrcFacts`] packet for one DRC marker (14.5).
 //! * [`AirwireBlockers`]: what boxes in each end of an airwire (14.6); the
 //!   router fills it, and [`airwire_facts`] wraps it in a packet.
-//! * [`explain_drc`] and [`explain_airwire`]: the fixed-text templates,
+//! * [`part_facts`]: the [`PartFacts`] packet for one part (14.7).
+//! * [`link_spans`]: part, pin and net names in an answer, checked against
+//!   the board (14.2).
+//! * [`explain_drc`], [`explain_airwire`] and [`explain_part`]: the
+//!   fixed-text templates,
 //!   used when no model is loaded, as the model's examples and as the eval
 //!   baseline.
 
@@ -517,6 +521,295 @@ pub fn airwire_facts(board: &BoardSnapshot, ctx: &AssistContext, b: AirwireBlock
     AirwireFacts { net: b.net, net_class, from: b.from, to: b.to, actions: filter_menu(menu, ctx.kicad_linked) }
 }
 
+// ----- part facts -----------------------------------------------------------
+
+/// One pad of a part, as the model is told about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PadFacts {
+    pub pad: String,
+    pub net: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pin_function: String,
+}
+
+/// A swap of the nets on two of the part's pads that shortens the wiring.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SwapFacts {
+    pub pad_a: String,
+    pub pad_b: String,
+    pub net_a: String,
+    pub net_b: String,
+    pub wire_gain_mm: f64,
+    pub crossing_gain: i64,
+}
+
+/// The facts packet for one part (14.3, 14.7).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PartFacts {
+    pub reference: String,
+    pub value: String,
+    pub position: [f64; 2],
+    pub rotation_deg: f64,
+    /// `top` or `bottom`.
+    pub side: String,
+    pub locked: bool,
+    pub pads: Vec<PadFacts>,
+    /// The part's decoupling caps (13.1), or for a cap, its owner.
+    pub companions: Vec<String>,
+    pub owner: Option<String>,
+    /// The decoupling issues that name this part, as the DRC list words them.
+    pub decoupling: Vec<String>,
+    /// Signal nets of the part that still have airwires.
+    pub unrouted_nets: Vec<String>,
+    /// Parts whose courtyards overlap this one.
+    pub overlaps: Vec<String>,
+    pub pin_swaps: Vec<SwapFacts>,
+    pub actions: Vec<Action>,
+}
+
+/// Where to put `cap` so its rail pad sits next to `pin` (a pad of
+/// another part): the nearest clear spot 1–2.5 mm out, away from the
+/// owner's centre first, at the cap's own rotation and side. `None` when
+/// every spot has a placement issue.
+pub fn cap_spot(board: &BoardSnapshot, cap: &Footprint, rail: NetId, owner: &Footprint, pin: &str, max_mm: f64) -> Option<[f64; 2]> {
+    let pin = owner.pads.iter().find(|p| p.pad_number == pin)?;
+    let rp = cap.pads.iter().find(|p| p.net_id == rail)?;
+    let off = [rp.position[0] - cap.position[0], rp.position[1] - cap.position[1]];
+    let away = [pin.position[0] - owner.position[0], pin.position[1] - owner.position[1]];
+    let mut dirs: Vec<[f64; 2]> = (0..8)
+        .map(|k| {
+            let (s, c) = crate::transform::sin_cos_deg(45.0 * k as f64);
+            [c, s]
+        })
+        .collect();
+    dirs.sort_by(|a, b| (b[0] * away[0] + b[1] * away[1]).total_cmp(&(a[0] * away[0] + a[1] * away[1])));
+    let ignore = BTreeSet::from([cap.reference.clone()]);
+    for d in [1.0, 1.5, 2.0, 2.5].into_iter().filter(|d| *d <= max_mm) {
+        for dir in &dirs {
+            let at = [pin.position[0] + dir[0] * d - off[0], pin.position[1] + dir[1] * d - off[1]];
+            let mut f = cap.clone();
+            f.position = at;
+            f.recompute_pads();
+            if crate::placement::check_placement(board, &f, &ignore).is_empty() {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
+fn add(out: &mut Vec<Action>, id: String, label: String, command: ActionCommand) {
+    out.push(Action { id, label, command });
+}
+
+/// The facts packet for part `reference` (14.3, 14.7). `swap_pads` is the
+/// part's pin swap group (12.3), if it has one.
+pub fn part_facts(
+    board: &BoardSnapshot,
+    ctx: &AssistContext,
+    decoupling: &crate::placement::DecouplingConfig,
+    reference: &str,
+    swap_pads: &[String],
+) -> Option<PartFacts> {
+    use crate::placement::{companions, decoupling_report, overlapping_pairs, suggest_pin_swaps, DecouplingIssue};
+    let fp = board.footprints.get(reference)?;
+    let net = |n: NetId| (n != 0).then(|| board.net_name(n).unwrap_or_default().to_string());
+    let map = companions(board, decoupling);
+    let issues: Vec<DecouplingIssue> = decoupling_report(board, decoupling)
+        .into_iter()
+        .filter(|i| match i {
+            DecouplingIssue::PinWithoutCap { reference: r, .. } => r == reference,
+            DecouplingIssue::CapFar { cap, owner, .. } => cap == reference || owner == reference,
+            DecouplingIssue::CapUnowned { cap, .. } => cap == reference,
+        })
+        .collect();
+    let mut actions = vec![Action {
+        id: format!("select:{reference}"),
+        label: format!("Select {reference}"),
+        command: ActionCommand::SelectPart { reference: reference.to_string() },
+    }];
+    for i in &issues {
+        match i {
+            DecouplingIssue::PinWithoutCap { nearest_cap: Some((c, _)), .. } => {
+                add(&mut actions, format!("select:{c}"), format!("Select {c}"), ActionCommand::SelectPart { reference: c.clone() });
+            }
+            DecouplingIssue::CapFar { cap, owner, pin, .. } => {
+                let (Some(cf), Some(of)) = (board.footprints.get(cap), board.footprints.get(owner)) else { continue };
+                let Some(link) = map.link(cap) else { continue };
+                if let Some(at) = cap_spot(board, cf, link.rail, of, pin, decoupling.decap_max_mm) {
+                    add(
+                        &mut actions,
+                        format!("move:{cap}"),
+                        format!("Move {cap} next to {owner}.{pin}"),
+                        ActionCommand::MoveFootprint { reference: cap.clone(), position: at, rotation_deg: cf.rotation_deg, layer: cf.layer },
+                    );
+                }
+                add(&mut actions, format!("select:{cap}"), format!("Select {cap}"), ActionCommand::SelectPart { reference: cap.clone() });
+            }
+            _ => {}
+        }
+    }
+    // Unrouted signal nets, and the airwires that end on this part.
+    let ratsnest = crate::compute_ratsnest(board);
+    let mut unrouted = Vec::new();
+    for (n, wires) in &ratsnest {
+        let Some(name) = net(*n) else { continue };
+        if is_power_net_name(&name) || !fp.pads.iter().any(|p| p.net_id == *n) {
+            continue;
+        }
+        unrouted.push(name.clone());
+        add(&mut actions, format!("highlight:{name}"), format!("Highlight {name}"), ActionCommand::HighlightNet { net_name: name.clone() });
+        let at_part = |q: [f64; 2]| fp.pads.iter().any(|p| p.net_id == *n && p.contains(q, 0.01));
+        if let Some(w) = wires.iter().find(|w| at_part(w.from) || at_part(w.to)) {
+            add(
+                &mut actions,
+                format!("route:{name}"),
+                format!("Route {name}"),
+                ActionCommand::RouteConnection { net_name: name.clone(), from: w.from, to: w.to },
+            );
+        }
+        add(&mut actions, format!("reroute:{name}"), format!("Reroute {name}"), ActionCommand::RerouteNets { net_names: vec![name.clone()] });
+    }
+    let overlaps: Vec<String> = overlapping_pairs(board)
+        .into_iter()
+        .filter_map(|(a, b)| if a == reference { Some(b) } else if b == reference { Some(a) } else { None })
+        .collect();
+    for o in &overlaps {
+        add(&mut actions, format!("select:{o}"), format!("Select {o}"), ActionCommand::SelectPart { reference: o.clone() });
+    }
+    let pin_swaps = if swap_pads.len() >= 2 {
+        suggest_pin_swaps(board, reference, swap_pads, 3)
+            .into_iter()
+            .map(|s| SwapFacts {
+                pad_a: s.pad_a,
+                pad_b: s.pad_b,
+                net_a: net(s.net_a).unwrap_or_default(),
+                net_b: net(s.net_b).unwrap_or_default(),
+                wire_gain_mm: s.wire_gain_mm,
+                crossing_gain: s.crossing_gain,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Some(PartFacts {
+        reference: reference.to_string(),
+        value: fp.value.clone(),
+        position: fp.position,
+        rotation_deg: fp.rotation_deg,
+        side: if fp.layer == LayerId::BCu { "bottom".into() } else { "top".into() },
+        locked: fp.locked,
+        pads: fp.pads.iter().map(|p| PadFacts { pad: p.pad_number.clone(), net: net(p.net_id), pin_function: p.pin_function.clone() }).collect(),
+        companions: map.of_owner.get(reference).cloned().unwrap_or_default(),
+        owner: map.owner_of.get(reference).cloned(),
+        decoupling: issues.iter().map(|i| i.describe(board)).collect(),
+        unrouted_nets: unrouted,
+        overlaps,
+        pin_swaps,
+        actions: filter_menu(actions, ctx.kicad_linked),
+    })
+}
+
+// ----- checked links --------------------------------------------------------
+
+/// What a piece of answer text names (14.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Link {
+    Text,
+    Part(String),
+    /// `ref.pad`.
+    Pad(String, String),
+    Net(String),
+    /// Looks like a part reference, but no such part is on the board.
+    Unknown,
+}
+
+fn word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// Split `text` into plain text and the part references, `ref.pad` pins
+/// and net names it mentions that are on the board, longest match first.
+/// A word shaped like a reference (`U12`, `C203`) that isn't on the board
+/// is `Link::Unknown`, to be struck through.
+pub fn link_spans(board: &BoardSnapshot, text: &str) -> Vec<(String, Link)> {
+    // Net names, longest first; short names (after the last `/`) too when
+    // they are unique and at least two characters.
+    let mut names: Vec<(String, String)> = Vec::new();
+    let mut short_count: std::collections::BTreeMap<String, usize> = Default::default();
+    for n in board.nets.values().filter(|n| !n.is_empty()) {
+        names.push((n.clone(), n.clone()));
+        let short = n.rsplit('/').next().unwrap_or(n);
+        if short != n {
+            *short_count.entry(short.to_string()).or_default() += 1;
+        }
+    }
+    for n in board.nets.values().filter(|n| !n.is_empty()) {
+        let short = n.rsplit('/').next().unwrap_or(n);
+        if short != n && short.len() >= 2 && short_count.get(short) == Some(&1) && board.net_id(short).is_none() {
+            names.push((short.to_string(), n.clone()));
+        }
+    }
+    names.sort_by_key(|n| std::cmp::Reverse(n.0.len()));
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let boundary = |i: usize| i == 0 || !word_char(text[..i].chars().next_back().unwrap_or(' '));
+    let end_ok = |j: usize| j >= text.len() || !word_char(text[j..].chars().next().unwrap_or(' '));
+    let mut out: Vec<(String, Link)> = Vec::new();
+    let mut plain = String::new();
+    let mut k = 0;
+    let push = |out: &mut Vec<(String, Link)>, plain: &mut String, s: &str, l: Link| {
+        if !plain.is_empty() {
+            out.push((std::mem::take(plain), Link::Text));
+        }
+        out.push((s.to_string(), l));
+    };
+    while k < chars.len() {
+        let i = chars[k].0;
+        let rest = &text[i..];
+        if boundary(i) {
+            if let Some((shown, full)) = names.iter().find(|(n, _)| rest.starts_with(n.as_str()) && end_ok(i + n.len())) {
+                push(&mut out, &mut plain, shown, Link::Net(full.clone()));
+                k = chars.partition_point(|(b, _)| *b < i + shown.len());
+                continue;
+            }
+            // A word: `REF` or `REF.PAD`.
+            let word: String = rest.chars().take_while(|c| word_char(*c) || *c == '.' || *c == '#').collect();
+            let word = word.trim_end_matches('.');
+            if !word.is_empty() {
+                let (r, pad) = match word.split_once('.') {
+                    Some((r, p)) => (r, Some(p)),
+                    None => (word, None),
+                };
+                let fp = board.footprints.get(r);
+                let shaped = {
+                    let letters = r.chars().take_while(|c| c.is_ascii_uppercase()).count();
+                    (1..=3).contains(&letters) && r.len() > letters && r[letters..].chars().all(|c| c.is_ascii_digit())
+                };
+                let link = match (fp, pad) {
+                    (Some(f), Some(p)) if f.pads.iter().any(|q| q.pad_number == p) => Some((word.len(), Link::Pad(r.into(), p.into()))),
+                    (Some(_), _) => Some((r.len(), Link::Part(r.into()))),
+                    (None, _) if shaped => Some((r.len(), Link::Unknown)),
+                    _ => None,
+                };
+                if let Some((len, l)) = link {
+                    push(&mut out, &mut plain, &text[i..i + len], l);
+                    k = chars.partition_point(|(b, _)| *b < i + len);
+                    continue;
+                }
+                plain.push_str(word);
+                k = chars.partition_point(|(b, _)| *b < i + word.len());
+                continue;
+            }
+        }
+        plain.push(chars[k].1);
+        k += 1;
+    }
+    if !plain.is_empty() {
+        out.push((plain, Link::Text));
+    }
+    out
+}
+
 // ----- templates ------------------------------------------------------------
 
 /// A fixed-text answer and the action buttons it offers, by ID.
@@ -641,6 +934,42 @@ pub fn explain_airwire(f: &AirwireFacts) -> TemplateAnswer {
     };
     text.push_str(way_out);
     TemplateAnswer { text, action_ids: pick(&f.actions, &["select:", "reroute:", "route", "centre_from"]) }
+}
+
+/// The template review of a part (14.7): decoupling first, then unrouted
+/// nets, overlaps and pin swaps.
+pub fn explain_part(f: &PartFacts) -> TemplateAnswer {
+    let mut parts: Vec<String> = Vec::new();
+    let mut prefs: Vec<&str> = Vec::new();
+    if !f.decoupling.is_empty() {
+        parts.push(format!("Decoupling: {}.", f.decoupling.join("; ")));
+        prefs.extend(["move:", "select:C"]);
+    } else if let Some(o) = &f.owner {
+        parts.push(format!("{} decouples {o} and is within reach of its pin.", f.reference));
+    } else if !f.companions.is_empty() {
+        parts.push(format!("Its decoupling caps ({}) are all within reach of their pins.", f.companions.join(", ")));
+    }
+    if !f.unrouted_nets.is_empty() {
+        parts.push(format!("Unrouted: {}.", f.unrouted_nets.join(", ")));
+        prefs.extend(["route:", "highlight:"]);
+    }
+    if !f.overlaps.is_empty() {
+        parts.push(format!("Its courtyard overlaps {}.", f.overlaps.join(", ")));
+    }
+    if let Some(s) = f.pin_swaps.first() {
+        parts.push(format!(
+            "Swapping pads {} and {} ({} and {}) would save {:.1} mm of wiring; make it in the schematic and firmware.",
+            s.pad_a, s.pad_b, s.net_a, s.net_b, s.wire_gain_mm
+        ));
+    }
+    if f.locked {
+        parts.push("It is locked.".into());
+    }
+    if parts.is_empty() {
+        parts.push(format!("{} ({}) has nothing to fix: its nets are routed and nothing overlaps it.", f.reference, f.value));
+    }
+    prefs.push("select:");
+    TemplateAnswer { text: parts.join(" "), action_ids: pick(&f.actions, &prefs) }
 }
 
 #[cfg(test)]
@@ -797,5 +1126,76 @@ mod tests {
         let f = drc_facts(&board(), &AssistContext::default(), &marker());
         let s = serde_json::to_string(&f).unwrap();
         assert_eq!(serde_json::from_str::<DrcFacts>(&s).unwrap(), f);
+    }
+
+    /// U1 with +3V3 pins 1 and 4, C1 near pin 1 and C2 far from pin 4.
+    fn decap_board() -> BoardSnapshot {
+        let mut b = BoardSnapshot::default();
+        for (id, n) in [(1, "GND"), (2, "+3V3"), (3, "/Core and Bus/D3")] {
+            b.nets.insert(id, n.into());
+        }
+        let fp = |r: &str, at: [f64; 2], pads: Vec<Pad>| Footprint {
+            reference: r.into(),
+            kicad_uuid: None,
+            value: "x".into(),
+            position: at,
+            rotation_deg: 0.0,
+            layer: LayerId::FCu,
+            pads,
+            graphics: vec![],
+            locked: false,
+            group: None,
+        };
+        b.footprints.insert(
+            "U1".into(),
+            fp("U1", [10.0, 10.0], vec![pad(1, "U1", "1", 2, [9.0, 10.0]), pad(2, "U1", "2", 1, [11.0, 10.0]), pad(3, "U1", "3", 3, [10.0, 11.0]), pad(4, "U1", "4", 2, [10.0, 17.0])]),
+        );
+        b.footprints.insert("C1".into(), fp("C1", [8.0, 10.0], vec![pad(10, "C1", "1", 2, [8.0, 10.0]), pad(11, "C1", "2", 1, [8.0, 11.0])]));
+        b.footprints.insert("C2".into(), fp("C2", [10.0, 24.0], vec![pad(20, "C2", "1", 2, [10.0, 24.0]), pad(21, "C2", "2", 1, [10.0, 25.0])]));
+        b.footprints.insert("R1".into(), fp("R1", [30.0, 11.0], vec![pad(30, "R1", "1", 3, [30.0, 11.0]), pad(31, "R1", "2", 0, [31.0, 11.0])]));
+        b
+    }
+
+    #[test]
+    fn part_facts_lead_with_decoupling_and_offer_a_cap_move() {
+        let b = decap_board();
+        let cfg = crate::placement::DecouplingConfig::default();
+        let f = part_facts(&b, &AssistContext::default(), &cfg, "U1", &[]).unwrap();
+        assert_eq!(f.companions, vec!["C1", "C2"]);
+        assert_eq!(f.decoupling, vec!["U1.4 (+3V3): nearest cap C2 at 7.0 mm", "C2: 7.0 mm from its pin U1.4"]);
+        assert_eq!(f.unrouted_nets, vec!["/Core and Bus/D3"]);
+        let mv = f.actions.iter().find(|a| a.id == "move:C2").expect("a move for the far cap");
+        let ActionCommand::MoveFootprint { position, .. } = mv.command else { panic!() };
+        assert!(dist(position, [10.0, 17.0]) <= 2.5 + 1e-9, "{position:?}");
+        let t = explain_part(&f);
+        assert!(t.text.starts_with("Decoupling: U1.4 (+3V3): nearest cap C2 at 7.0 mm; C2: 7.0 mm"), "{}", t.text);
+        assert_eq!(t.action_ids[0], "move:C2");
+        assert!(t.action_ids.contains(&"route:/Core and Bus/D3".to_string()));
+        // A cap names its owner.
+        let c = part_facts(&b, &AssistContext::default(), &cfg, "C1", &[]).unwrap();
+        assert_eq!(c.owner.as_deref(), Some("U1"));
+        assert!(explain_part(&c).text.contains("decouples U1"));
+    }
+
+    #[test]
+    fn links_name_parts_pins_and_nets_and_strike_unknown_refs() {
+        let b = decap_board();
+        let spans = link_spans(&b, "Move C2 next to U1.4 on +3V3; D3 and U99 too.");
+        let links: Vec<&Link> = spans.iter().map(|(_, l)| l).filter(|l| **l != Link::Text).collect();
+        assert_eq!(
+            links,
+            vec![
+                &Link::Part("C2".into()),
+                &Link::Pad("U1".into(), "4".into()),
+                &Link::Net("+3V3".into()),
+                &Link::Net("/Core and Bus/D3".into()),
+                &Link::Unknown
+            ]
+        );
+        let joined: String = spans.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(joined, "Move C2 next to U1.4 on +3V3; D3 and U99 too.");
+        // A full hierarchical name is one link.
+        let spans = link_spans(&b, "net /Core and Bus/D3.");
+        assert!(spans.contains(&("/Core and Bus/D3".to_string(), Link::Net("/Core and Bus/D3".into()))));
     }
 }

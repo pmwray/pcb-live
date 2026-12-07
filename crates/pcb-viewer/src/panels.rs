@@ -3,6 +3,7 @@
 use egui::{vec2, Align2, Color32, CornerRadius, FontId, RichText, Sense, Stroke, Ui};
 use pcb_core::{BoardEvent, DrcKind, ItemId, LayerId, NetClass, NetId, SpatialItem};
 
+use crate::assist::ExplainTarget;
 use crate::state::{Focus, NetStatus, RouteMetrics, SourceMode, ViewerState};
 use crate::theme;
 
@@ -490,6 +491,11 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                 st.selected_drc = Some((m.clone(), time));
             }
         }
+        if let Some((m, _)) = st.selected_drc.clone() {
+            explain_ui(ui, st, ExplainTarget::Drc(m), time);
+        } else {
+            ui.label(RichText::new("Pick a marker to explain it.").small().weak());
+        }
     });
 }
 
@@ -532,6 +538,9 @@ fn inspector(ui: &mut Ui, st: &mut ViewerState) {
     actions(ui, st, time);
     airwire_section(ui, st, time);
     inspector_grid(ui, st);
+    if let Some(r) = st.selection.footprint.clone().filter(|r| st.history.head().board.footprints.contains_key(r)) {
+        explain_ui(ui, st, ExplainTarget::Part(r), time);
+    }
     decoupling_section(ui, st);
     pin_swaps_section(ui, st, time);
     suggestions_section(ui, st, time);
@@ -554,6 +563,106 @@ fn airwire_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
     if ui.add_enabled(can, egui::Button::new("Route this connection")).on_hover_text("X; undo removes it again").clicked() {
         st.route_connection(time);
     }
+    if st.net_route_failed(net) {
+        ui.label(RichText::new("The last route left this net unrouted.").small().color(Color32::from_rgb(230, 150, 70)));
+        explain_ui(ui, st, ExplainTarget::Airwire { net, from: a, to: b }, time);
+    }
+}
+
+/// The Explain button for `target`, its answer with clickable names, its
+/// action buttons and the Apply/Cancel of a previewed change (SPEC 14.2–14.4).
+fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f64) {
+    use pcb_core::assist::{link_spans, ActionCommand, Link};
+    let Some(answer) = st.answer_for(&target).cloned() else {
+        if ui.button("Explain").on_hover_text("What is going on here, and what could be done").clicked() {
+            st.explain(target);
+        }
+        return;
+    };
+    let stale = st.answer_out_of_date(&answer);
+    ui.horizontal(|ui| {
+        if ui.small_button("Explain again").clicked() {
+            st.explain(target.clone());
+        }
+        ui.label(RichText::new(format!("by {}", answer.by)).small().weak());
+        if stale {
+            ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
+                .on_hover_text("The board has changed since this was written");
+        }
+        if ui.small_button("✕").on_hover_text("Close the answer").clicked() {
+            st.answer = None;
+            st.preview = None;
+        }
+    });
+    if st.answer.is_none() {
+        return;
+    }
+    let spans = link_spans(&st.history.head().board, &answer.text);
+    let mut look: Option<ActionCommand> = None;
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (text, link) in &spans {
+                match link {
+                    Link::Text => {
+                        ui.label(text);
+                    }
+                    Link::Unknown => {
+                        ui.label(RichText::new(text).strikethrough().weak()).on_hover_text("No such part on this board");
+                    }
+                    Link::Part(r) => {
+                        if ui.link(text).clicked() {
+                            look = Some(ActionCommand::SelectPart { reference: r.clone() });
+                        }
+                    }
+                    Link::Pad(r, n) => {
+                        if ui.link(text).clicked() {
+                            let b = &st.history.head().board;
+                            look = b
+                                .pads()
+                                .find(|p| p.footprint_ref == *r && p.pad_number == *n)
+                                .map(|p| ActionCommand::SelectItem { item: p.id });
+                        }
+                    }
+                    Link::Net(n) => {
+                        if ui.link(text).clicked() {
+                            look = Some(ActionCommand::HighlightNet { net_name: n.clone() });
+                        }
+                    }
+                }
+            }
+        });
+    });
+    if let Some(c) = look {
+        st.look(&c);
+    }
+    let busy = st.preview.as_ref().is_some_and(|p| p.route_running());
+    let mut run = None;
+    ui.horizontal_wrapped(|ui| {
+        for a in &answer.actions {
+            let changes = !a.command.is_looking();
+            let label = if changes { format!("{}…", a.label) } else { a.label.clone() };
+            let tip = if changes { "Shows what would change; Apply makes it" } else { "Looks only; changes nothing" };
+            if ui.add_enabled(!stale || !changes, egui::Button::new(label)).on_hover_text(tip).clicked() && !busy {
+                run = Some(a.clone());
+            }
+        }
+    });
+    if let Some(a) = run {
+        st.run_action(time, &a);
+    }
+    let Some(pv) = st.preview.as_ref().filter(|p| answer.actions.iter().any(|a| a.id == p.action.id)) else { return };
+    let summary = pv.summary();
+    let running = pv.route_running();
+    ui.label(RichText::new(summary).color(Color32::from_rgb(180, 120, 255)));
+    ui.horizontal(|ui| {
+        if ui.add_enabled(!running, egui::Button::new("Apply")).on_hover_text("Make the change; undo takes it back").clicked() {
+            st.apply_preview(time);
+        }
+        if ui.button("Cancel").clicked() {
+            st.cancel_preview();
+        }
+    });
 }
 
 /// The selected part's rail pads and their nearest caps, then its

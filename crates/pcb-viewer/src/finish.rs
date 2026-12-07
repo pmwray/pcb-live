@@ -2,7 +2,7 @@
 //! pin swap suggestions, the length report and the measure tool. The
 //! drawing and panels for them live in `canvas` and `panels`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pcb_core::placement::{suggest_pin_swaps, swap_group_pads, PinSwap};
 use pcb_core::zonefill::FillConfig;
@@ -108,14 +108,23 @@ impl ViewerState {
     pub fn route_selected_net(&mut self, time: f64) {
         let Some(net) = self.selection.net else { return };
         let Some(name) = self.history.head().board.net_name(net).map(str::to_string) else { return };
+        self.reroute_nets(time, vec![name]);
+    }
+
+    /// Reroute these nets, keeping their copper that is still good.
+    pub fn reroute_nets(&mut self, time: f64, names: Vec<String>) {
         match self.mode {
             SourceMode::Embedded => {
-                self.spawn_router(time, Some([net].into()), true, None, Vec::new());
+                let b = &self.history.head().board;
+                let nets: BTreeSet<NetId> = names.iter().filter_map(|n| b.net_id(n)).collect();
+                if !nets.is_empty() {
+                    self.spawn_router(time, Some(nets), true, None, Vec::new());
+                }
             }
             SourceMode::Remote => {
                 let mut options = self.router.to_options();
                 options.keep_valid_copper = Some(true);
-                self.send(WsClientMessage::Command(BridgeCommand::RerouteNets { net_names: vec![name], options: Some(options) }));
+                self.send(WsClientMessage::Command(BridgeCommand::RerouteNets { net_names: names, options: Some(options) }));
             }
         }
     }

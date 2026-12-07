@@ -546,6 +546,10 @@ pub struct ViewerState {
     pub lengths_filter: String,
     /// The measure tool, while on (SPEC 12.9).
     pub measure: Option<crate::finish::Measure>,
+    /// The Explain answer showing in the Inspector (SPEC 14.2).
+    pub answer: Option<crate::assist::Answer>,
+    /// A board-changing action button waiting for Apply (SPEC 14.4).
+    pub preview: Option<crate::assist::Preview>,
 }
 
 /// Persisted part of the viewer state.
@@ -652,6 +656,8 @@ impl ViewerState {
             length_groups: p.length_groups.unwrap_or_default(),
             lengths_filter: String::new(),
             measure: None,
+            answer: None,
+            preview: None,
         };
         s.start_demo(0.0);
         s
@@ -770,6 +776,7 @@ impl ViewerState {
         let dt = self.last_time.map_or(0.0, |t| (time - t).clamp(0.0, 0.5));
         self.last_time = Some(time);
         self.pump_load(time);
+        self.pump_preview();
         match self.mode {
             SourceMode::Embedded => {
                 self.pump_router(time, dt);

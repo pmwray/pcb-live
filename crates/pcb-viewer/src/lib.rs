@@ -6,6 +6,7 @@
 //! deterministic.
 
 mod app;
+mod assist;
 mod canvas;
 mod finish;
 mod jobs;
