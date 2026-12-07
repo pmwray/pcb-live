@@ -1,0 +1,147 @@
+// The assistant shim (SPEC 14.1). pcb-viewer's wasm posts JSON
+// `ModelRequest`s here and listens for JSON `ModelResponse`s; this file
+// turns them into WebLLM calls on an engine that runs in its own Web
+// Worker (assistant-worker.js), started on the first Load.
+//
+// Requests run one at a time, in order; Cancel stops the running one or
+// drops a queued one. Nothing here sees the board: only the messages the
+// viewer built from facts packets.
+(function () {
+  "use strict";
+
+  // Pinned to a minor version, so a WebLLM release cannot change the API
+  // under us. The worker imports the same version.
+  const WEBLLM = "https://esm.run/@mlc-ai/web-llm@0.2";
+
+  let listener = null;
+  let webllm = null;
+  let engine = null;
+  let loadedId = null;
+  const queue = [];
+  let running = null; // { request_id }
+  let busy = false;
+
+  function send(type, payload) {
+    const text = JSON.stringify({ type, payload });
+    if (listener) listener(text);
+  }
+
+  function fail(request_id, e) {
+    send("Error", { request_id: request_id ?? null, message: String((e && e.message) || e) });
+  }
+
+  async function webgpu() {
+    if (!("gpu" in navigator)) return "this browser has no WebGPU";
+    try {
+      const adapter = await navigator.gpu.requestAdapter();
+      return adapter ? null : "no WebGPU adapter was found";
+    } catch (e) {
+      return "WebGPU failed: " + e;
+    }
+  }
+
+  async function load(model_id) {
+    const why = await webgpu();
+    if (why) {
+      send("Unavailable", { reason: why });
+      return;
+    }
+    const started = performance.now();
+    const progress = (r) => send("LoadProgress", { progress: r.progress ?? 0, text: r.text ?? "" });
+    if (!webllm) webllm = await import(WEBLLM);
+    if (!engine) {
+      const worker = new Worker(new URL("./assistant-worker.js", document.baseURI), { type: "module" });
+      engine = await webllm.CreateWebWorkerMLCEngine(worker, model_id, { initProgressCallback: progress });
+    } else if (loadedId !== model_id) {
+      engine.setInitProgressCallback(progress);
+      await engine.reload(model_id);
+    }
+    loadedId = model_id;
+    send("Loaded", { model_id, load_ms: performance.now() - started });
+  }
+
+  function needEngine() {
+    if (!engine || !loadedId) throw new Error("no model is loaded");
+  }
+
+  async function decide(p) {
+    needEngine();
+    const reply = await engine.chat.completions.create({
+      messages: p.messages,
+      temperature: 0,
+      max_tokens: 64,
+      response_format: { type: "json_object", schema: JSON.stringify(p.schema) },
+    });
+    const json = reply.choices?.[0]?.message?.content ?? "";
+    send("Decision", { request_id: p.request_id, json, probabilities: null });
+  }
+
+  async function write(p) {
+    needEngine();
+    const chunks = await engine.chat.completions.create({
+      messages: p.messages,
+      temperature: 0.2,
+      max_tokens: 400,
+      stream: true,
+    });
+    for await (const c of chunks) {
+      const text = c.choices?.[0]?.delta?.content;
+      if (text) send("Token", { request_id: p.request_id, text });
+    }
+    send("Done", { request_id: p.request_id });
+  }
+
+  async function run(req) {
+    const p = req.payload || {};
+    running = { request_id: p.request_id };
+    try {
+      switch (req.type) {
+        case "Load":
+          await load(p.model_id);
+          break;
+        case "Decide":
+          await decide(p);
+          break;
+        case "Write":
+          await write(p);
+          break;
+        case "Embed":
+          // The embedding model comes with part tables (14.8a).
+          fail(p.request_id, "embeddings are not available yet");
+          break;
+        default:
+          fail(p.request_id, "unknown request " + req.type);
+      }
+    } catch (e) {
+      fail(p.request_id, e);
+    } finally {
+      running = null;
+    }
+  }
+
+  async function pumpQueue() {
+    if (busy) return;
+    busy = true;
+    while (queue.length) await run(queue.shift());
+    busy = false;
+  }
+
+  function post(text) {
+    const req = JSON.parse(text);
+    if (req.type === "Cancel") {
+      const id = req.payload.request_id;
+      const i = queue.findIndex((q) => q.payload && q.payload.request_id === id);
+      if (i >= 0) queue.splice(i, 1);
+      else if (running && running.request_id === id && engine) engine.interruptGenerate();
+      return;
+    }
+    queue.push(req);
+    pumpQueue();
+  }
+
+  function listen(f) {
+    listener = f;
+  }
+
+  globalThis.pcbAssistant = { post, listen };
+})();

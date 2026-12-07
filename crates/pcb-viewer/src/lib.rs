@@ -7,6 +7,7 @@
 
 mod app;
 mod assist;
+mod assistant;
 mod canvas;
 mod finish;
 mod jobs;

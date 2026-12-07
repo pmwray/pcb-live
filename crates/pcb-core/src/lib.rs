@@ -13,6 +13,7 @@
 //! `cfg(not(target_arch = "wasm32"))` helper) the file system.
 
 pub mod assist;
+pub mod assistant;
 pub mod demo;
 pub mod events;
 pub mod geometry;

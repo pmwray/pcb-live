@@ -129,6 +129,14 @@ fn badge(ui: &mut Ui, text: &str, color: Color32) {
 // Router & Inspector
 
 pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
+    // Explain answers can run long: the panel scrolls.
+    egui::ScrollArea::vertical()
+        .id_salt("router-inspector")
+        .auto_shrink([false, false])
+        .show(ui, |ui| router_and_inspector_body(ui, st));
+}
+
+fn router_and_inspector_body(ui: &mut Ui, st: &mut ViewerState) {
     let time = ui.input(|i| i.time);
     ui.heading("Router");
     let embedded = st.mode == SourceMode::Embedded;
@@ -569,6 +577,34 @@ fn airwire_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
     }
 }
 
+/// The first Explain offers the model download (SPEC 14.1); while it
+/// loads, a progress bar.
+fn download_prompt(ui: &mut Ui, st: &mut ViewerState, target: &ExplainTarget) {
+    use crate::assistant::ModelState;
+    if let ModelState::Loading { progress, .. } = &st.assistant.state {
+        ui.add(egui::ProgressBar::new(*progress as f32).show_percentage().text(format!("Loading {}", st.assistant.info().name)));
+        return;
+    }
+    if !st.assistant.asking || st.assistant.pending.as_ref() != Some(target) {
+        return;
+    }
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.label(format!(
+            "An assistant model can write this answer: {}. It downloads once and runs in this browser, \
+             and it only gets the facts code works out for each request.",
+            st.assistant.info().describe()
+        ));
+        ui.horizontal(|ui| {
+            if ui.button("Download").clicked() {
+                st.assistant.load();
+            }
+            if ui.button("Not now").on_hover_text("Answers stay fixed text; the Assistant tab can load it later").clicked() {
+                st.assistant.not_now();
+            }
+        });
+    });
+}
+
 /// The Explain button for `target`, its answer with clickable names, its
 /// action buttons and the Apply/Cancel of a previewed change (SPEC 14.2–14.4).
 fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f64) {
@@ -590,11 +626,18 @@ fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f6
                 .on_hover_text("The board has changed since this was written");
         }
         if ui.small_button("✕").on_hover_text("Close the answer").clicked() {
-            st.answer = None;
-            st.preview = None;
+            st.close_answer();
         }
     });
     if st.answer.is_none() {
+        return;
+    }
+    download_prompt(ui, st, &target);
+    if answer.job.is_some() && answer.text.is_empty() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new(format!("{} is thinking…", answer.by)).small().weak());
+        });
         return;
     }
     let spans = link_spans(&st.history.head().board, &answer.text);
@@ -635,6 +678,12 @@ fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f6
     });
     if let Some(c) = look {
         st.look(&c);
+    }
+    if answer.job.is_some() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new("writing…").small().weak());
+        });
     }
     let busy = st.preview.as_ref().is_some_and(|p| p.route_running());
     let mut run = None;
@@ -1108,4 +1157,76 @@ fn scrubber(ui: &mut Ui, st: &mut ViewerState, first: u64, latest: u64) {
         }
     }
     resp.on_hover_text("Drag to scrub. Green: stage start, red: stage end, amber: footprint moves.");
+}
+
+// ---------------------------------------------------------------------------
+// Assistant (SPEC 14.1, 14.2)
+
+/// The model list, its download and the device test.
+pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
+    use crate::assistant::ModelState;
+    use pcb_core::assistant::MODELS;
+    let time = ui.input(|i| i.time);
+    egui::ScrollArea::vertical().id_salt("assistant").show(ui, |ui| {
+        let status = match &st.assistant.state {
+            ModelState::NotLoaded => "No model loaded: Explain answers from templates.".to_string(),
+            ModelState::Unavailable(why) => format!("No model here ({why}): Explain answers from templates."),
+            ModelState::Loading { text, .. } => format!("Loading… {text}"),
+            ModelState::Ready { model_id, load_ms } => {
+                let name = pcb_core::assistant::model(model_id).map_or(model_id.as_str(), |m| m.name);
+                format!("{name} is loaded ({:.1} s): it writes Explain answers.", load_ms / 1000.0)
+            }
+            ModelState::Failed(e) => format!("The model failed to load: {e}"),
+        };
+        ui.label(status);
+        if let ModelState::Loading { progress, .. } = &st.assistant.state {
+            ui.add(egui::ProgressBar::new(*progress as f32).show_percentage());
+        }
+        let loading = st.assistant.loading();
+        let unavailable = matches!(st.assistant.state, ModelState::Unavailable(_));
+        ui.add_space(4.0);
+        egui::Grid::new("assistant-models").num_columns(3).striped(true).show(ui, |ui| {
+            ui.label(RichText::new("Model").strong());
+            ui.label(RichText::new("Download").strong());
+            ui.label(RichText::new("Eval score").strong());
+            ui.end_row();
+            for m in MODELS {
+                let on = st.assistant.model_id == m.id;
+                if ui.add_enabled(!loading, egui::RadioButton::new(on, m.name)).on_hover_text(m.note).clicked() {
+                    st.assistant.choose(m.id);
+                }
+                ui.label(format!("{:.1} GB", f64::from(m.size_mb) / 1000.0));
+                // assistant-evals.json comes with the eval suite (14.10).
+                ui.label(RichText::new("not measured yet").weak());
+                ui.end_row();
+            }
+        });
+        ui.horizontal(|ui| {
+            let label = if st.assistant.ready() { "Loaded" } else { "Download and load" };
+            if ui.add_enabled(!loading && !unavailable && !st.assistant.ready(), egui::Button::new(label)).clicked() {
+                st.assistant.load();
+            }
+            let testing = st.assistant.test.as_ref().is_some_and(|t| t.answer_s.is_none());
+            if ui
+                .add_enabled(!loading && !unavailable && !testing, egui::Button::new("Test on this device"))
+                .on_hover_text("Loads the chosen model and times a fixed answer")
+                .clicked()
+            {
+                st.assistant.start_test(time);
+            }
+        });
+        if let Some(t) = &st.assistant.test {
+            ui.label(RichText::new(t.describe()).monospace().size(11.0));
+        }
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(
+                "The model only sees the facts code works out for each request, never the board file, \
+                 and it changes nothing: action buttons preview first and wait for Apply.",
+            )
+            .small()
+            .weak(),
+        );
+        ui.label(RichText::new("Ask the board, placement goals and part tables need the assistant model; they come in later waves.").small().weak());
+    });
 }

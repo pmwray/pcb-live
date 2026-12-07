@@ -550,6 +550,8 @@ pub struct ViewerState {
     pub answer: Option<crate::assist::Answer>,
     /// A board-changing action button waiting for Apply (SPEC 14.4).
     pub preview: Option<crate::assist::Preview>,
+    /// The assistant model (SPEC 14.1).
+    pub assistant: crate::assistant::Assistant,
 }
 
 /// Persisted part of the viewer state.
@@ -566,6 +568,9 @@ pub struct Persisted {
     pub swap_groups: Option<Vec<crate::finish::SwapGroup>>,
     #[serde(default)]
     pub length_groups: Option<Vec<crate::finish::LengthGroup>>,
+    /// The chosen assistant model (SPEC 14.1).
+    #[serde(default)]
+    pub assistant_model: Option<String>,
 }
 
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:9420";
@@ -621,7 +626,7 @@ impl ViewerState {
             route_status: RouteStatus::default(),
             bridge_router: RouterStatus::default(),
             sent_wavefront_interval: None,
-            egui_ctx: ctx,
+            egui_ctx: ctx.clone(),
             route_runs: 0,
             link: None,
             notices: Vec::new(),
@@ -658,6 +663,7 @@ impl ViewerState {
             measure: None,
             answer: None,
             preview: None,
+            assistant: crate::assistant::Assistant::new(crate::assistant::link(ctx.clone()), p.assistant_model.clone()),
         };
         s.start_demo(0.0);
         s
@@ -673,6 +679,7 @@ impl ViewerState {
             move_companions: Some(self.move_companions),
             swap_groups: Some(self.swap_groups.iter().filter(|g| !g.pads.trim().is_empty()).cloned().collect()),
             length_groups: Some(self.length_groups.clone()),
+            assistant_model: Some(self.assistant.model_id.clone()),
         }
     }
 
@@ -777,6 +784,7 @@ impl ViewerState {
         self.last_time = Some(time);
         self.pump_load(time);
         self.pump_preview();
+        self.pump_assistant(time);
         match self.mode {
             SourceMode::Embedded => {
                 self.pump_router(time, dt);

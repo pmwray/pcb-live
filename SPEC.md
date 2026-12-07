@@ -703,10 +703,15 @@ Build in four waves (14.11), each with its own acceptance gate.
 
 ### 14.1 Model worker, models and loading
 - **The worker.** WebLLM's worker engine runs in a third Web Worker, `assistant-worker.js`, started on first use. Rust talks to it through a small JS shim (`assistant.js`, loaded by Trunk) using JSON messages, as for `pcb-worker` (9.6):
-  - Requests: `Load { model_id }`, `Decide { packet, choices, max, schema }`, `Write { packet, instruction, request_id }`, `Embed { texts }`, `Cancel { request_id }`.
-  - Responses: `LoadProgress`, `Loaded`, `Decision`, `Token`, `Done`, `Embedded`, `Error`.
-- **Decisions are always constrained.** `Decide` uses WebLLM's JSON-schema output, so the model can only return IDs from `choices`. A choice's probability is returned when the engine gives one.
-- **The model list.** A short list in settings, defaulting to a 3–4B model (Qwen or Phi class, 4-bit, with tool calling, about 2 GB), plus a 1–1.5B model (about 1 GB) for weaker GPUs and tablets. Only one model is loaded at a time, and the choice is remembered.
+  - The messages are `pcb_core::assistant::ModelRequest` and `ModelResponse` (`#[serde(tag = "type", content = "payload")]`). Rust builds the prompts from the packet and the choices (`decide_messages`, `write_messages`), so the shim and the worker hold no prompts:
+    - Requests: `Load { model_id }`, `Decide { request_id, messages, schema, max }`, `Write { request_id, messages }`, `Embed { request_id, texts }`, `Cancel { request_id }`.
+    - Responses: `Unavailable { reason }` (no WebGPU, or no shim), `LoadProgress { progress, text }`, `Loaded { model_id, load_ms }`, `Decision { request_id, json, probabilities }`, `Token { request_id, text }`, `Done { request_id }`, `Embedded { request_id, vectors }`, `Error { request_id, message }`.
+  - The shim runs requests one at a time, in order. `Cancel` stops the running one or drops a queued one.
+  - WebLLM is loaded from `esm.run`, pinned to `@mlc-ai/web-llm@0.2`.
+  - The desktop viewer has no model link: every `Load` answers `Unavailable`, so Explain answers from templates there.
+- **Decisions are always constrained.** `Decide` uses WebLLM's JSON-schema output (`decide_schema`: `{"ids": [...]}`, each from `choices`, at most `max`), and code checks the reply again (`read_decision`): unknown and repeated IDs are dropped. An unreadable or empty decision falls back to the template's buttons. A choice's probability is returned when the engine gives one.
+- **An Explain with the model loaded** sends `Decide` and, with the chosen buttons, `Write`; the answer streams in under the button. If the model fails, the template answer comes back, noting why. A new Explain, or closing the answer, cancels the request.
+- **The model list.** A short list in settings, defaulting to a 3–4B model (Qwen or Phi class, 4-bit, with tool calling, about 2 GB), plus a 1–1.5B model (about 1 GB) for weaker GPUs and tablets. Only one model is loaded at a time, and the choice is remembered. The list is `pcb_core::assistant::MODELS`: Qwen 2.5 3B (the default), Phi 3.5 mini and Qwen 2.5 1.5B, as WebLLM's prebuilt `q4f16_1` builds.
   - Each entry shows its size and its eval-suite score per feature (14.10). The scores ship as `assistant-evals.json`.
   - **Test on this device** loads the selected model and times its load and its answer speed on a fixed request.
   - Every answer notes which model wrote it.
