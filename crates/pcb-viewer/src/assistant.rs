@@ -79,7 +79,11 @@ pub struct DeviceTest {
 
 impl DeviceTest {
     pub fn describe(&self) -> String {
-        let load = self.load_ms.map_or("already loaded".to_string(), |ms| format!("loaded in {:.1} s", ms / 1000.0));
+        let load = match self.load_ms {
+            Some(ms) => format!("loaded in {:.1} s", ms / 1000.0),
+            None if self.running.is_none() && self.answer_s.is_none() => return "loading the model…".to_string(),
+            None => "already loaded".to_string(),
+        };
         match (self.answer_s, &self.running) {
             (Some(s), _) => format!(
                 "{load}; answered {} tokens in {s:.1} s ({:.1} tokens/s)",

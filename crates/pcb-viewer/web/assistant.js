@@ -51,7 +51,14 @@
     if (!webllm) webllm = await import(WEBLLM);
     if (!engine) {
       const worker = new Worker(new URL("./assistant-worker.js", document.baseURI), { type: "module" });
-      engine = await webllm.CreateWebWorkerMLCEngine(worker, model_id, { initProgressCallback: progress });
+      try {
+        engine = await webllm.CreateWebWorkerMLCEngine(worker, model_id, { initProgressCallback: progress });
+      } catch (e) {
+        // A failed download (often a dropped connection) is retried with a
+        // fresh worker; the shards fetched so far stay in the cache.
+        worker.terminate();
+        throw e;
+      }
     } else if (loadedId !== model_id) {
       engine.setInitProgressCallback(progress);
       await engine.reload(model_id);
