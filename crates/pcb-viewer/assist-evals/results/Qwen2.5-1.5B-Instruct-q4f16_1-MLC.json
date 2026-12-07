@@ -1,0 +1,358 @@
+{
+  "model": "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
+  "load_ms": 2374.2999999523163,
+  "replies": [
+    {
+      "id": "drc-unconnected-159.27-120.20",
+      "decision": "{ \"ids\": [\"refill\", \"select_a\", \"centre\"] }",
+      "text": "The pad C201.1 (+3V3) belongs to a plane net, but the plane on B.Cu doesn't reach it. Refilling the zones or adding a via/track connects it.\n\n- Selecting C201 helps by allowing you to select the correct part for further design modifications.\n- Centreing on the marker helps focus your attention and aligns with the specific pad you're working with.",
+      "decide_ms": 20220.5,
+      "write_ms": 8679.399999976158,
+      "tokens": 87
+    },
+    {
+      "id": "drc-unconnected-144.00-138.28",
+      "decision": "{ \"ids\": [\"refill\", \"select_a\", \"centre\"] }",
+      "text": "The pad C232.1 (+3V3) is unconnected to the plane net on B.Cu, which means it cannot be accessed via routing. The pad belongs to a plane net but lacks connectivity with the plane layer. This issue prevents proper connection and grounding of the component.\n\n- Refill zones: Adding more space or tracks in the vicinity helps connect the pad to nearby planes.\n- Select C232: Ensuring the correct part name is selected ensures accurate placement.\n- Centre on marker: Centering the marker on the pad helps align the design accurately.",
+      "decide_ms": 4222.599999904633,
+      "write_ms": 9885.5,
+      "tokens": 118
+    },
+    {
+      "id": "drc-unconnected-166.49-150.00",
+      "decision": "{\"ids\": [\"refill\", \"select_a\", \"centre\"]}",
+      "text": "The pad R309.1 (+3V3) belongs to a plane net, but the plane on F.Cu doesn't reach it. Refilling the zones or adding a via/track to the plane connects it.\n\nSelecting R309 helps because it identifies the specific part that needs attention.\n\nCentre on the marker helps by focusing on the exact location of the issue.",
+      "decide_ms": 4911.300000071526,
+      "write_ms": 10211,
+      "tokens": 79
+    },
+    {
+      "id": "drc-unconnected-154.47-144.09",
+      "decision": "{ \"ids\": [\"refill\", \"select_a\", \"centre\"] }",
+      "text": "The pad U208.8 (+3V3) belongs to a plane net, but the plane on F.Cu doesn't reach it. Refilling the zones or adding a via/track to the plane connects it.\n\nSelecting U208 helps identify which part is causing the issue.\n\nCentreing on the marker helps focus attention on the problematic area.",
+      "decide_ms": 5365.600000023842,
+      "write_ms": 9475.200000047684,
+      "tokens": 75
+    },
+    {
+      "id": "drc-unconnected-169.60-123.42",
+      "decision": "{ \"ids\": [\"refill\", \"select_a\", \"centre\"]}",
+      "text": "The pad C217.2 (GND) belongs to a plane net, but the plane on B.Cu doesn't reach it. Refilling the zones or adding a via/track connects it.\n\n- Selecting C217 helps by allowing you to select the correct part for further design modifications.\n- Centreing on the marker helps focus your attention and aligns with the actual physical location of the component.",
+      "decide_ms": 6316.899999976158,
+      "write_ms": 11259.100000023842,
+      "tokens": 86
+    },
+    {
+      "id": "drc-unconnected-164.95-153.50",
+      "decision": "{\"ids\": [\"refill\", \"select_a\", \"centre\"]}",
+      "text": "The pad C306.2 (GND) is connected to a plane net on F.Cu but the plane does not extend directly to it. Adding a via or track to the plane will connect it.\n\n- Refill zones\n- Select C306\n- Centre on the marker",
+      "decide_ms": 5246.399999976158,
+      "write_ms": 8514.100000023842,
+      "tokens": 61
+    },
+    {
+      "id": "drc-unconnected-130.51-162.50",
+      "decision": "{ \"ids\": [\"refill\", \"select_a\", \"centre\"] }",
+      "text": "The pad R401.2 (GND) is connected to a plane net on F.Cu, but the plane does not extend directly to it. Adding a via or track to the plane will connect it.\n\n- Refill zones\n- Select R401\n- Centre on the marker",
+      "decide_ms": 5341.399999976158,
+      "write_ms": 8635.100000023842,
+      "tokens": 62
+    },
+    {
+      "id": "drc-unconnected-181.50-109.00",
+      "decision": "{ \"ids\": [\"refill\", \"select_a\", \"centre\"] }",
+      "text": "The pad U203.39 (GND) is fine-pitch, so a track passing it has little room. Adding a via or track to the plane helps connect it.\n\n- Refill zones: The plane on F.Cu doesn't reach U203.39.\n- Select U203: This button centers the marker on the correct part and pad.\n- Centre on the marker: Centering the marker ensures accurate placement relative to nearby parts and nets.",
+      "decide_ms": 5796.299999952316,
+      "write_ms": 11152.899999976158,
+      "tokens": 100
+    },
+    {
+      "id": "drc-decoupling-207.00-60.08",
+      "decision": "{ \"ids\": [\"select_a\", \"centre\"] }",
+      "text": "The nearest decoupling capacitor C402 is too far from the pad J202.1 (VAMIGA). The recommended spacing between a pin and its decoupling capacitor should be within 5.0 mm to ensure proper heat dissipation and signal integrity.",
+      "decide_ms": 5266.399999976158,
+      "write_ms": 7842.600000023842,
+      "tokens": 58
+    },
+    {
+      "id": "drc-decoupling-141.00-162.00",
+      "decision": "{ \"ids\": [\"select_a\", \"centre\"] }",
+      "text": "The nearest decoupling capacitor C307 is too far from the specified pad J302.1, which should be within 5.0 mm of it for proper placement according to design rules.",
+      "decide_ms": 4942.699999928474,
+      "write_ms": 7445.5,
+      "tokens": 43
+    },
+    {
+      "id": "drc-decoupling-130.45-167.46",
+      "decision": "{ \"ids\": [\"select_a\", \"centre\"] }",
+      "text": "The marker is too far from the pad (12.7 mm instead of 5.0 mm). Fine-pitch parts have limited space, so move J401.B4 closer to its reference pin C401 or add a track between them. The fine pitch makes it hard for tracks to pass by.",
+      "decide_ms": 5292.400000095367,
+      "write_ms": 9199.5,
+      "tokens": 66
+    },
+    {
+      "id": "drc-decoupling-189.00-87.00",
+      "decision": "{ \"ids\": [\"select_a\", \"centre\"] }",
+      "text": "The nearest decoupling capacitor C223 is too far from U201. Decoupling capacitors should be within 5.0 mm of their respective pins, but the closest one to U201 (at 20.3 mm) exceeds this distance significantly. Fine-pitch parts have limited space for tracks, making it challenging to place a nearby component.\n\nSelect U201: Ensures that the marker points to the correct part.\nCentre on the marker: Aligns the reference point with the actual pin location, helping to accurately locate the component relative to its intended position.",
+      "decide_ms": 5264,
+      "write_ms": 12771.5,
+      "tokens": 124
+    },
+    {
+      "id": "drc-decoupling-188.93-105.00",
+      "decision": "{\"ids\": [\"select_a\", \"centre\"]}",
+      "text": "The nearest decoupling capacitor C212 is positioned 7.5 mm away from U203, which exceeds the recommended 5.0 mm gap specified for fine-pitch parts. The button \"Select U203\" helps by allowing you to reposition or add a new pad closer to its target location. The button \"Centre on the marker\" ensures that the entire process remains centered around the marked pad, facilitating accurate adjustments.",
+      "decide_ms": 6038.600000023842,
+      "write_ms": 12212.5,
+      "tokens": 92
+    },
+    {
+      "id": "drc-decoupling-126.14-162.50",
+      "decision": "{ \"ids\": [\"select_a\", \"centre\"] }",
+      "text": "The issue is that the decoupling capacitor U401.5 is positioned more than 5.0 mm away from its intended pad, which is serving as a power and USB connection. This violates design rules for decoupling capacitors, which should be close to their respective pins.\n\n- Select U401: Ensures the correct component is moved.\n- Centre on the marker: Aligns the marker with the actual pin it serves.",
+      "decide_ms": 4830.200000047684,
+      "write_ms": 10103.5,
+      "tokens": 92
+    },
+    {
+      "id": "drc-decoupling-180.52-136.00",
+      "decision": "{\"ids\": [\"select_a\", \"centre\"]}",
+      "text": "The marker is too far from the pin. Decoupling capacitors should be placed within 5.0 mm of their respective pins to minimize parasitic inductance and improve stability. The current placement exceeds this rule, so move the capacitor closer to U206.31 or add a new one if necessary.",
+      "decide_ms": 4762.100000023842,
+      "write_ms": 8562.400000095367,
+      "tokens": 66
+    },
+    {
+      "id": "drc-decoupling-159.52-153.50",
+      "decision": "{\"ids\": [\"select_a\", \"centre\"]}",
+      "text": "The issue is that the decoupling capacitor C305 is positioned 7.0 mm from its pin J301.4, which exceeds the recommended distance of 5.0 mm. This deviation may cause issues with heat dissipation and stability during operation.\n\n- Select C305: Ensures the capacitor aligns correctly with its intended pin.\n- Centre on the marker: Moves the marker to the correct position relative to the pad and pin.",
+      "decide_ms": 4720.399999976158,
+      "write_ms": 9803.399999976158,
+      "tokens": 95
+    },
+    {
+      "id": "airwire-_Core_and_Bus_DVDD-C205.1-C208.1",
+      "decision": "{\"ids\": [ \"select:C205\", \"select:C213\", \"select:C204\" ]}",
+      "text": "The router couldn't route the airwire because it was blocked by multiple pads and vias. Specifically, C213.1 (+3V3), C204.2 (GND), C205.2 (GND), and C213.2 (GND) are blocking the path. Moving these parts or creating space for a via would help.",
+      "decide_ms": 14453.5,
+      "write_ms": 18487.799999952316,
+      "tokens": 80
+    },
+    {
+      "id": "airwire-_Core_and_Bus_DVDD-C208.1-U205.10",
+      "decision": "{\"ids\": [ \"select:C208\", \"select:C216\", \"select:C221\" ]}",
+      "text": "The router couldn't route the airwire because it was blocked by pads and tracks. The pad C208.1 is closed off, preventing a via fit to change layers. The pad C216.2 (GND) blocks the path. The track U205.9 on /Core and Bus/PORT11 also blocks the way. Moving these parts or nearby components helps create space for a via.",
+      "decide_ms": 16302.5,
+      "write_ms": 20733.399999976158,
+      "tokens": 88
+    },
+    {
+      "id": "airwire-_Core_and_Bus_DVDD-U205.10-C217.1",
+      "decision": "{\"ids\": [ \"select:C217\", \"reroute:\\/Core and Bus\\/PORT9\" ]}",
+      "text": "The airwire /Core and Bus/PORT13 is blocked by the pad U205.9, which prevents routing from PORT13 to PORT11. The track on PORT11 also blocks it. Moving other parts or tracks can help create space for a via that fits within 1.5 mm to change layer.",
+      "decide_ms": 17330,
+      "write_ms": 21462.200000047684,
+      "tokens": 69
+    },
+    {
+      "id": "airwire-_ESP32_and_IO___USBH_FLT_-R311.2-U302.3",
+      "decision": "{\"ids\": [ \"select:R311\", \"select:U302\", \"select:C304\" ]}",
+      "text": "The airwire /ESP32 and IO/~{USBH_FLT} couldn't be routed because it is blocked by the pad R311.1 (+3V3) on F.Cu, preventing a via fit to change layers. The track U302.3 from it is also blocked by pads U302.4 (/ESP32 and IO/USBH_EN), U302.2 (GND), C304.1 (+5V), and C304.2 (GND). Moving these parts or tracks makes room for a via. Selecting R311, U302, and C304 helps resolve this issue.",
+      "decide_ms": 17254.099999904633,
+      "write_ms": 26993.200000047684,
+      "tokens": 147
+    },
+    {
+      "id": "airwire-_ESP32_and_IO___USBH_FLT_-R311.2-U301.24",
+      "decision": "{\"ids\": [ \"select:R311\", \"select:U301\", \"select:U210\" ]}",
+      "text": "The airwire /ESP32 and IO/~{USBH_FLT} couldn't be routed because it is blocked by multiple pads, tracks, and other components. Selecting R311 or U301 helps but doesn't resolve the issue; selecting U210 also blocks the path. Moving nearby parts makes room for a via.",
+      "decide_ms": 17901.299999952316,
+      "write_ms": 21696,
+      "tokens": 72
+    },
+    {
+      "id": "airwire-_Core_and_Bus_BANK0-U205.48-U209.2",
+      "decision": "{\"ids\": [ \"select:U205\", \"select:U209\" ]}",
+      "text": "The router couldn't route the airwire because it was blocked by multiple pads and via fits on both U205 and U209. The blocking occurs at ESP_MISO, +3V3, /Core and Bus/~{FREEZE}, /Core and Bus/~{BG_DN} on U205, and at /Core and Bus/BANK1, ~{RAM_CE0}, ~{PSRAM_CS1}, U209.3 on U209.",
+      "decide_ms": 13466.700000047684,
+      "write_ms": 22270.299999952316,
+      "tokens": 103
+    },
+    {
+      "id": "airwire-_Core_and_Bus_QSPI_SCLK-U207.6-U208.6",
+      "decision": "{\"ids\": [ \"select:U207\", \"select:U208\", \"route\" ]}",
+      "text": "The router couldn't route the airwire because it was blocked by multiple pads on different layers. Specifically, U207.6 and U208.6 can be left alone but their connections are closed off due to other blocking pads like U207.5, U207.7, U208.8, U208.7, U208.6, U207.5, U207.7, U208.8, U208.7, U207.5. The router needs to either reroute these nets or move parts to clear the path.",
+      "decide_ms": 12067.100000023842,
+      "write_ms": 22691.899999976158,
+      "tokens": 137
+    },
+    {
+      "id": "airwire-_Core_and_Bus_R__W_-J202.68-U205.26",
+      "decision": "{\"ids\": [ \"select:J202\", \"select:U205\", \"reroute:\\/Core and Bus\\/D13\" ]}",
+      "text": "The router couldn't route the airwire because J202.68 and U205.26 are blocked by pads, tracks, or other components on /Core and Bus/D13. The path is closed off from both ends.",
+      "decide_ms": 17759.899999976158,
+      "write_ms": 20982.299999952316,
+      "tokens": 52
+    },
+    {
+      "id": "airwire-_Core_and_Bus___FREEZE_-C229.1-R208.2",
+      "decision": "{\"ids\": [ \"select:C229\", \"select:R207\", \"select:R208\" ]}",
+      "text": "- The router couldn't route the airwire because it was blocked by pads C229.1, R207.1, R207.2, and R208.1, which are connected to different power rails (+3V3) and ground (GND). These connections prevent any free path from being created between them.\n\nSelecting either C229.1 or R208.2 helps because they can be left alone while rerouting other blocking nets. Selecting R207.1 also helps as it is directly involved in a closed loop with both +3V3 and GND.",
+      "decide_ms": 12889,
+      "write_ms": 22579.5,
+      "tokens": 133
+    },
+    {
+      "id": "airwire-_Core_and_Bus___UDS_-J202.72-U205.23",
+      "decision": "{\"ids\": [ \"select:J202\", \"select:U205\", \"reroute:\\/Core and Bus\\/D10\" ]}",
+      "text": "The router couldn't route the airwire because it was blocked by multiple components and tracks. The path is closed off by J202, U205, /Core and Bus/D10, /Core and Bus/D9, /Core and Bus/D10, /Core and Bus/~{AS}, /Core and Bus/~{OE_STAT}, /Core and Bus/~{LDS}, /Core and Bus/~{OE_D}, +3V3, and /Core and Bus/~{UDS}.",
+      "decide_ms": 18858.600000023842,
+      "write_ms": 24781.5,
+      "tokens": 107
+    },
+    {
+      "id": "airwire-_ESP32_and_IO_USBH_DP-J302.3-U303.6",
+      "decision": "{\"ids\": [ \"select:J302\", \"select:C307\" ]}",
+      "text": "The router couldn't route the airwire because it was blocked by multiple pads and vias. Specifically, J302.4 (GND), U303.5 (/ESP32 and IO/VBUS_HOST), C307.1 (/ESP32 and IO/VBUS_HOST), and U303.6 (via fits) are blocking the path. Moving these components or rerouting the nets may help.",
+      "decide_ms": 12340.800000071526,
+      "write_ms": 19901.899999976158,
+      "tokens": 90
+    },
+    {
+      "id": "airwire-ESP_EN-C301.1-R302.2",
+      "decision": "{\"ids\": [ \"select:C301\", \"highlight\", \"route\" ]}",
+      "text": "ESP_EN couldn't be routed because the pad C301.2 (GND) blocks it from the left side, and R302.2 (ESP_EN) blocks it on the right side. The router blocked both paths to keep them free for other components.",
+      "decide_ms": 7385.700000047684,
+      "write_ms": 10425.5,
+      "tokens": 57
+    },
+    {
+      "id": "part-J202",
+      "decision": "{\"ids\": [\"select:C402\", \"route:\\/Core and Bus\\/CDAC\", \"route:\\/Core and Bus\\/E\"]}",
+      "text": "The part J202 needs attention because it lacks decoupling capacitors C402. The nearest available caps are at different positions (125.2 mm and 122.2 mm), which may cause issues with signal integrity. Additionally, there are many unpinned pins on the board that need routing to complete the design.\n\n- Selecting C402 helps by providing a nearby decoupling capacitor for better noise suppression.\n- Routing /Core and Bus/CDAC is important as it connects to EXP7, which is likely an I/O pin.\n- Routing /Core and Bus/E is crucial as E is connected to ~{INT2}, which might be an interrupt line.",
+      "decide_ms": 21797.399999976158,
+      "write_ms": 30196.100000023842,
+      "tokens": 145
+    },
+    {
+      "id": "part-J302",
+      "decision": "{\"ids\": [\"select:C307\", \"highlight:\\/ESP32 and IO\\/USBH_DM\", \"route:\\/ESP32 and IO\\/USBH_DP\"]}",
+      "text": "The nearest decoupling capacitor C307 is not connected. Selecting it will help stabilize the circuit by reducing noise and voltage fluctuations. Highlighting /ESP32 and IO/USBH_DM, /ESP32 and IO/USBH_DP, and /ESP32 and IO/VBUS_HOST will guide routing to these pins, ensuring they are properly connected to avoid issues like EMI (Electromagnetic Interference).",
+      "decide_ms": 12468.599999904633,
+      "write_ms": 12197.899999976158,
+      "tokens": 88
+    },
+    {
+      "id": "part-U201",
+      "decision": "{\"ids\": [\"select:C223\", \"route:\\/Core and Bus\\/~{OE_ADDR}\", \"highlight:\\/Core and Bus\\/~{OE_ADDR}\"]}",
+      "text": "The nearest decoupling capacitor C223 is not aligned with U201. Selecting it will help by ensuring proper decoupling for the circuit. Highlighting /Core and Bus/~{OE_ADDR} will make it easier to route, as this net needs attention.",
+      "decide_ms": 11698.800000071526,
+      "write_ms": 13744.5,
+      "tokens": 58
+    },
+    {
+      "id": "part-U302",
+      "decision": "{\"ids\": [\"select:C307\", \"highlight:\\/ESP32 and IO\\/USBH_EN\", \"route:\\/ESP32 and IO\\/USBH_EN\"]}",
+      "text": "The nearest decoupling capacitor C307 is not connected to U302.1 (/ESP32 and IO/VBUS_HOST). The /ESP32 and IO/USBH_EN, /ESP32 and IO/VBUS_HOST, and /ESP32 and IO/~{USBH_FLT} nets are also unconnected. Selecting C307 first helps connect the circuit more reliably. Highlighting /ESP32 and IO/USBH_EN next ensures it's properly routed. Finally, routing /ESP32 and IO/USBH_EN completes the connection.",
+      "decide_ms": 11237,
+      "write_ms": 13216.899999976158,
+      "tokens": 122
+    },
+    {
+      "id": "part-U402",
+      "decision": "{\"ids\": [\"select:C403\", \"highlight:VAMIGA\", \"route:VAMIGA\"]}",
+      "text": "The nearest decoupling capacitor C403 is not connected to U402.6 (+5V). The pad for VAMIGA needs to be highlighted and routed properly.",
+      "decide_ms": 8155.100000023842,
+      "write_ms": 7883.299999952316,
+      "tokens": 39
+    },
+    {
+      "id": "part-C206",
+      "decision": "{ \"ids\": [\"move:C206\", \"select:C206\"] }",
+      "text": "The decoupling capacitor C206 is too far from its pin U206.31, which should be 5.5 mm closer to help with heat dissipation and signal integrity.",
+      "decide_ms": 4685,
+      "write_ms": 5785.900000095367,
+      "tokens": 42
+    },
+    {
+      "id": "part-C223",
+      "decision": "{ \"ids\": [\"move:C223\", \"select:C223\"] }",
+      "text": "The C223 is not decoupling properly. It needs to be positioned 5.9 mm from its pin U210.20 as specified in the facts packet.",
+      "decide_ms": 4729.199999928474,
+      "write_ms": 5697,
+      "tokens": 39
+    },
+    {
+      "id": "part-C306",
+      "decision": "{ \"ids\": [\"move:C306\", \"select:C306\"]}",
+      "text": "The C306 is not next to J301.4, which is a decoupling requirement.",
+      "decide_ms": 4642,
+      "write_ms": 4907.200000047684,
+      "tokens": 24
+    },
+    {
+      "id": "part-C201",
+      "decision": "{\"ids\": [\"select:C201\", \"select:C201\", \"select:C201\"]}",
+      "text": "The part C201 decouples U205 and is within reach of its pin.",
+      "decide_ms": 4271.600000023842,
+      "write_ms": 4310.299999952316,
+      "tokens": 20
+    },
+    {
+      "id": "part-C214",
+      "decision": "{\"ids\": [\"highlight:\\/Core and Bus\\/VREG_AVDD\", \"select:C214\", \"route:\\/Core and Bus\\/VREG_AVDD\"]}",
+      "text": "The C214 decouples U205 and is within reach of its pin. Unrouted: /Core and Bus/VREG_AVDD.\n\n- Select C214\n- Highlight /Core and Bus/VREG_AVDD\n- Route /Core and Bus/VREG_AVDD",
+      "decide_ms": 6039.700000047684,
+      "write_ms": 6748.299999952316,
+      "tokens": 60
+    },
+    {
+      "id": "part-C226",
+      "decision": "{\"ids\": [\"select:C226\"]}",
+      "text": "The part C226 decouples U210 and is within reach of its pin.",
+      "decide_ms": 3519.5,
+      "write_ms": 4296.5,
+      "tokens": 20
+    },
+    {
+      "id": "part-C303",
+      "decision": "{\"ids\": [\"select:C303\", \"select:U301\"]}",
+      "text": "C303 decouples U301 but is within reach of its pin. Its courtyard overlaps U301, which could cause issues during layout.\n\nSelect C303: This ensures the correct component is selected for the reference point.\nSelect U301: This selects the actual pad on the board that needs attention, helping focus on the problematic area.",
+      "decide_ms": 4267.5,
+      "write_ms": 7539.600000023842,
+      "tokens": 76
+    },
+    {
+      "id": "part-H3",
+      "decision": "{\"ids\": [\"select:H3\"]}",
+      "text": "H3 (MountingHole) has nothing to fix: its nets are routed and nothing overlaps it.",
+      "decide_ms": 3001.100000023842,
+      "write_ms": 3846.399999976158,
+      "tokens": 22
+    },
+    {
+      "id": "part-R206",
+      "decision": "{\"ids\": [\"highlight:\\/Core and Bus\\/BANK1\", \"route:\\/Core and Bus\\/BANK1\", \"select:R206\"]}",
+      "text": "The /Core and Bus/BANK1 net is not connected to any pad. It needs attention first.\n\nHighlight /Core and Bus/BANK1: Helps identify the unconnected net for easier locating of connections.\nRoute /Core and Bus/BANK1: Once identified, this will help route it correctly on the board.\nSelect R206: Ensures you're working with the correct part before proceeding further.",
+      "decide_ms": 5683.800000071526,
+      "write_ms": 7612.399999976158,
+      "tokens": 83
+    },
+    {
+      "id": "part-R309",
+      "decision": "{\"ids\": [\"highlight:\\/ESP32 and IO\\/SD_D2\", \"select:R309\"]}",
+      "text": "The /ESP32 and IO/SD_D2 net is not connected to the PCB. Selecting R309 will help by bridging it to its intended connection point, ensuring proper functionality of the circuit. Highlight /ESP32 and IO/SD_D2 helps identify this issue more clearly for repair purposes.",
+      "decide_ms": 5418.100000023842,
+      "write_ms": 6410.599999904633,
+      "tokens": 65
+    },
+    {
+      "id": "part-U205",
+      "decision": "{\"ids\": [\"highlight:\\/Core and Bus\\/BANK0\", \"route:\\/Core and Bus\\/BANK1\", \"highlight:\\/Core and Bus\\/CLK7\"]}",
+      "text": "The PCB has decoupling capacitors (C201-C228) that should be connected to their respective pins. The most important first steps are:\n- Highlight /Core and Bus/BANK0\n- Route /Core and Bus/BANK1\n- Highlight /Core and Bus/CLK7",
+      "decide_ms": 21331.599999904633,
+      "write_ms": 22728.900000095367,
+      "tokens": 63
+    }
+  ]
+}

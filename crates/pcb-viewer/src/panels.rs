@@ -1196,8 +1196,30 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
                     st.assistant.choose(m.id);
                 }
                 ui.label(format!("{:.1} GB", f64::from(m.size_mb) / 1000.0));
-                // assistant-evals.json comes with the eval suite (14.10).
-                ui.label(RichText::new("not measured yet").weak());
+                // From the eval suite (14.10): buttons chosen well, per
+                // feature; hover for names and speed.
+                match crate::assistant::eval_report().and_then(|r| r.model(m.id)) {
+                    Some(sc) => {
+                        let detail: Vec<String> = sc
+                            .features
+                            .iter()
+                            .map(|(k, f)| format!("{k}: buttons {:.0}%, names {:.0}%, {:.1} made-up names per answer, {} failed", f.action * 100.0, f.names * 100.0, f.invented, f.failed))
+                            .chain(sc.answer_ms.map(|ms| format!("{:.1} s per answer on the eval machine", ms / 1000.0)))
+                            .collect();
+                        ui.label(crate::assistant::score_line(sc)).on_hover_text(detail.join("
+"));
+                    }
+                    None => {
+                        ui.label(RichText::new("not measured yet").weak());
+                    }
+                }
+                ui.end_row();
+            }
+            if let Some(r) = crate::assistant::eval_report() {
+                ui.label(RichText::new("Templates").weak());
+                ui.label("");
+                ui.label(RichText::new(crate::assistant::score_line(&r.templates)).weak())
+                    .on_hover_text(format!("{} cases from {} as of {}", r.cases, r.board, r.board_as_of));
                 ui.end_row();
             }
         });

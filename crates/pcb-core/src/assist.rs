@@ -553,14 +553,21 @@ pub struct PartFacts {
     /// `top` or `bottom`.
     pub side: String,
     pub locked: bool,
+    /// The pads, or for a part with more than [`PART_PADS_LISTED`], only
+    /// those on listed unrouted nets and power nets.
     pub pads: Vec<PadFacts>,
+    #[serde(default)]
+    pub pad_count: usize,
     /// The part's decoupling caps (13.1), or for a cap, its owner.
     pub companions: Vec<String>,
     pub owner: Option<String>,
     /// The decoupling issues that name this part, as the DRC list words them.
     pub decoupling: Vec<String>,
-    /// Signal nets of the part that still have airwires.
+    /// Signal nets of the part that still have airwires, at most
+    /// [`PART_UNROUTED_LISTED`] of them.
     pub unrouted_nets: Vec<String>,
+    #[serde(default)]
+    pub unrouted_count: usize,
     /// Parts whose courtyards overlap this one.
     pub overlaps: Vec<String>,
     pub pin_swaps: Vec<SwapFacts>,
@@ -597,6 +604,14 @@ pub fn cap_spot(board: &BoardSnapshot, cap: &Footprint, rail: NetId, owner: &Foo
     }
     None
 }
+
+/// Unrouted nets a part's packet lists, and how many get buttons: a
+/// connector with dozens of unrouted nets would otherwise overflow a small
+/// model's context with its packet and menu.
+pub const PART_UNROUTED_LISTED: usize = 12;
+pub const PART_UNROUTED_BUTTONS: usize = 4;
+/// Parts with more pads than this list only the pads that matter.
+pub const PART_PADS_LISTED: usize = 24;
 
 fn add(out: &mut Vec<Action>, id: String, label: String, command: ActionCommand) {
     out.push(Action { id, label, command });
@@ -658,6 +673,9 @@ pub fn part_facts(
             continue;
         }
         unrouted.push(name.clone());
+        if unrouted.len() > PART_UNROUTED_BUTTONS {
+            continue;
+        }
         add(&mut actions, format!("highlight:{name}"), format!("Highlight {name}"), ActionCommand::HighlightNet { net_name: name.clone() });
         let at_part = |q: [f64; 2]| fp.pads.iter().any(|p| p.net_id == *n && p.contains(q, 0.01));
         if let Some(w) = wires.iter().find(|w| at_part(w.from) || at_part(w.to)) {
@@ -670,6 +688,21 @@ pub fn part_facts(
         }
         add(&mut actions, format!("reroute:{name}"), format!("Reroute {name}"), ActionCommand::RerouteNets { net_names: vec![name.clone()] });
     }
+    let unrouted_count = unrouted.len();
+    unrouted.truncate(PART_UNROUTED_LISTED);
+    let pad_facts = |p: &crate::Pad| PadFacts { pad: p.pad_number.clone(), net: net(p.net_id), pin_function: p.pin_function.clone() };
+    let pads: Vec<PadFacts> = if fp.pads.len() <= PART_PADS_LISTED {
+        fp.pads.iter().map(pad_facts).collect()
+    } else {
+        fp.pads
+            .iter()
+            .filter(|p| {
+                let n = net(p.net_id).unwrap_or_default();
+                unrouted.contains(&n) || (!n.is_empty() && is_power_net_name(&n))
+            })
+            .map(pad_facts)
+            .collect()
+    };
     let overlaps: Vec<String> = overlapping_pairs(board)
         .into_iter()
         .filter_map(|(a, b)| if a == reference { Some(b) } else if b == reference { Some(a) } else { None })
@@ -699,11 +732,13 @@ pub fn part_facts(
         rotation_deg: fp.rotation_deg,
         side: if fp.layer == LayerId::BCu { "bottom".into() } else { "top".into() },
         locked: fp.locked,
-        pads: fp.pads.iter().map(|p| PadFacts { pad: p.pad_number.clone(), net: net(p.net_id), pin_function: p.pin_function.clone() }).collect(),
+        pads,
+        pad_count: fp.pads.len(),
         companions: map.of_owner.get(reference).cloned().unwrap_or_default(),
         owner: map.owner_of.get(reference).cloned(),
         decoupling: issues.iter().map(|i| i.describe(board)).collect(),
         unrouted_nets: unrouted,
+        unrouted_count,
         overlaps,
         pin_swaps,
         actions: filter_menu(actions, ctx.kicad_linked),
@@ -726,6 +761,23 @@ pub enum Link {
 
 fn word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn reference_shaped(r: &str) -> bool {
+    let letters = r.chars().take_while(|c| c.is_ascii_uppercase()).count();
+    (1..=3).contains(&letters) && r.len() > letters && r[letters..].chars().all(|c| c.is_ascii_digit())
+}
+
+/// The reference-shaped words in `text` (`U12`, `C203`, and the part of
+/// `U1.17` before the dot), in order, without repeats.
+pub fn reference_words(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in text.split(|c: char| !word_char(c)) {
+        if reference_shaped(w) && !out.iter().any(|o| o == w) {
+            out.push(w.to_string());
+        }
+    }
+    out
 }
 
 /// Split `text` into plain text and the part references, `ref.pad` pins
@@ -781,10 +833,7 @@ pub fn link_spans(board: &BoardSnapshot, text: &str) -> Vec<(String, Link)> {
                     None => (word, None),
                 };
                 let fp = board.footprints.get(r);
-                let shaped = {
-                    let letters = r.chars().take_while(|c| c.is_ascii_uppercase()).count();
-                    (1..=3).contains(&letters) && r.len() > letters && r[letters..].chars().all(|c| c.is_ascii_digit())
-                };
+                let shaped = reference_shaped(r);
                 let link = match (fp, pad) {
                     (Some(f), Some(p)) if f.pads.iter().any(|q| q.pad_number == p) => Some((word.len(), Link::Pad(r.into(), p.into()))),
                     (Some(_), _) => Some((r.len(), Link::Part(r.into()))),
@@ -940,18 +989,23 @@ pub fn explain_airwire(f: &AirwireFacts) -> TemplateAnswer {
 /// nets, overlaps and pin swaps.
 pub fn explain_part(f: &PartFacts) -> TemplateAnswer {
     let mut parts: Vec<String> = Vec::new();
-    let mut prefs: Vec<&str> = Vec::new();
+    let mut prefs: Vec<String> = Vec::new();
     if !f.decoupling.is_empty() {
         parts.push(format!("Decoupling: {}.", f.decoupling.join("; ")));
-        prefs.extend(["move:", "select:C"]);
+        // The caps the issues name: move one closer, or look at it.
+        let caps: Vec<String> = f.decoupling.iter().flat_map(|d| reference_words(d)).filter(|r| r.starts_with('C')).collect();
+        prefs.extend(caps.iter().map(|c| format!("move:{c}")));
+        prefs.extend(caps.iter().map(|c| format!("select:{c}")));
     } else if let Some(o) = &f.owner {
         parts.push(format!("{} decouples {o} and is within reach of its pin.", f.reference));
     } else if !f.companions.is_empty() {
         parts.push(format!("Its decoupling caps ({}) are all within reach of their pins.", f.companions.join(", ")));
     }
     if !f.unrouted_nets.is_empty() {
-        parts.push(format!("Unrouted: {}.", f.unrouted_nets.join(", ")));
-        prefs.extend(["route:", "highlight:"]);
+        let more = f.unrouted_count.saturating_sub(f.unrouted_nets.len());
+        let tail = if more > 0 { format!(" and {more} more") } else { String::new() };
+        parts.push(format!("Unrouted: {}{tail}.", f.unrouted_nets.join(", ")));
+        prefs.extend(["route:".to_string(), "highlight:".to_string()]);
     }
     if !f.overlaps.is_empty() {
         parts.push(format!("Its courtyard overlaps {}.", f.overlaps.join(", ")));
@@ -968,7 +1022,9 @@ pub fn explain_part(f: &PartFacts) -> TemplateAnswer {
     if parts.is_empty() {
         parts.push(format!("{} ({}) has nothing to fix: its nets are routed and nothing overlaps it.", f.reference, f.value));
     }
-    prefs.push("select:");
+    prefs.push(format!("select:{}", f.reference));
+    prefs.push("select:".into());
+    let prefs: Vec<&str> = prefs.iter().map(String::as_str).collect();
     TemplateAnswer { text: parts.join(" "), action_ids: pick(&f.actions, &prefs) }
 }
 
@@ -1175,6 +1231,20 @@ mod tests {
         let c = part_facts(&b, &AssistContext::default(), &cfg, "C1", &[]).unwrap();
         assert_eq!(c.owner.as_deref(), Some("U1"));
         assert!(explain_part(&c).text.contains("decouples U1"));
+    }
+
+    #[test]
+    fn a_part_with_many_unrouted_nets_gets_a_short_packet_and_menu() {
+        // The demo board starts unrouted: U1 has 48 pads and many nets.
+        let b = crate::demo::DemoBoardGenerator::new().board();
+        let cfg = crate::placement::DecouplingConfig::default();
+        let f = part_facts(&b, &AssistContext::default(), &cfg, "U1", &[]).unwrap();
+        assert!(f.unrouted_count > PART_UNROUTED_LISTED, "{}", f.unrouted_count);
+        assert_eq!(f.unrouted_nets.len(), PART_UNROUTED_LISTED);
+        assert_eq!(f.actions.iter().filter(|a| a.id.starts_with("highlight:")).count(), PART_UNROUTED_BUTTONS);
+        assert_eq!(f.pad_count, 48);
+        assert!(f.pads.len() < 48);
+        assert!(explain_part(&f).text.contains("more."));
     }
 
     #[test]

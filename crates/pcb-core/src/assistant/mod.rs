@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 
 use crate::assist::{Action, MAX_ACTIONS};
 
+pub mod eval;
+
 /// One model in the settings list (14.1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModelInfo {
@@ -168,22 +170,48 @@ as {{\"ids\": [...]}}. A fixed rule would pick: {}.",
     vec![ChatMessage::system(SYSTEM), ChatMessage::user(user)]
 }
 
+/// Where [`write_template`] takes the chosen buttons' text.
+pub const BUTTONS_SLOT: &str = "{{buttons}}";
+
+/// The sentence on the chosen buttons, from their labels. The eval page
+/// (`assist-evals/eval.js`) has a copy of this; keep them the same.
+pub fn buttons_text(labels: &[String]) -> String {
+    if labels.is_empty() {
+        "There are no buttons to describe.".to_string()
+    } else {
+        let list: Vec<String> = labels.iter().map(|l| format!("- {l}")).collect();
+        format!("Then one sentence for each of these buttons, saying why it helps:
+{}", list.join("
+"))
+    }
+}
+
+/// The write prompt with [`BUTTONS_SLOT`] where the chosen buttons go.
+pub fn write_template(what: &str, packet: &Value, template: &str) -> Vec<ChatMessage> {
+    let user = format!(
+        "{what}
+
+Facts:
+{}
+
+Explain in two or three sentences what is wrong and why. {BUTTONS_SLOT}
+Plain text, no lists or headings. An answer written by a fixed rule, for comparison:
+{template}",
+        packet_text(packet)
+    );
+    vec![ChatMessage::system(SYSTEM), ChatMessage::user(user)]
+}
+
 /// The written answer: what is wrong and why, then one sentence for each
 /// chosen button (14.4). `template` is the fixed-text answer, given as an
 /// example (14.3).
 pub fn write_messages(what: &str, packet: &Value, chosen: &[Choice], template: &str) -> Vec<ChatMessage> {
-    let buttons = if chosen.is_empty() {
-        "There are no buttons to describe.".to_string()
-    } else {
-        let list: Vec<String> = chosen.iter().map(|c| format!("- {}", c.label)).collect();
-        format!("Then one sentence for each of these buttons, saying why it helps:\n{}", list.join("\n"))
-    };
-    let user = format!(
-        "{what}\n\nFacts:\n{}\n\nExplain in two or three sentences what is wrong and why. {buttons}\n\
-Plain text, no lists or headings. An answer written by a fixed rule, for comparison:\n{template}",
-        packet_text(packet)
-    );
-    vec![ChatMessage::system(SYSTEM), ChatMessage::user(user)]
+    let labels: Vec<String> = chosen.iter().map(|c| c.label.clone()).collect();
+    let text = buttons_text(&labels);
+    write_template(what, packet, template)
+        .into_iter()
+        .map(|m| ChatMessage { content: m.content.replacen(BUTTONS_SLOT, &text, 1), ..m })
+        .collect()
 }
 
 /// The IDs from a `Decide` reply that are in `choices`, without repeats,

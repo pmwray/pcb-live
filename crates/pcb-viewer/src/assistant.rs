@@ -55,6 +55,21 @@ pub fn link(ctx: Option<egui::Context>) -> Box<dyn ModelLink> {
     }
 }
 
+/// The eval suite's scores, shipped with the viewer (SPEC 14.1, 14.10).
+pub fn eval_report() -> Option<&'static pcb_core::assistant::eval::EvalReport> {
+    static REPORT: std::sync::OnceLock<Option<pcb_core::assistant::eval::EvalReport>> = std::sync::OnceLock::new();
+    REPORT.get_or_init(|| serde_json::from_str(include_str!("../assist-evals/assistant-evals.json")).ok()).as_ref()
+}
+
+/// One line of scores: buttons chosen well, per feature.
+pub fn score_line(s: &pcb_core::assistant::eval::ModelScores) -> String {
+    let parts: Vec<String> = ["drc", "airwire", "part"]
+        .iter()
+        .filter_map(|k| s.features.get(*k).map(|f| format!("{k} {:.0}%", f.action * 100.0)))
+        .collect();
+    parts.join(" · ")
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ModelState {
     /// Nothing asked yet: whether WebGPU works is found out on first Load.
@@ -362,5 +377,15 @@ pub mod fake {
         fn poll(&mut self) -> Vec<ModelResponse> {
             self.0.borrow_mut().replies.drain(..).collect()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_shipped_eval_scores_parse_and_include_the_templates() {
+        let r = super::eval_report().expect("assistant-evals.json parses");
+        assert!(r.cases > 0);
+        assert!(super::score_line(&r.templates).contains("part"));
     }
 }

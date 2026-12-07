@@ -16,6 +16,7 @@
   let listener = null;
   let webllm = null;
   let engine = null;
+  let engineWorker = null;
   let loadedId = null;
   const queue = [];
   let running = null; // { request_id }
@@ -40,7 +41,23 @@
     }
   }
 
+  // Downloads drop now and then; the cache keeps the shards fetched so
+  // far, so a retry picks up where it stopped.
+  const LOAD_ATTEMPTS = 4;
+
   async function load(model_id) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await loadOnce(model_id);
+      } catch (e) {
+        const network = String(e).includes("fetch");
+        if (!network || attempt >= LOAD_ATTEMPTS) throw e;
+        send("LoadProgress", { progress: 0, text: `The download stopped (${e}); trying again (${attempt + 1}/${LOAD_ATTEMPTS})` });
+      }
+    }
+  }
+
+  async function loadOnce(model_id) {
     const why = await webgpu();
     if (why) {
       send("Unavailable", { reason: why });
@@ -53,6 +70,7 @@
       const worker = new Worker(new URL("./assistant-worker.js", document.baseURI), { type: "module" });
       try {
         engine = await webllm.CreateWebWorkerMLCEngine(worker, model_id, { initProgressCallback: progress });
+        engineWorker = worker;
       } catch (e) {
         // A failed download (often a dropped connection) is retried with a
         // fresh worker; the shards fetched so far stay in the cache.
@@ -98,6 +116,25 @@
     send("Done", { request_id: p.request_id });
   }
 
+  // WebLLM sometimes frees its JSON grammar object, and the engine then
+  // fails every request ("already deleted", "disposed"); a reload doesn't
+  // clear it. A fresh engine in a fresh worker (the model comes from the
+  // cache) does; the request is tried once more.
+  async function recovering(f) {
+    try {
+      await f();
+    } catch (e) {
+      if (!/deleted|disposed/i.test(String(e)) || !engine || !loadedId) throw e;
+      const id = loadedId;
+      engineWorker?.terminate();
+      engine = null;
+      engineWorker = null;
+      loadedId = null;
+      await loadOnce(id);
+      await f();
+    }
+  }
+
   async function run(req) {
     const p = req.payload || {};
     running = { request_id: p.request_id };
@@ -107,9 +144,10 @@
           await load(p.model_id);
           break;
         case "Decide":
-          await decide(p);
+          await recovering(() => decide(p));
           break;
         case "Write":
+          // Not retried: its tokens may already be on screen.
           await write(p);
           break;
         case "Embed":

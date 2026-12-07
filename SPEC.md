@@ -830,6 +830,19 @@ Build in four waves (14.11), each with its own acceptance gate.
   - for drafting, the expected rules from a hand-checked table.
 - KiCad-checked DRC cases are included, because pcb-bridge's DRC doesn't match KiCad's on the A500 board.
 - A headless browser runner (`assist-evals/run.mjs`) runs every listed model through the suite and writes `assistant-evals.json`, with a score per feature and per model. Rerun it whenever the model list or a prompt changes.
+- **How it is built (wave 1).** Three steps, run from the repository root:
+  1. `cargo run --release -p pcb-bridge --bin assist-evals -- build` reads the board and writes `cases.json`. It takes up to 8 bridge DRC markers of each kind, 12 unrouted signal airwires (blocked ones first) and 16 parts (those with decoupling issues first).
+     - Each case holds its facts packet, menu, prompts, template answer and expected answer.
+     - `kicad-cli pcb drc` (from `KICAD_CLI`, or KiCad 10's usual place) marks each DRC case `reported` or `not_reported` by KiCad, by position within 0.5 mm.
+  2. `node crates/pcb-viewer/assist-evals/run.mjs` serves the folder and opens `eval.html` in Chrome or Edge with WebGPU. The page runs each model over the cases as the viewer does (`Decide`, then `Write` with the chosen buttons) and writes `results/<model>.json`. It has no npm dependencies. Models are cached in its own browser profile (`.browser/`, ignored by git). `--models`, `--limit` and `--headed` narrow a run.
+  3. `assist-evals score` scores the templates and every results file and writes `assistant-evals.json`, which the viewer builds in and shows in the Assistant tab's model list.
+- **Expected answers** come from rules over each packet's facts (`pcb_core::assistant::eval::expect_drc`, `expect_airwire`, `expect_part`), written from what each Explain is for and kept apart from the template code. Each holds the buttons a first pick should be among, the buttons that help, the buttons that are wrong (rip-ups or refills for a clearance, for example) and the names a good answer mentions. Hand corrections go in `labels.json` by case ID and replace the rules for that case.
+- **Scores** run 0–1 per feature (`drc`, `airwire`, `part`, and `drc_kicad` for the DRC cases KiCad reports too):
+  - **action:** half for a first pick among the best, half for the share of picks that help, less half for each wrong pick. The decision is checked again as the viewer checks it, so an unreadable one scores 0.
+  - **names:** the share of the expected names the answer mentions, as whole words.
+  - **invented:** reference-shaped names per answer that aren't on the board.
+
+  A case with no reply, or with an error, counts as failed and scores 0.
 
 ### 14.11 Waves and acceptance
 1. **Base and explanations:** 14.0–14.7 and 14.10.

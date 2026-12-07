@@ -1,0 +1,77 @@
+{
+  "board": "../A500-ARClone/A500-ARClone/A500-ARClone.kicad_pcb",
+  "board_as_of": "2026-12-07",
+  "cases": 44,
+  "templates": {
+    "model": "templates",
+    "features": {
+      "airwire": {
+        "cases": 12,
+        "action": 1.0,
+        "names": 1.0,
+        "invented": 0.0,
+        "failed": 0
+      },
+      "drc": {
+        "cases": 16,
+        "action": 1.0,
+        "names": 0.9583333333333333,
+        "invented": 0.0,
+        "failed": 0
+      },
+      "drc_kicad": {
+        "cases": 8,
+        "action": 1.0,
+        "names": 1.0,
+        "invented": 0.0,
+        "failed": 0
+      },
+      "part": {
+        "cases": 16,
+        "action": 1.0,
+        "names": 0.90625,
+        "invented": 0.0,
+        "failed": 0
+      }
+    },
+    "answer_ms": 0.0
+  },
+  "models": [
+    {
+      "model": "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
+      "features": {
+        "airwire": {
+          "cases": 12,
+          "action": 1.0,
+          "names": 0.75,
+          "invented": 0.0,
+          "failed": 0
+        },
+        "drc": {
+          "cases": 16,
+          "action": 1.0,
+          "names": 0.8072916666666666,
+          "invented": 0.0,
+          "failed": 0
+        },
+        "drc_kicad": {
+          "cases": 8,
+          "action": 1.0,
+          "names": 1.0,
+          "invented": 0.0,
+          "failed": 0
+        },
+        "part": {
+          "cases": 16,
+          "action": 1.0,
+          "names": 0.9270833333333333,
+          "invented": 0.0,
+          "failed": 0
+        }
+      },
+      "load_ms": 2374.2999999523163,
+      "answer_ms": 22167.579545454544,
+      "tokens_per_s": 6.017171469948161
+    }
+  ]
+}
