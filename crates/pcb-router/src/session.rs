@@ -191,7 +191,7 @@ impl RouteSession {
             // Moved pads count as routed copper too, whatever their net:
             // a part of only plane-net pads still breaks what it lands on.
             let moved: BTreeSet<ItemId> = cfg.vacated_pads.iter().map(|p| p.id).collect();
-            let markers = drc::check_board(&work, &cfg);
+            let markers = drc::check_copper(&work, &cfg);
             let mut bad = BTreeSet::new();
             let mut broken = BTreeSet::new();
             for m in &markers {
@@ -1107,7 +1107,7 @@ impl RouteSession {
 
     fn finish(&mut self, obs: &mut dyn RouterObserver) {
         let markers = drc::check_board(&self.board, &self.cfg);
-        self.summary.drc_violations = markers.len();
+        self.summary.drc_violations = drc::violations(&markers);
         obs.on_event(BoardEvent::DrcReported { stage_id: Some(self.cfg.stage_id.clone()), markers });
         obs.on_event(BoardEvent::StageCompleted {
             stage_id: self.cfg.stage_id.clone(),

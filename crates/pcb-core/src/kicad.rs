@@ -560,6 +560,7 @@ fn parse_footprint(v: &Value, layers: &LayerCtx, nets: &mut NetTable) -> Footpri
         pads,
         graphics,
         locked: is_locked(v),
+        group: None,
     };
     fp.recompute_pads();
     fp
@@ -802,7 +803,7 @@ fn edge_piece(head: &str, v: &Value) -> Option<(Vec<[f64; 2]>, bool)> {
 
 const PARSED_HEADS: &[&str] = &[
     "layers", "net", "footprint", "module", "segment", "arc", "via", "gr_line", "gr_rect",
-    "gr_arc", "gr_circle", "gr_poly", "zone",
+    "gr_arc", "gr_circle", "gr_poly", "zone", "group",
 ];
 
 /// Parse the text of a `.kicad_pcb` file (KiCad 8, 9 or 10).
@@ -927,7 +928,28 @@ pub fn parse_kicad_pcb(text: &str, board_name: &str) -> Result<BoardSnapshot, Pa
     }
     board.outline = chain_outline(edges);
     board.nets = table.nets;
+    assign_groups(&mut board, parsed.iter().filter(|(h, _)| *h == "group").map(|(_, v)| v));
     Ok(board)
+}
+
+/// Set each footprint's `group` from the board's `(group … (members …))`
+/// items (SPEC 13.1). A footprint is a direct member of its innermost group.
+fn assign_groups<'a>(board: &mut BoardSnapshot, groups: impl Iterator<Item = &'a Value>) {
+    let mut of_uuid: BTreeMap<String, String> = BTreeMap::new();
+    for (i, g) in groups.enumerate() {
+        let id = uuid_of(g).or_else(|| child_text(g, "id")).unwrap_or_else(|| format!("group-{i}"));
+        if let Some(m) = child(g, "members") {
+            for u in elems(m).into_iter().skip(1).filter_map(atom) {
+                of_uuid.insert(u, id.clone());
+            }
+        }
+    }
+    if of_uuid.is_empty() {
+        return;
+    }
+    for fp in board.footprints.values_mut() {
+        fp.group = fp.kicad_uuid.as_ref().and_then(|u| of_uuid.get(u)).cloned();
+    }
 }
 
 fn collect_net_names(v: &Value, out: &mut BTreeSet<String>) {
@@ -1166,6 +1188,17 @@ pub fn write_kicad_pcb(board: &BoardSnapshot) -> String {
         }
         o.push_str(")\n\t\t(layer \"Edge.Cuts\")\n\t)\n");
     }
+    // Groups: footprints with a KiCad uuid only (members are named by uuid).
+    let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for fp in board.footprints.values() {
+        if let (Some(g), Some(u)) = (&fp.group, &fp.kicad_uuid) {
+            groups.entry(g).or_default().push(u);
+        }
+    }
+    for (g, members) in groups {
+        let m: Vec<String> = members.iter().map(|u| quote(u)).collect();
+        o.push_str(&format!("\t(group \"\"\n\t\t(uuid {})\n\t\t(members {})\n\t)\n", quote(g), m.join(" ")));
+    }
     o.push_str(")\n");
     o
 }
@@ -1212,5 +1245,25 @@ mod tests {
             parse_kicad_pcb("(kicad_pcb (version 1)", "x"),
             Err(ParseError::Unbalanced(_))
         ));
+    }
+
+    #[test]
+    fn groups_round_trip() {
+        let t = r#"(kicad_pcb (version 20240108)
+            (net 0 "")
+            (footprint "a:U" (layer "F.Cu") (uuid "fu") (at 0 0) (property "Reference" "U1"))
+            (footprint "a:C" (layer "F.Cu") (uuid "fc") (at 1 0) (property "Reference" "C1"))
+            (footprint "a:R" (layer "F.Cu") (uuid "fr") (at 2 0) (property "Reference" "R1"))
+            (group "" (uuid "outer") (members "fr" "inner"))
+            (group "pwr" (uuid "inner") (members "fu" "fc")))"#;
+        let b = parse_kicad_pcb(t, "x").unwrap();
+        assert_eq!(b.footprints["U1"].group.as_deref(), Some("inner"));
+        assert_eq!(b.footprints["C1"].group.as_deref(), Some("inner"));
+        assert_eq!(b.footprints["R1"].group.as_deref(), Some("outer"));
+        let w = write_kicad_pcb(&b);
+        let again = parse_kicad_pcb(&w, "x").unwrap();
+        for r in ["U1", "C1", "R1"] {
+            assert_eq!(again.footprints[r].group, b.footprints[r].group, "{r}");
+        }
     }
 }

@@ -379,10 +379,12 @@ fn actions(ui: &mut Ui, st: &mut ViewerState, time: f64) {
     ui.horizontal_wrapped(|ui| {
         let has = !parts.is_empty() && can_move;
         if ui.add_enabled(has, egui::Button::new("Rotate 90°")).on_hover_text("R").clicked() {
-            st.turn_selected(time, false, st.grid_snap.then_some(0.05));
+            let alone = ui.input(|i| i.modifiers.alt);
+            st.turn_selected(time, false, st.grid_snap.then_some(0.05), alone);
         }
         if ui.add_enabled(has, egui::Button::new("Flip")).on_hover_text("F").clicked() {
-            st.turn_selected(time, true, st.grid_snap.then_some(0.05));
+            let alone = ui.input(|i| i.modifiers.alt);
+            st.turn_selected(time, true, st.grid_snap.then_some(0.05), alone);
         }
         if ui.add_enabled(st.can_undo(), egui::Button::new("Undo")).on_hover_text("Ctrl+Z").clicked() {
             st.undo(time);
@@ -410,7 +412,12 @@ fn actions(ui: &mut Ui, st: &mut ViewerState, time: f64) {
 /// DRC markers at the cursor, and the Run DRC button (SPEC 11.9).
 fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
     let markers = st.drc_markers().to_vec();
-    let title = if st.history.state().meta.drc.is_some() { format!("DRC ({})", markers.len()) } else { "DRC".to_string() };
+    let warnings = markers.iter().filter(|m| m.kind.is_warning()).count();
+    let title = match (st.history.state().meta.drc.is_some(), warnings) {
+        (false, _) => "DRC".to_string(),
+        (true, 0) => format!("DRC ({})", markers.len()),
+        (true, w) => format!("DRC ({}, {w} warning{})", markers.len() - w, if w == 1 { "" } else { "s" }),
+    };
     egui::CollapsingHeader::new(title).id_salt("drc-section").default_open(!markers.is_empty()).show(ui, |ui| {
         let running = st.drc_running();
         let can = st.mode == SourceMode::Embedded || st.bridge_connected();
@@ -438,6 +445,9 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
         let rows: Vec<String> = markers
             .iter()
             .map(|m| {
+                if m.kind == DrcKind::Decoupling {
+                    return format!("Decoupling {}", m.detail.as_deref().unwrap_or("?"));
+                }
                 if m.kind == DrcKind::Unconnected {
                     let pad = b.pads().find(|p| p.id == m.a).map_or("?".to_string(), |p| format!("{}.{}", p.footprint_ref, p.pad_number));
                     return format!("Unconnected {} {pad} (plane)", net_of(m.a));
@@ -446,6 +456,7 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                     DrcKind::Clearance => "Clearance",
                     DrcKind::Edge => "Edge",
                     DrcKind::Unconnected => "Unconnected",
+                    DrcKind::Decoupling => "Decoupling",
                 };
                 let other = m.b.map_or_else(|| "edge".to_string(), net_of);
                 format!(
@@ -521,6 +532,7 @@ fn inspector(ui: &mut Ui, st: &mut ViewerState) {
     actions(ui, st, time);
     airwire_section(ui, st, time);
     inspector_grid(ui, st);
+    decoupling_section(ui, st);
     pin_swaps_section(ui, st, time);
     suggestions_section(ui, st, time);
     drc_section(ui, st, time);
@@ -542,6 +554,62 @@ fn airwire_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
     if ui.add_enabled(can, egui::Button::new("Route this connection")).on_hover_text("X; undo removes it again").clicked() {
         st.route_connection(time);
     }
+}
+
+/// The selected part's rail pads and their nearest caps, then its
+/// companions; for a cap, its owner, pin and distance (SPEC 13.3).
+fn decoupling_section(ui: &mut Ui, st: &mut ViewerState) {
+    use pcb_core::placement;
+    let Some(r) = st.selection.footprint.clone() else { return };
+    let map = st.companion_map().clone();
+    let limit = st.router.decap_max_mm;
+    let b = &st.history.state().board;
+    let Some(fp) = b.footprints.get(&r) else { return };
+    let caps = placement::decoupling_caps(b);
+    let is_cap = caps.iter().any(|(c, _)| c.reference == r);
+    let rails = placement::rail_nets(b);
+    let rail_pads: Vec<_> = fp.pads.iter().filter(|p| rails.contains(&p.net_id)).collect();
+    if !is_cap && (fp.pads.len() < 3 || rail_pads.is_empty()) {
+        return;
+    }
+    let net = |n: NetId| b.net_name(n).map_or("?".to_string(), |s| s.rsplit('/').next().unwrap_or(s).to_string());
+    let mut lines: Vec<(String, bool)> = Vec::new();
+    if let Some(l) = is_cap.then(|| map.link(&r)).flatten() {
+        lines.push(match (&l.owner, &l.pin, l.distance_mm) {
+            (Some(o), Some(p), Some(d)) => (format!("{} for {o}.{p} at {d:.1} mm", net(l.rail)), d > limit),
+            (Some(o), _, _) => (format!("{} for {o}", net(l.rail)), false),
+            _ => (format!("{}: no owner", net(l.rail)), true),
+        });
+    } else {
+        for p in &rail_pads {
+            let near = caps
+                .iter()
+                .filter(|(_, cp)| cp.net_id == p.net_id)
+                .map(|(c, cp)| (c.reference.as_str(), pcb_core::geometry::dist(cp.position, p.position)))
+                .min_by(|x, y| x.1.total_cmp(&y.1));
+            lines.push(match near {
+                Some((c, d)) => (format!("pad {} {}: {c} at {d:.1} mm", p.pad_number, net(p.net_id)), d > limit),
+                None => (format!("pad {} {}: no cap", p.pad_number, net(p.net_id)), true),
+            });
+        }
+        if let Some(cs) = map.of_owner.get(&r) {
+            lines.push((format!("Companions: {}", cs.join(", ")), false));
+        }
+    }
+    let title = if is_cap { "Decoupling (cap)" } else { "Decoupling" };
+    let mut limit_edit = limit;
+    egui::CollapsingHeader::new(title).id_salt("decoupling").default_open(false).show(ui, |ui| {
+        for (text, far) in &lines {
+            let t = RichText::new(text).monospace().size(11.0);
+            ui.label(if *far { t.color(Color32::from_rgb(230, 80, 70)) } else { t });
+        }
+        ui.horizontal(|ui| {
+            ui.label("Cap within");
+            ui.add(egui::DragValue::new(&mut limit_edit).range(0.5..=50.0).speed(0.1).suffix(" mm"))
+                .on_hover_text("A rail pin needs a decoupling cap this close; DRC flags the rest");
+        });
+    });
+    st.router.decap_max_mm = limit_edit;
 }
 
 /// The selected part's pin swap group and suggestions (SPEC 12.3).

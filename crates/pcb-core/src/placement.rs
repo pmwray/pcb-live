@@ -6,6 +6,14 @@
 //!   minimum spanning tree over its pad centres, with a fast "what if these
 //!   parts moved" query for dragging.
 
+mod companions;
+
+pub use companions::{
+    companions, decoupling_caps, decoupling_far, decoupling_report, follow_pose, followers, is_power_pin_function, rail_nets,
+    CompanionMap,
+    DecapLink, DecouplingConfig, DecouplingIssue, PartPose,
+};
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};

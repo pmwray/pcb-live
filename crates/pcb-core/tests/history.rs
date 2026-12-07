@@ -352,7 +352,7 @@ fn locks_survive_rip_up_and_reports_are_kept() {
     assert!(!b.segments.contains_key(&fnv1a64("a")));
     assert!(b.segments[&fnv1a64("b")].locked, "locked track kept");
 
-    let marker = DrcMarker { kind: DrcKind::Edge, a: fnv1a64("b"), b: None, layer: LayerId::FCu, at: [1.0, 1.0], gap_mm: 0.1, required_mm: 0.3 };
+    let marker = DrcMarker { kind: DrcKind::Edge, a: fnv1a64("b"), b: None, layer: LayerId::FCu, at: [1.0, 1.0], gap_mm: 0.1, required_mm: 0.3, detail: None };
     h.publish(EventSource::EmbeddedRouter, BoardEvent::DrcReported { stage_id: None, markers: vec![marker.clone()] }, 5);
     assert_eq!(h.state().meta.drc.as_ref().unwrap().1, vec![marker]);
 

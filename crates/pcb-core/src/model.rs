@@ -40,6 +40,14 @@ pub fn is_power_net_name(name: &str) -> bool {
             .any(|p| n == *p || n.starts_with(&format!("{p}_")))
 }
 
+/// Whether a net is a ground net (SPEC 13.1): its name after the last `/`
+/// is, case-insensitively, `GND`, `VSS` or `0V`, or starts or ends with
+/// `GND` (`AGND`, `GNDA`, `DGND`, `GND_ISO`).
+pub fn is_ground_net_name(name: &str) -> bool {
+    let n = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
+    n == "VSS" || n == "0V" || n.starts_with("GND") || n.ends_with("GND")
+}
+
 pub const COPPER_LAYERS: [LayerId; 6] = [
     LayerId::FCu,
     LayerId::In1Cu,
@@ -336,6 +344,10 @@ pub struct Footprint {
     /// Not moved by viewer gestures (SPEC 11.7).
     #[serde(default)]
     pub locked: bool,
+    /// The uuid of the KiCad group the footprint belongs to (the innermost
+    /// one if groups nest). Footprints in one group move together (SPEC 13.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// One footprint drawing, kept as KiCad describes it so a `.kicad_pcb`

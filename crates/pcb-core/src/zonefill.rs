@@ -374,6 +374,7 @@ mod tests {
             pads: vec![pad(1, 1, [3.0, 5.0]), pad(2, 2, [10.0, 5.0])],
             graphics: Vec::new(),
             locked: false,
+            group: None,
         };
         fp.pads[0].footprint_ref = "U1".into();
         b.footprints.insert("U1".into(), fp);

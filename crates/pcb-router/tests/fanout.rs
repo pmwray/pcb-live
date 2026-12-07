@@ -40,6 +40,7 @@ fn part(r: &str, at: [f64; 2], pads: &[(&str, NetId, [f64; 2])]) -> Footprint {
             .collect(),
         graphics: vec![],
         locked: false,
+        group: None,
     };
     f.recompute_pads();
     f

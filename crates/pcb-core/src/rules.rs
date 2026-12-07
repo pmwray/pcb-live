@@ -140,6 +140,16 @@ pub enum DrcKind {
     Edge,
     /// A pad of a plane net that the plane does not reach (SPEC 12.7).
     Unconnected,
+    /// A rail pin without a nearby cap, or a cap far from its pin or with
+    /// no owner (SPEC 13.3). A warning.
+    Decoupling,
+}
+
+impl DrcKind {
+    /// Warnings are drawn and listed, but not counted as violations.
+    pub fn is_warning(&self) -> bool {
+        matches!(self, DrcKind::Decoupling)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -151,6 +161,10 @@ pub struct DrcMarker {
     pub at: [f64; 2],
     pub gap_mm: f64,
     pub required_mm: f64,
+    /// What the DRC list shows after the kind, when the items alone don't
+    /// say it (`U201.18 (+3V3): nearest cap C203 at 7.8 mm`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 #[cfg(test)]

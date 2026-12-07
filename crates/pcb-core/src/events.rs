@@ -244,6 +244,9 @@ pub struct RouteOptions {
     /// fanned out to their planes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vacated_pads: Option<Vec<Pad>>,
+    /// Decoupling check distance (SPEC 13.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decap_max_mm: Option<f64>,
 }
 
 /// One airwire to route (SPEC 12.1): the run joins the net's group of

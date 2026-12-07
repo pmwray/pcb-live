@@ -65,6 +65,8 @@ const GHOST_BAD: Color32 = Color32::from_rgb(255, 80, 80);
 const BETTER: Color32 = Color32::from_rgb(90, 210, 120);
 const WORSE: Color32 = Color32::from_rgb(240, 90, 90);
 const UNCONNECTED: Color32 = Color32::from_rgb(255, 150, 40);
+/// Decoupling warnings: yellow rings (SPEC 13.3).
+const DECOUPLING: Color32 = Color32::from_rgb(240, 220, 50);
 const SWAP: Color32 = Color32::from_rgb(0, 220, 255);
 const MEASURE: Color32 = Color32::from_rgb(255, 230, 120);
 
@@ -344,7 +346,9 @@ fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut Viewer
                 if !st.selected_parts().contains(&reference) {
                     st.select_part(&reference);
                 }
-                st.begin_drag(&reference, b, grid);
+                // Alt at the start moves the part alone (SPEC 13.2).
+                let alone = ui.input(|i| i.modifiers.alt);
+                st.begin_drag(&reference, b, grid, alone);
             }
         }
     }
@@ -385,7 +389,8 @@ fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut Viewer
             }
         }
         if r_key || f_key {
-            st.turn_selected(time, f_key, grid);
+            let alone = ui.input(|i| i.modifiers.alt);
+            st.turn_selected(time, f_key, grid, alone);
         }
     }
 }
@@ -521,6 +526,10 @@ fn paint_drag(p: &egui::Painter, v: &View, st: &ViewerState) {
         text.push('\n');
         text.push_str(&PlacementIssue::describe(&dedup));
     }
+    // A warning only: the move still goes through (SPEC 13.3).
+    for (cap, owner, d) in st.decoupling_warnings(&ghosts) {
+        text.push_str(&format!("\n{cap} {d:.1} mm from {owner}"));
+    }
     p.text(at, Align2::LEFT_TOP, text, FontId::monospace(11.0), if bad { GHOST_BAD } else { theme::HIGHLIGHT });
 }
 
@@ -563,6 +572,11 @@ fn paint_drc(p: &egui::Painter, v: &View, st: &ViewerState, time: f64) -> bool {
         if m.kind == DrcKind::Unconnected {
             p.circle_stroke(c, 8.0, Stroke::new(5.0, Color32::from_black_alpha(200)));
             p.circle_stroke(c, 8.0, Stroke::new(2.0, UNCONNECTED));
+            continue;
+        }
+        if m.kind == DrcKind::Decoupling {
+            p.circle_stroke(c, 8.0, Stroke::new(5.0, Color32::from_black_alpha(200)));
+            p.circle_stroke(c, 8.0, Stroke::new(2.0, DECOUPLING));
             continue;
         }
         let r = 7.0;
@@ -770,6 +784,8 @@ fn toolbar(ui: &mut Ui, st: &mut ViewerState) {
         }
         ui.toggle_value(&mut st.allow_overlaps, "Allow overlaps")
             .on_hover_text("Let moves through that overlap other parts or leave the board, with a warning");
+        ui.toggle_value(&mut st.move_companions, "Move companions")
+            .on_hover_text("Moving a part takes its decoupling caps and KiCad group along. Hold Alt as you start to move it alone.");
         ui.separator();
         if ui.add_enabled(st.can_undo(), egui::Button::new("Undo")).on_hover_text("Undo the last move or routed connection (Ctrl+Z)").clicked() {
             st.undo(time);

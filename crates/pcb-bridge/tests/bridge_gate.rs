@@ -445,4 +445,6 @@ async fn suggestions_drc_and_placement_summary() {
     assert!(sum["placement_score"]["wire_mm"].as_f64().unwrap() > 0.0);
     assert_eq!(sum["overlaps"], json!([]));
     assert_eq!(sum["drc_markers"], json!(0));
+    assert!(sum["drc_warnings"].is_u64(), "{sum}");
+    assert!(sum["decoupling"].is_array() && sum["companions"].is_object(), "{sum}");
 }

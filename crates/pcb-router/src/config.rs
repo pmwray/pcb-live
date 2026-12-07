@@ -46,6 +46,9 @@ pub struct RouteConfig {
     /// Refill the copper zones (and publish `ZonesRefilled`) before
     /// routing, after clearing what the run rips up.
     pub refill_zones_first: bool,
+    /// Companion and decoupling-check distances (SPEC 13.3).
+    #[serde(default)]
+    pub decoupling: pcb_core::placement::DecouplingConfig,
 }
 
 /// The sizes one net routes with.
@@ -125,6 +128,7 @@ impl Default for RouteConfig {
             connection: None,
             vacated_pads: Vec::new(),
             refill_zones_first: false,
+            decoupling: Default::default(),
         }
     }
 }

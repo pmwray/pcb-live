@@ -32,6 +32,8 @@ pub struct RouteDefaults {
     pub wavefront_interval: usize,
     /// Per-net sizes when a request has none (SPEC 11.6).
     pub net_classes: Vec<NetClass>,
+    /// Companion and decoupling-check distances (SPEC 13).
+    pub decoupling: pcb_core::placement::DecouplingConfig,
 }
 
 impl Default for RouteDefaults {
@@ -47,6 +49,7 @@ impl Default for RouteDefaults {
             route_power_nets: false,
             wavefront_interval: 250,
             net_classes: NetClass::defaults(),
+            decoupling: Default::default(),
         }
     }
 }
@@ -259,6 +262,7 @@ impl Engine {
             connection: req.connection,
             vacated_pads: req.vacated_pads,
             refill_zones_first,
+            decoupling: d.decoupling,
             ..RouteConfig::default()
         };
         let fill_cfg = self.fill_config(&cfg);
@@ -373,38 +377,62 @@ impl Engine {
         Ok(names.to_vec())
     }
 
-    /// Move a footprint; returns the non-empty nets on its pads, and its
-    /// pads where they were (for the reroute).
+    /// Move a footprint and, with `move_companions`, its companions and
+    /// group members by the same rigid transform (SPEC 13.2).
     pub fn move_footprint(
         &self,
         reference: &str,
         x_mm: f64,
         y_mm: f64,
         rotation_deg: f64,
+        move_companions: bool,
         source: EventSource,
-    ) -> EngineResult<(Vec<String>, Vec<Pad>)> {
+    ) -> EngineResult<MoveResult> {
+        use pcb_core::placement::{companions, follow_pose, followers, PartPose};
         let board = self.hub.head_board();
         let fp = board.footprints.get(reference).ok_or_else(|| format!("no footprint {reference}"))?;
-        let mut nets: Vec<String> = fp
-            .pads
+        let from = PartPose::of(fp);
+        let to = PartPose { position: [x_mm, y_mm], rotation_deg, layer: fp.layer };
+        let mut moves = vec![(fp, to)];
+        let mut stayed = Vec::new();
+        if move_companions {
+            let map = companions(&board, &self.defaults.decoupling);
+            let refs = std::collections::BTreeSet::from([reference.to_string()]);
+            for r in followers(&board, &map, &refs) {
+                let Some(f) = board.footprints.get(&r) else { continue };
+                if f.locked {
+                    stayed.push(r);
+                } else {
+                    moves.push((f, follow_pose(from, to, PartPose::of(f))));
+                }
+            }
+        }
+        let mut nets: Vec<String> = moves
             .iter()
+            .flat_map(|(f, _)| &f.pads)
             .filter_map(|p| board.net_name(p.net_id))
             .filter(|n| !n.is_empty())
             .map(str::to_string)
             .collect();
         nets.sort();
         nets.dedup();
-        self.hub.publish(
-            source,
-            BoardEvent::FootprintMoved {
-                reference: reference.to_string(),
-                x_mm,
-                y_mm,
-                rotation_deg,
-                layer: fp.layer,
-            },
-        );
-        Ok((nets, fp.pads.clone()))
+        let mut vacated_pads = Vec::new();
+        let mut moved = Vec::new();
+        for (f, p) in &moves {
+            self.hub.publish(
+                source,
+                BoardEvent::FootprintMoved {
+                    reference: f.reference.clone(),
+                    x_mm: p.position[0],
+                    y_mm: p.position[1],
+                    rotation_deg: p.rotation_deg,
+                    layer: p.layer,
+                },
+            );
+            vacated_pads.extend(f.pads.iter().cloned());
+            moved.push(f.reference.clone());
+        }
+        Ok(MoveResult { nets, vacated_pads, moved, stayed })
     }
 
     pub fn annotate(&self, id: &str, x_mm: f64, y_mm: f64, text: &str, severity: Severity, source: EventSource) -> u64 {
@@ -462,14 +490,22 @@ impl Engine {
     pub fn summary(&self) -> Value {
         let (board, suggestions, drc) = self.hub.with_history(|h| {
             let s = h.head();
-            (s.board.clone(), s.meta.suggestions.clone(), s.meta.drc.as_ref().map(|(_, m)| m.len()))
+            (s.board.clone(), s.meta.suggestions.clone(), s.meta.drc.as_ref().map(|(_, m)| m.clone()))
         });
         let mut v = board_summary(&board, self.hub.latest_seq());
         let score = ScoreIndex::build(&board).score;
         v["placement_score"] = json!({ "wire_mm": (score.wire_mm * 1000.0).round() / 1000.0, "crossings": score.crossings });
         v["overlaps"] = json!(overlapping_pairs(&board));
         v["suggestions"] = json!(suggestions.values().collect::<Vec<_>>());
-        v["drc_markers"] = json!(drc);
+        // Violations, and the decoupling warnings apart (SPEC 13.3).
+        v["drc_markers"] = json!(drc.as_ref().map(|m| pcb_router::drc::violations(m)));
+        v["drc_warnings"] = json!(drc.as_ref().map(|m| m.len() - pcb_router::drc::violations(m)));
+        let cfg = &self.defaults.decoupling;
+        v["decoupling"] = json!(pcb_core::placement::decoupling_report(&board, cfg)
+            .iter()
+            .map(|i| json!({ "issue": i, "text": i.describe(&board) }))
+            .collect::<Vec<_>>());
+        v["companions"] = json!(pcb_core::placement::companions(&board, cfg).of_owner);
         v
     }
 
@@ -479,6 +515,10 @@ impl Engine {
         RouteConfig {
             clearance_mm: o.clearance_mm.unwrap_or(d.clearance_mm),
             net_classes: o.net_classes.clone().unwrap_or_else(|| d.net_classes.clone()),
+            decoupling: pcb_core::placement::DecouplingConfig {
+                decap_max_mm: o.decap_max_mm.unwrap_or(d.decoupling.decap_max_mm),
+                ..d.decoupling
+            },
             ..RouteConfig::default()
         }
     }
@@ -487,7 +527,7 @@ impl Engine {
     pub fn run_drc(&self, options: RouteOptions, source: EventSource) -> usize {
         let board = self.hub.head_board();
         let markers = pcb_router::drc::check_board(&board, &self.drc_config(&options));
-        let n = markers.len();
+        let n = pcb_router::drc::violations(&markers);
         self.hub.publish(source, BoardEvent::DrcReported { stage_id: None, markers });
         n
     }
@@ -557,6 +597,19 @@ fn board_dimensions(board: &BoardSnapshot) -> Value {
         "height_mm": h,
         "bbox_mm": bbox,
     })
+}
+
+/// What `move_footprint` did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MoveResult {
+    /// The non-empty nets on the moved parts' pads.
+    pub nets: Vec<String>,
+    /// The moved parts' pads where they were, for the reroute.
+    pub vacated_pads: Vec<Pad>,
+    /// The parts moved: the part, then its companions and group members.
+    pub moved: Vec<String>,
+    /// Locked companions left where they were.
+    pub stayed: Vec<String>,
 }
 
 pub fn board_summary(board: &BoardSnapshot, seq: u64) -> Value {
