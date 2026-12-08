@@ -848,9 +848,9 @@ Build in four waves (14.11), each with its own acceptance gate.
        - for a placeholder (`VDDIOx`), the pins it stands for (`VDDIO2`), or `VDDIO1/VDDIO2` when there are several; numbered pins (`VDD_1`, `VDD2` for `VDD`) likewise;
        - with no such pin, a supply net with that name or with it as a word (`+3V3_VDDA` for `VDDA`).
 
-       The prompt lists the part's supply pins, or its supply nets when its pins have no names. When drafting ends, the status says which names were read as which. The rule's quote stays the datasheet's own sentence.
+       The prompt lists the part's supply pins (supply pin names only), or its supply nets when its pins have no names. When drafting ends, the status says which names were read as which. The rule's quote stays the datasheet's own sentence.
   6. The model gives up to two rules per sentence, and code checks each before it is kept:
-     - the rail must be a pin or net name on the part, and not ground;
+     - a cap or voltage rule's rail must be one of the part's supply names: a pin with a supply pin name (`VDD`, `VDDA`, `VBAT`…), or a supply net it is on (a power-named net, or one that meets such a pin). A signal net with a cap to ground counts as a rail for Section 13 (a filtered input, NRST) but is not a supply here, so a cap per `PA7` pin is dropped. A strap may name any pin or net on the part. Nothing is ground;
      - every capacitance must appear in the sentence (a unit slip such as 4.7 nF for 4.7 µF takes the sentence's value);
      - the unit decides the kind: under 1 µF is a cap per pin, 1 µF or more a bulk cap;
      - a voltage range must use numbers the sentence states;
