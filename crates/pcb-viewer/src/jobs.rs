@@ -89,6 +89,21 @@ pub fn parse(name: String, text: String, ctx: Option<egui::Context>) -> Task<Res
     })
 }
 
+/// Placement proposals (SPEC 14.9).
+pub fn propose(
+    board: BoardSnapshot,
+    request: pcb_core::placement::propose::ProposeRequest,
+    ctx: Option<egui::Context>,
+) -> Task<Vec<pcb_core::placement::propose::PartProposal>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return on_thread(ctx, move || pcb_core::placement::propose::run(&board, &request));
+    #[cfg(target_arch = "wasm32")]
+    web::task(ctx, |job| pcb_worker::Request::Propose { job, board, request }, |r| match r {
+        pcb_worker::Response::Proposed { proposals, .. } => Some(proposals),
+        _ => None,
+    })
+}
+
 /// A board file the user opened: its name (no extension) and its text.
 pub struct OpenedFile {
     pub name: String,

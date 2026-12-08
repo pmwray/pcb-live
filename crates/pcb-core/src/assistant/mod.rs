@@ -13,6 +13,7 @@ use crate::assist::{Action, MAX_ACTIONS};
 
 pub mod ask;
 pub mod draft;
+pub mod place;
 pub mod eval;
 
 /// One model in the settings list (14.1).

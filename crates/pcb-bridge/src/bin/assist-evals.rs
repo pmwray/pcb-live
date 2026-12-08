@@ -3,6 +3,7 @@
 //! ```text
 //! assist-evals build [--board PATH] [--as-of DATE] [--dir DIR] [--no-kicad]
 //! assist-evals score [--dir DIR]
+//! assist-evals placement [--board PATH]
 //! ```
 //!
 //! `build` reads a board, picks DRC markers, unrouted airwires and parts
@@ -50,6 +51,7 @@ fn main() {
             !args.iter().any(|a| a == "--no-kicad"),
         ),
         Some("score") => score(&dir),
+        Some("placement") => placement(&arg(&args, "--board").unwrap_or_else(|| DEFAULT_BOARD.into())),
         _ => {
             eprintln!("usage: assist-evals build [--board PATH] [--as-of DATE] [--dir DIR] [--no-kicad] | score [--dir DIR]");
             std::process::exit(2);
@@ -59,6 +61,59 @@ fn main() {
         eprintln!("assist-evals: {e}");
         std::process::exit(1);
     }
+}
+
+/// The 14.11 placement gate on a board: Find worst, every candidate
+/// checked again (no placement issues, a lower score, companions along).
+fn placement(board_path: &str) -> Res<()> {
+    use pcb_core::placement::{self, propose};
+    let board = pcb_core::kicad::parse_kicad_pcb_file(Path::new(board_path)).map_err(|e| format!("{board_path}: {e}"))?;
+    let cfg = route_config();
+    let map = placement::companions(&board, &cfg.decoupling);
+    let ix = placement::ScoreIndex::build(&board);
+    let t = std::time::Instant::now();
+    let worst = propose::find_worst(&board, &map, propose::FIND_WORST);
+    let props = propose::propose(&board, &map, &propose::ProposeConfig::default(), &worst);
+    eprintln!("score now: wire {:.1} mm, crossings {}; Find worst took {:.2} s", ix.score.wire_mm, ix.score.crossings, t.elapsed().as_secs_f64());
+    let mut bad = 0;
+    for p in &props {
+        eprintln!("{} (share {:.1} mm){}", p.reference, p.share_mm, p.note.as_ref().map(|n| format!(": {n}")).unwrap_or_default());
+        for c in &p.candidates {
+            let fp = &board.footprints[&c.reference];
+            let mut moved = vec![propose::placed(fp, c.pose.position, c.pose.rotation_deg, c.pose.layer)];
+            for (r, q) in &c.followers {
+                moved.push(propose::placed(&board.footprints[r], q.position, q.rotation_deg, q.layer));
+            }
+            let group: std::collections::BTreeSet<String> = moved.iter().map(|f| f.reference.clone()).collect();
+            let issues: Vec<String> = moved
+                .iter()
+                .map(|m| (m.reference.clone(), placement::check_placement(&board, m, &group)))
+                .filter(|(_, i)| !i.is_empty())
+                .map(|(r, i)| format!("{r}: {}", placement::PlacementIssue::describe(&i)))
+                .collect();
+            let lower = propose::cost(ix.with_moved(&board, &moved)) < propose::cost(ix.score);
+            if !issues.is_empty() || !lower {
+                bad += 1;
+            }
+            eprintln!(
+                "  {} ({:.2}, {:.2}) {}° {:?}, moved {:.1} mm, {} followers; {}{}{}",
+                c.id,
+                c.pose.position[0],
+                c.pose.position[1],
+                c.pose.rotation_deg,
+                c.pose.layer,
+                c.moved_mm,
+                c.followers.len(),
+                c.delta_text(),
+                if lower { "" } else { "  NOT LOWER" },
+                if issues.is_empty() { String::new() } else { format!("  ISSUES {}", issues.join("; ")) }
+            );
+        }
+    }
+    if bad > 0 {
+        return Err(format!("{bad} candidates fail the gate").into());
+    }
+    Ok(())
 }
 
 /// As the viewer routes the A500: In1.Cu is the ground plane.
@@ -201,22 +256,24 @@ fn build(board_path: &str, as_of: &str, dir: &Path, kicad: bool) -> Res<()> {
     }
 
     let drafts = draft_cases(&board, dir)?;
+    let places = place_cases(&board, dir)?;
 
     let models = pcb_core::assistant::MODELS.iter().map(|m| m.id.to_string()).collect();
     let small_models = pcb_core::assistant::MODELS.iter().filter(|m| m.small).map(|m| m.id.to_string()).collect();
-    let suite = Suite { board: board_path.replace('\\', "/"), board_as_of: as_of.into(), models, cases, questions, small_models, drafts };
+    let suite = Suite { board: board_path.replace('\\', "/"), board_as_of: as_of.into(), models, cases, questions, small_models, drafts, places };
     std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join("cases.json"), serde_json::to_string_pretty(&suite)?)?;
     let count = |f: Feature| suite.cases.iter().filter(|c| c.feature == f).count();
     eprintln!(
-        "{} cases: {} DRC ({} also reported by KiCad), {} airwires, {} parts; {} questions; {} datasheets",
+        "{} cases: {} DRC ({} also reported by KiCad), {} airwires, {} parts; {} questions; {} datasheets; {} placement goals",
         suite.cases.len(),
         count(Feature::Drc),
         suite.cases.iter().filter(|c| c.kicad == Some(KicadCheck::Reported)).count(),
         count(Feature::Airwire),
         count(Feature::Part),
         suite.questions.len(),
-        suite.drafts.len()
+        suite.drafts.len(),
+        suite.places.len()
     );
     Ok(())
 }
@@ -266,6 +323,36 @@ fn draft_cases(board: &pcb_core::BoardSnapshot, dir: &Path) -> Res<Vec<eval::Dra
         );
         let names = draft::part_names(board, fp);
         out.push(eval::DraftCase { spec, sentences, sources_shown, names, calls, schema });
+    }
+    Ok(out)
+}
+
+/// `placement.json`'s goals: each part's candidates as the viewer finds
+/// them, the ones that meet the goal best, and the prompt.
+fn place_cases(board: &pcb_core::BoardSnapshot, dir: &Path) -> Res<Vec<eval::PlaceCase>> {
+    use pcb_core::assistant::place;
+    use pcb_core::placement::propose;
+    let path = dir.join("placement.json");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let specs: Vec<eval::PlaceSpec> = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+    let cfg = route_config();
+    let mut out = Vec::new();
+    for spec in specs {
+        if !board.footprints.contains_key(&spec.part) {
+            return Err(format!("placement.json: {}: {} is not on the board", spec.id, spec.part).into());
+        }
+        let req = propose::ProposeRequest { refs: Some(vec![spec.part.clone()]), decoupling: cfg.decoupling, with_companions: true, config: Default::default() };
+        let Some(proposal) = propose::run(board, &req).into_iter().next() else { continue };
+        let best = place::best_for_goal(board, &proposal, &spec.prefers);
+        if best.is_empty() || best.len() == proposal.candidates.len() {
+            eprintln!("{}: no candidate tells the goal apart ({} of {} meet it); skipped", spec.id, best.len(), proposal.candidates.len());
+            continue;
+        }
+        let messages = place::goal_messages(&spec.goal, std::slice::from_ref(&spec.part));
+        let schema = place::goal_schema();
+        out.push(eval::PlaceCase { spec, proposal, best, messages, schema });
     }
     Ok(out)
 }
@@ -368,6 +455,12 @@ fn score(dir: &Path) -> Res<()> {
             .filter(|r| suite.drafts.iter().any(|d| r.id.starts_with(&format!("{}#", d.spec.id))))
             .map(|r| (r.id.clone(), r.error.clone().map_or_else(|| Ok(r.decision.clone()), Err)))
             .collect();
+        let places: BTreeMap<String, Result<String, String>> = run
+            .replies
+            .iter()
+            .filter(|r| suite.places.iter().any(|p| p.spec.id == r.id))
+            .map(|r| (r.id.clone(), r.error.clone().map_or_else(|| Ok(r.decision.clone()), Err)))
+            .collect();
         let replies: BTreeMap<String, Reply> = run
             .replies
             .into_iter()
@@ -388,6 +481,14 @@ fn score(dir: &Path) -> Res<()> {
         if !drafts.is_empty() {
             s.drafts = Some(eval::score_drafts(&suite.drafts, &drafts));
             confirmed_misses(&board, &cfg, &suite.drafts, &drafts, &run.model);
+        }
+        if !places.is_empty() {
+            s.places = Some(eval::score_places(&board, &suite.places, &places));
+            for c in &suite.places {
+                if let Some(Ok(t)) = places.get(&c.spec.id) {
+                    eprintln!("{} {} (best {}): {}", run.model, c.spec.id, c.best.join("/"), t.replace('\n', " "));
+                }
+            }
         }
         report.models.push(s);
     }
@@ -439,6 +540,12 @@ fn print_report(r: &EvalReport) {
             eprintln!(
                 "  drafts     n={:<3} recall {:.2} ({}/{} expected rules; {} not shown by the ranking)  {} rules drafted, {} others  failed {}",
                 d.cases, d.recall, d.found, d.expected, d.not_shown, d.rules, d.others, d.failed
+            );
+        }
+        if let Some(p) = &m.places {
+            eprintln!(
+                "  places     n={:<3} goal read {:.2}; goal met first {:.2} ({}/{}); by score alone {:.2}  unreadable {}  failed {}",
+                p.cases, p.intent, p.hit_rate, p.hits, p.cases, p.baseline_rate, p.unreadable, p.failed
             );
         }
         if m.code_picked > 0 {

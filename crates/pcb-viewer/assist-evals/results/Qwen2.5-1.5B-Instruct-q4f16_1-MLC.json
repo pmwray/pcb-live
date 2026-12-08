@@ -1,6 +1,6 @@
 {
   "model": "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
-  "load_ms": 1794.8999999761581,
+  "load_ms": 1757,
   "replies": [
     {
       "id": "drc-unconnected-159.27-120.20",
@@ -772,6 +772,87 @@
       "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VREG_VIN\", \"value\":  \"1.7 V\"},\n           {\"kind\": \"rail_voltage\", \"rail\": \"VREG_PGND\", \"value\": \"3.6 V\"}]}",
       "text": "",
       "decide_ms": 12101.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u201-top",
+      "decision": "{\"kind\": \"top_side\"}",
+      "text": "",
+      "decide_ms": 2225.100000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u201-noturn",
+      "decision": "{\"kind\": \"no_turn\"}",
+      "text": "",
+      "decide_ms": 1889.7999999523163,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u201-j202",
+      "decision": "{\"kind\": \"near\"}",
+      "text": "",
+      "decide_ms": 1877.7999999523163,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u205-small",
+      "decision": "{\"kind\": \"short_move\"}",
+      "text": "",
+      "decide_ms": 2037.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u205-u301",
+      "decision": "{\"kind\": \"near\"}",
+      "text": "",
+      "decide_ms": 2107.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u203-small",
+      "decision": "{\"kind\": \"score\"}",
+      "text": "",
+      "decide_ms": 2101.600000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u203-j202",
+      "decision": "{\"kind\": \"near\"}",
+      "text": "",
+      "decide_ms": 2105.5999999046326,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u206-best",
+      "decision": "{\"kind\": \"short_move\"}",
+      "text": "",
+      "decide_ms": 2311.899999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u206-small",
+      "decision": "{\"kind\": \"score\"}",
+      "text": "",
+      "decide_ms": 2307.5999999046326,
       "write_ms": 0,
       "tokens": 0,
       "decide_mode": "schema"

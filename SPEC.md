@@ -716,7 +716,7 @@ Build in four waves (14.11), each with its own acceptance gate.
   - **Test on this device** loads the selected model and times its load and its answer speed on a fixed request.
   - Every answer notes which model wrote it.
 - **The download.** The model downloads on first use, after asking. The first Explain or question shows the model's name and size, with **Download** and **Not now**. A progress bar shows in the Assistant tab, and the pending request runs when the model is loaded. WebLLM's browser cache keeps the model afterwards.
-- **No WebGPU, or no model yet.** Explain (14.5–14.7) answers from templates (14.3), with the same action buttons. Ask the board, placement goals and datasheet drafting show "needs the assistant model" and an explanation.
+- **No WebGPU, or no model yet.** Explain (14.5–14.7) answers from templates (14.3), with the same action buttons. Ask the board and datasheet drafting show "needs the assistant model" and an explanation. Placement proposals still work, ranked by score; only a typed goal needs the model.
 
 ### 14.2 Where answers appear
 - **Explain buttons in the Inspector:**
@@ -837,11 +837,29 @@ Build in four waves (14.11), each with its own acceptance gate.
 - There is no OCR. A PDF with no text layer says so.
 
 ### 14.9 Placement proposals (wave 4)
-- **Requests.** A placement request is either:
-  - the selected parts plus a goal typed in the Assistant tab (which may be empty); or
-  - **Find worst**, which ranks every part by its share of `wire_mm + 2 mm × crossings` (11.4) and takes the worst five.
-- **Candidates.** For each part, the task worker (9.6) tries poses on a grid near the part's net centre (both sides only if the part has no companions), with its companions moved along (13.2). It keeps the best five by score with no placement issues (11.1).
-- **Choosing.** The model's decision step ranks a part's candidates against the goal and picks up to three. Code publishes each as `PlacementSuggested` (11.10), with the model's sentence as its `reason`. Accept and Reject work as before.
+- **Requests.** The Assistant tab's **Placement proposals** has a goal box (which may be empty) and two buttons:
+  - **Suggest for selection**: the selected parts.
+  - **Find worst**: the five parts with the largest share of `wire_mm + 2 mm × crossings` (11.4). A tree edge's length is split between the parts at its ends, and a crossing's 2 mm between the parts at its four ends.
+    - Left out: locked parts, companions (they move with their owner, 13.2), and parts placed by the case rather than the wiring. The last are those whose reference starts with J, CN, H, MH, TP or FID.
+- **Candidates** (`pcb_core::placement::propose`, run on the task worker, 9.6, as `Propose`):
+  - **Where it looks:** each part is tried on a grid in two squares, ±15 mm round the centre of the pads it shares signal nets with and ±6 mm round where it is now. On a full board the free spots are often a short nudge away.
+    - The grid is 2 mm, then 1 mm and 0.5 mm round the best.
+    - Four rotations; both sides only if the part has no companions.
+    - Its companions move along (13.2), unless **Move companions** is off.
+  - **What it keeps:** a pose counts only when the part and every companion pass the placement checks (11.1) and the score drops.
+    - Up to five are kept, at least 3 mm apart. Besides the best by score, these are kept when they qualify: the best on the part's own side, the best with no turn, and the shortest move. That leaves a goal something to choose.
+  - **Speed:** Find worst takes about 0.4 s natively on the A500 board. `ScoreIndex::prepare` works out the score's "before" once per part, so each pose only builds its own trees.
+- **Choosing.** The model reads the goal once per run and names the kind of spot it asks for (`assistant::place::Goal`):
+  - the best score;
+  - near a part the goal names;
+  - the top side, or the bottom side;
+  - no turn;
+  - the shortest move.
+
+  Code ranks every part's candidates by that, ties going to the score, and publishes the top three as `PlacementSuggested` (11.10). Each carries a reason that code writes from the numbers: `On the top side: wire −41.5 mm, crossings −91.`
+  - **Why the model doesn't rank:** asked to rank the candidates itself, the default model put the goal's spot first in 2 of 10 eval goals. That is no better than ranking by score, and some of its reasons were wrong.
+  - An empty goal, or no model (after **Rank by score** on the download offer), ranks by score.
+  - A new run, **Cancel** or **Reject all** rejects the last run's pending suggestions. Accept and Reject work as before.
 
 ### 14.10 Eval suite
 - `crates/pcb-viewer/assist-evals/` holds cases built from real boards, starting with the A500-ARClone board as of 2026-12-07. Each case is a facts packet or a question, plus checks that code can score:
@@ -873,6 +891,13 @@ Build in four waves (14.11), each with its own acceptance gate.
   - **invented:** reference-shaped names per answer that aren't on the board.
 
   A case with no reply, or with an error, counts as failed and scores 0.
+- **Placement goals (wave 4).** `placement.json` holds hand-written goals for parts on the A500 board. Each says what kind of spot the goal asks for (`prefers`, a `Goal`), so code can mark the candidates that meet it best: within 1 mm of the closest or shortest, the right side or rotation, or within 2 % of the best score.
+  - `build` drops a goal that every candidate, or none, meets.
+  - The page asks each model to read each goal, skipping an empty goal (the viewer doesn't ask for one).
+  - The scorer ranks as the viewer does and reports:
+    - **goal read:** the share of goals whose kind the model named;
+    - **goal met first:** the share where code's first pick, ranked by the model's reading, meets the goal;
+    - the same share **by score alone**, for comparison.
 
 ### 14.11 Waves and acceptance
 1. **Base and explanations:** 14.0–14.7 and 14.10.
@@ -892,3 +917,7 @@ Build in four waves (14.11), each with its own acceptance gate.
    - Find worst returns up to five parts with suggestions that have no placement issues.
    - Every suggestion lowers the placement score.
    - Accepting one moves the part's companions with it.
+   - **Met (2026-12-08) on the A500 board:**
+     - `assist-evals placement` checks every candidate again. Find worst picks U205, U301, U203, U201 and U206. U301 has no better spot within reach; the others have five clear candidates each, and every one lowers the score.
+     - In the web viewer, accepting U205's suggestion moved it and its 18 companions, and the score fell by exactly the predicted −53.8 mm and −22 crossings.
+     - With Qwen 2.5 1.5B reading the goals: goal read 0.70, goal met first 0.70, against 0.20 by score alone.

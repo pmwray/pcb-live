@@ -126,6 +126,9 @@ pub struct Suite {
     /// Part-table drafting from datasheets (14.8a).
     #[serde(default)]
     pub drafts: Vec<DraftCase>,
+    /// Placement goals (14.9).
+    #[serde(default)]
+    pub places: Vec<PlaceCase>,
 }
 
 /// A rule a draft must hold (`drafting.json`): its kind (as the draft
@@ -242,6 +245,89 @@ pub fn score_drafts(cases: &[DraftCase], replies: &BTreeMap<String, Result<Strin
         s.others += rules.iter().filter(|r| !c.spec.expect.iter().any(|e| rule_matches(r, e))).count();
     }
     s.recall = if s.expected == 0 { 0.0 } else { s.found as f64 / s.expected as f64 };
+    s
+}
+
+// ----- placement goals (14.9) -------------------------------------------
+
+/// A hand-written goal for one part of the board (`placement.json`), with
+/// what it asks for, so code can say which spots meet it best.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaceSpec {
+    pub id: String,
+    pub part: String,
+    pub goal: String,
+    pub prefers: super::place::Goal,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// A placement case: the spec, the part's candidates as code found them,
+/// the ones that meet the goal best, and the goal prompt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaceCase {
+    #[serde(flatten)]
+    pub spec: PlaceSpec,
+    pub proposal: crate::placement::propose::PartProposal,
+    pub best: Vec<String>,
+    pub messages: Vec<super::ChatMessage>,
+    pub schema: serde_json::Value,
+}
+
+/// How goals were read: the share whose kind the model named as the spec
+/// does (`intent`), and the share where code's first pick, ranked by the
+/// model's reading, meets the goal best (`hit_rate`), against ranking by
+/// score alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlaceScore {
+    pub cases: usize,
+    pub intent: f64,
+    pub hits: usize,
+    pub hit_rate: f64,
+    pub baseline_hits: usize,
+    pub baseline_rate: f64,
+    /// Replies that couldn't be read (the viewer ranks those by score).
+    pub unreadable: usize,
+    pub failed: usize,
+}
+
+/// Score placement replies, read and ranked as the viewer does.
+pub fn score_places(board: &crate::model::BoardSnapshot, cases: &[PlaceCase], replies: &BTreeMap<String, Result<String, String>>) -> PlaceScore {
+    use super::place::{rank, read_goal, Goal};
+    let mut s = PlaceScore { cases: cases.len(), ..Default::default() };
+    let mut intents = 0;
+    for c in cases {
+        let first_hit = |g: &Goal| rank(board, &c.proposal, g).first().is_some_and(|(id, _)| c.best.contains(id));
+        if first_hit(&Goal::Score) {
+            s.baseline_hits += 1;
+        }
+        let placing = vec![c.spec.part.clone()];
+        // As the viewer: an empty goal is ranked by score, with no model.
+        let goal = if c.spec.goal.trim().is_empty() {
+            Goal::Score
+        } else {
+            match replies.get(&c.spec.id) {
+                None | Some(Err(_)) => {
+                    s.failed += 1;
+                    continue;
+                }
+                Some(Ok(text)) => read_goal(text, board, &c.spec.goal, &placing).unwrap_or_else(|| {
+                    s.unreadable += 1;
+                    Goal::Score
+                }),
+            }
+        };
+        if goal == c.spec.prefers {
+            intents += 1;
+        }
+        if first_hit(&goal) {
+            s.hits += 1;
+        }
+    }
+    let rate = |n: usize| if s.cases == 0 { 0.0 } else { n as f64 / s.cases as f64 };
+    s.intent = rate(intents);
+    s.hit_rate = rate(s.hits);
+    s.baseline_rate = rate(s.baseline_hits);
     s
 }
 
@@ -473,6 +559,9 @@ pub struct ModelScores {
     /// Part-table drafting (14.8a), if the run had it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drafts: Option<DraftScore>,
+    /// Placement goals (14.9), if the run had them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub places: Option<PlaceScore>,
 }
 
 /// `assistant-evals.json` (14.1, 14.10).
@@ -532,6 +621,7 @@ pub fn score_suite(board: &BoardSnapshot, suite: &Suite, model: &str, replies: &
         code_picked: mode("code"),
         questions: None,
         drafts: None,
+        places: None,
         model: model.to_string(),
         features,
         load_ms: None,
@@ -725,7 +815,7 @@ mod tests {
         c2.id = "part-1".into();
         c2.feature = Feature::Part;
         c2.kicad = None;
-        let suite = Suite { board: "demo".into(), board_as_of: "today".into(), models: Vec::new(), cases: vec![c, c2], questions: Vec::new(), small_models: Vec::new(), drafts: Vec::new() };
+        let suite = Suite { board: "demo".into(), board_as_of: "today".into(), models: Vec::new(), cases: vec![c, c2], questions: Vec::new(), small_models: Vec::new(), drafts: Vec::new(), places: Vec::new() };
         let t = score_suite(&b, &suite, "templates", &template_replies(&suite));
         assert_eq!(t.features["drc"].action, 1.0);
         assert_eq!(t.features["drc_kicad"].cases, 1);

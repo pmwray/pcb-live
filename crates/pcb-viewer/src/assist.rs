@@ -219,14 +219,16 @@ impl ViewerState {
                 }
                 self.run_pending_ask();
                 self.run_pending_draft();
+                self.run_pending_place(time);
                 continue;
             }
             if matches!(self.assistant.state, crate::assistant::ModelState::Unavailable(_) | crate::assistant::ModelState::Failed(_)) {
                 self.assistant.pending = None;
                 self.drop_pending_ask();
                 self.drop_pending_draft();
+                self.drop_pending_place(time);
             }
-            if self.assistant.on_test_response(&r, time) || self.on_ask_response(&r) || self.on_draft_response(&r) {
+            if self.assistant.on_test_response(&r, time) || self.on_ask_response(&r) || self.on_draft_response(&r) || self.on_place_response(&r, time) {
                 continue;
             }
             self.on_answer_response(r);

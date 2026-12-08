@@ -1291,6 +1291,8 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
     egui::ScrollArea::vertical().id_salt("assistant").show(ui, |ui| {
         ask_ui(ui, st);
         ui.separator();
+        crate::place::place_section(ui, st);
+        ui.separator();
         crate::rules_panel::tables_section(ui, st);
         ui.separator();
         let status = match &st.assistant.state {
@@ -1349,6 +1351,15 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
                                     d.expected
                                 )
                             }))
+                            .chain(sc.places.as_ref().map(|p| {
+                                format!(
+                                    "Placement goals: {} goals, {:.0}% read right; the goal's spot first in {:.0}% (by score alone {:.0}%)",
+                                    p.cases,
+                                    p.intent * 100.0,
+                                    p.hit_rate * 100.0,
+                                    p.baseline_rate * 100.0
+                                )
+                            }))
                             .chain(sc.answer_ms.map(|ms| format!("{:.1} s per answer on the eval machine", ms / 1000.0)))
                             .collect();
                         ui.label(crate::assistant::score_line(sc)).on_hover_text(detail.join("
@@ -1394,6 +1405,6 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
             .small()
             .weak(),
         );
-        ui.label(RichText::new("Ask the board, placement goals and part tables need the assistant model; they come in later waves.").small().weak());
+        ui.label(RichText::new("Ask the board, reading a placement goal and drafting part tables need the assistant model.").small().weak());
     });
 }

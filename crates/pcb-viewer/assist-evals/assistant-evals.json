@@ -71,7 +71,7 @@
           "failed": 0
         }
       },
-      "load_ms": 1794.8999999761581,
+      "load_ms": 1757.0,
       "answer_ms": 13608.797727281397,
       "tokens_per_s": 5.723241923453441,
       "unconstrained": 0,
@@ -93,6 +93,16 @@
         "rules": 12,
         "others": 5,
         "not_shown": 0,
+        "failed": 0
+      },
+      "places": {
+        "cases": 10,
+        "intent": 0.7,
+        "hits": 7,
+        "hit_rate": 0.7,
+        "baseline_hits": 2,
+        "baseline_rate": 0.2,
+        "unreadable": 0,
         "failed": 0
       }
     }

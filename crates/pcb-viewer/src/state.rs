@@ -556,6 +556,8 @@ pub struct ViewerState {
     pub preview: Option<crate::assist::Preview>,
     /// The assistant model (SPEC 14.1).
     pub assistant: crate::assistant::Assistant,
+    /// Placement proposals (SPEC 14.9).
+    pub place: crate::place::PlaceState,
 }
 
 /// Persisted part of the viewer state.
@@ -673,6 +675,7 @@ impl ViewerState {
             tables: crate::rules::PartTables::new(p.part_rules.clone().unwrap_or_default(), crate::rules::link(ctx.clone())),
             preview: None,
             assistant: crate::assistant::Assistant::new(crate::assistant::link(ctx.clone()), p.assistant_model.clone()),
+            place: Default::default(),
         };
         s.start_demo(0.0);
         s
@@ -796,6 +799,7 @@ impl ViewerState {
         self.pump_preview();
         self.pump_assistant(time);
         self.pump_rules(time);
+        self.pump_place(time);
         match self.mode {
             SourceMode::Embedded => {
                 self.pump_router(time, dt);

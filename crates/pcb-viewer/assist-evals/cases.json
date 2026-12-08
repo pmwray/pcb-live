@@ -13807,5 +13807,5411 @@
         "type": "object"
       }
     }
+  ],
+  "places": [
+    {
+      "id": "place-u201-top",
+      "part": "U201",
+      "goal": "Keep U201 on the top side",
+      "prefers": {
+        "kind": "side",
+        "side": "top"
+      },
+      "note": "The best spots by score flip it to the bottom.",
+      "proposal": {
+        "reference": "U201",
+        "share_mm": 681.4184171421834,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                183.5,
+                101.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "BCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5339.328218295272,
+              "crossings": 1419
+            },
+            "delta_wire_mm": -108.10497088763987,
+            "delta_crossings": -97,
+            "moved_mm": 11.885186420498417,
+            "near": [
+              "U203",
+              "C203",
+              "C223"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                186.5,
+                101.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "BCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5341.099320527797,
+              "crossings": 1431
+            },
+            "delta_wire_mm": -106.3338686551142,
+            "delta_crossings": -85,
+            "moved_mm": 11.315151622934621,
+            "near": [
+              "U203",
+              "C203",
+              "C212"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                185.0,
+                96.0
+              ],
+              "rotation_deg": 270.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5405.917630593138,
+              "crossings": 1425
+            },
+            "delta_wire_mm": -41.51555858977372,
+            "delta_crossings": -91,
+            "moved_mm": 6.25660900568351,
+            "near": [
+              "U203",
+              "C223",
+              "C203"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                190.0,
+                94.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5357.17521195299,
+              "crossings": 1470
+            },
+            "delta_wire_mm": -90.25797722992138,
+            "delta_crossings": -46,
+            "moved_mm": 6.345877106436907,
+            "near": [
+              "U203",
+              "C212",
+              "C203"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                186.0,
+                90.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5439.207827185155,
+              "crossings": 1501
+            },
+            "delta_wire_mm": -8.225361997756409,
+            "delta_crossings": -15,
+            "moved_mm": 0.7550869155269532,
+            "near": [
+              "C223",
+              "U203",
+              "U210"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c3",
+        "c4",
+        "c5"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U201\nThe goal: \"Keep U201 on the top side\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u201-noturn",
+      "part": "U201",
+      "goal": "Don't rotate or flip U201",
+      "prefers": {
+        "kind": "no_turn"
+      },
+      "note": "",
+      "proposal": {
+        "reference": "U201",
+        "share_mm": 681.4184171421834,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                183.5,
+                101.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "BCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5339.328218295272,
+              "crossings": 1419
+            },
+            "delta_wire_mm": -108.10497088763987,
+            "delta_crossings": -97,
+            "moved_mm": 11.885186420498417,
+            "near": [
+              "U203",
+              "C203",
+              "C223"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                186.5,
+                101.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "BCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5341.099320527797,
+              "crossings": 1431
+            },
+            "delta_wire_mm": -106.3338686551142,
+            "delta_crossings": -85,
+            "moved_mm": 11.315151622934621,
+            "near": [
+              "U203",
+              "C203",
+              "C212"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                185.0,
+                96.0
+              ],
+              "rotation_deg": 270.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5405.917630593138,
+              "crossings": 1425
+            },
+            "delta_wire_mm": -41.51555858977372,
+            "delta_crossings": -91,
+            "moved_mm": 6.25660900568351,
+            "near": [
+              "U203",
+              "C223",
+              "C203"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                190.0,
+                94.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5357.17521195299,
+              "crossings": 1470
+            },
+            "delta_wire_mm": -90.25797722992138,
+            "delta_crossings": -46,
+            "moved_mm": 6.345877106436907,
+            "near": [
+              "U203",
+              "C212",
+              "C203"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                186.0,
+                90.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5439.207827185155,
+              "crossings": 1501
+            },
+            "delta_wire_mm": -8.225361997756409,
+            "delta_crossings": -15,
+            "moved_mm": 0.7550869155269532,
+            "near": [
+              "C223",
+              "U203",
+              "U210"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c4",
+        "c5"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U201\nThe goal: \"Don't rotate or flip U201\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u201-j202",
+      "part": "U201",
+      "goal": "Put U201 as close to the edge connector J202 as you can",
+      "prefers": {
+        "kind": "near",
+        "part": "J202"
+      },
+      "note": "",
+      "proposal": {
+        "reference": "U201",
+        "share_mm": 681.4184171421834,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                183.5,
+                101.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "BCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5339.328218295272,
+              "crossings": 1419
+            },
+            "delta_wire_mm": -108.10497088763987,
+            "delta_crossings": -97,
+            "moved_mm": 11.885186420498417,
+            "near": [
+              "U203",
+              "C203",
+              "C223"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                186.5,
+                101.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "BCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5341.099320527797,
+              "crossings": 1431
+            },
+            "delta_wire_mm": -106.3338686551142,
+            "delta_crossings": -85,
+            "moved_mm": 11.315151622934621,
+            "near": [
+              "U203",
+              "C203",
+              "C212"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                185.0,
+                96.0
+              ],
+              "rotation_deg": 270.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5405.917630593138,
+              "crossings": 1425
+            },
+            "delta_wire_mm": -41.51555858977372,
+            "delta_crossings": -91,
+            "moved_mm": 6.25660900568351,
+            "near": [
+              "U203",
+              "C223",
+              "C203"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                190.0,
+                94.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5357.17521195299,
+              "crossings": 1470
+            },
+            "delta_wire_mm": -90.25797722992138,
+            "delta_crossings": -46,
+            "moved_mm": 6.345877106436907,
+            "near": [
+              "U203",
+              "C212",
+              "C203"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U201",
+            "pose": {
+              "position": [
+                186.0,
+                90.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [],
+            "score": {
+              "wire_mm": 5439.207827185155,
+              "crossings": 1501
+            },
+            "delta_wire_mm": -8.225361997756409,
+            "delta_crossings": -15,
+            "moved_mm": 0.7550869155269532,
+            "near": [
+              "C223",
+              "U203",
+              "U210"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c5"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U201\nThe goal: \"Put U201 as close to the edge connector J202 as you can\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u205-small",
+      "part": "U205",
+      "goal": "Only a small nudge for U205, it is nearly right",
+      "prefers": {
+        "kind": "short_move"
+      },
+      "note": "",
+      "proposal": {
+        "reference": "U205",
+        "share_mm": 2068.0675281265994,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.5,
+                126.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    185.3,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.9,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    182.1,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.75,
+                    125.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    184.1,
+                    128.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    181.3,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.9,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.5,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.75,
+                    126.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.9,
+                    121.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    180.0,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    181.3,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.7,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.5,
+                    123.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    179.25,
+                    125.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.6,
+                    128.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.9,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.5,
+                    117.5
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5254.061368812996,
+              "crossings": 1203
+            },
+            "delta_wire_mm": -193.37182036991544,
+            "delta_crossings": -313,
+            "moved_mm": 19.60229578391266,
+            "near": [
+              "C206",
+              "C209",
+              "C215"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.0,
+                123.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    184.8,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.4,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    181.6,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.25,
+                    122.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    183.6,
+                    125.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    180.8,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.4,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.0,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.25,
+                    123.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.4,
+                    118.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    179.5,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    180.8,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.2,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.0,
+                    120.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    178.75,
+                    122.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.1,
+                    125.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.4,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.0,
+                    114.5
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5256.41018253918,
+              "crossings": 1209
+            },
+            "delta_wire_mm": -191.0230066437316,
+            "delta_crossings": -307,
+            "moved_mm": 19.026297590440446,
+            "near": [
+              "C203",
+              "C206",
+              "C209"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.5,
+                130.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    185.3,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.9,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    182.1,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.75,
+                    129.9
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    184.1,
+                    133.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    181.3,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.9,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.5,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.75,
+                    131.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.9,
+                    126.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    180.0,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    181.3,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.7,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.5,
+                    127.9
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    179.25,
+                    129.7
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.6,
+                    132.7
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.9,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.5,
+                    122.0
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5266.845122228888,
+              "crossings": 1208
+            },
+            "delta_wire_mm": -180.58806695402382,
+            "delta_crossings": -308,
+            "moved_mm": 20.554804791094465,
+            "near": [
+              "C206",
+              "C209",
+              "C215"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                176.0,
+                120.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    173.75,
+                    116.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    173.75,
+                    120.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    173.75,
+                    119.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    175.4,
+                    117.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    178.6,
+                    117.4
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    178.25,
+                    120.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    173.75,
+                    123.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    183.6,
+                    116.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    176.6,
+                    117.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    171.6,
+                    127.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    178.25,
+                    121.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    183.6,
+                    120.2
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    178.25,
+                    118.8
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    173.4,
+                    122.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    175.2,
+                    122.25
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.2,
+                    122.9
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    183.6,
+                    123.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    167.5,
+                    115.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5287.690444737633,
+              "crossings": 1334
+            },
+            "delta_wire_mm": -159.74274444527873,
+            "delta_crossings": -182,
+            "moved_mm": 14.560219778561036,
+            "near": [
+              "C220",
+              "C203",
+              "Y201"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                164.0,
+                124.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    161.75,
+                    120.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    161.75,
+                    124.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    161.75,
+                    123.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    163.4,
+                    121.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    166.6,
+                    121.4
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    166.25,
+                    124.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    161.75,
+                    127.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    171.6,
+                    120.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    164.6,
+                    121.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    159.6,
+                    131.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    166.25,
+                    125.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    171.6,
+                    124.2
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    166.25,
+                    122.8
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    161.4,
+                    126.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    163.2,
+                    126.25
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    166.2,
+                    126.9
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    171.6,
+                    127.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    155.5,
+                    119.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5395.069618108588,
+              "crossings": 1492
+            },
+            "delta_wire_mm": -52.36357107432377,
+            "delta_crossings": -24,
+            "moved_mm": 2.0,
+            "near": [
+              "C220",
+              "Y201",
+              "L201"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c5"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U205\nThe goal: \"Only a small nudge for U205, it is nearly right\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u205-u301",
+      "part": "U205",
+      "goal": "Move U205 closer to U301",
+      "prefers": {
+        "kind": "near",
+        "part": "U301"
+      },
+      "note": "",
+      "proposal": {
+        "reference": "U205",
+        "share_mm": 2068.0675281265994,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.5,
+                126.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    185.3,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.9,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    182.1,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.75,
+                    125.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    184.1,
+                    128.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    181.3,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.9,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.5,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.75,
+                    126.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.9,
+                    121.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    180.0,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    181.3,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.7,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.5,
+                    123.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    179.25,
+                    125.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.6,
+                    128.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.9,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.5,
+                    117.5
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5254.061368812996,
+              "crossings": 1203
+            },
+            "delta_wire_mm": -193.37182036991544,
+            "delta_crossings": -313,
+            "moved_mm": 19.60229578391266,
+            "near": [
+              "C206",
+              "C209",
+              "C215"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.0,
+                123.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    184.8,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.4,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    181.6,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.25,
+                    122.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    183.6,
+                    125.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    180.8,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.4,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.0,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.25,
+                    123.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.4,
+                    118.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    179.5,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    180.8,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.2,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.0,
+                    120.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    178.75,
+                    122.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.1,
+                    125.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.4,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.0,
+                    114.5
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5256.41018253918,
+              "crossings": 1209
+            },
+            "delta_wire_mm": -191.0230066437316,
+            "delta_crossings": -307,
+            "moved_mm": 19.026297590440446,
+            "near": [
+              "C203",
+              "C206",
+              "C209"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.5,
+                130.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    185.3,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.9,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    182.1,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.75,
+                    129.9
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    184.1,
+                    133.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    181.3,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.9,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.5,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.75,
+                    131.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.9,
+                    126.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    180.0,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    181.3,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.7,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.5,
+                    127.9
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    179.25,
+                    129.7
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.6,
+                    132.7
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.9,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.5,
+                    122.0
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5266.845122228888,
+              "crossings": 1208
+            },
+            "delta_wire_mm": -180.58806695402382,
+            "delta_crossings": -308,
+            "moved_mm": 20.554804791094465,
+            "near": [
+              "C206",
+              "C209",
+              "C215"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                176.0,
+                120.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    173.75,
+                    116.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    173.75,
+                    120.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    173.75,
+                    119.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    175.4,
+                    117.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    178.6,
+                    117.4
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    178.25,
+                    120.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    173.75,
+                    123.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    183.6,
+                    116.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    176.6,
+                    117.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    171.6,
+                    127.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    178.25,
+                    121.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    183.6,
+                    120.2
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    178.25,
+                    118.8
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    173.4,
+                    122.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    175.2,
+                    122.25
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.2,
+                    122.9
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    183.6,
+                    123.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    167.5,
+                    115.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5287.690444737633,
+              "crossings": 1334
+            },
+            "delta_wire_mm": -159.74274444527873,
+            "delta_crossings": -182,
+            "moved_mm": 14.560219778561036,
+            "near": [
+              "C220",
+              "C203",
+              "Y201"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                164.0,
+                124.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    161.75,
+                    120.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    161.75,
+                    124.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    161.75,
+                    123.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    163.4,
+                    121.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    166.6,
+                    121.4
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    166.25,
+                    124.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    161.75,
+                    127.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    171.6,
+                    120.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    164.6,
+                    121.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    159.6,
+                    131.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    166.25,
+                    125.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    171.6,
+                    124.2
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    166.25,
+                    122.8
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    161.4,
+                    126.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    163.2,
+                    126.25
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    166.2,
+                    126.9
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    171.6,
+                    127.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    155.5,
+                    119.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5395.069618108588,
+              "crossings": 1492
+            },
+            "delta_wire_mm": -52.36357107432377,
+            "delta_crossings": -24,
+            "moved_mm": 2.0,
+            "near": [
+              "C220",
+              "Y201",
+              "L201"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c4"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U205\nThe goal: \"Move U205 closer to U301\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u205-best",
+      "part": "U205",
+      "goal": "",
+      "prefers": {
+        "kind": "score"
+      },
+      "note": "No goal: the biggest drop in the score.",
+      "proposal": {
+        "reference": "U205",
+        "share_mm": 2068.0675281265994,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.5,
+                126.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    185.3,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.9,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    182.1,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.75,
+                    125.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    184.1,
+                    128.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    181.3,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.9,
+                    123.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.5,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.75,
+                    126.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.9,
+                    121.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    180.0,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    181.3,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.7,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.5,
+                    123.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    179.25,
+                    125.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.6,
+                    128.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.9,
+                    133.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.5,
+                    117.5
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5254.061368812996,
+              "crossings": 1203
+            },
+            "delta_wire_mm": -193.37182036991544,
+            "delta_crossings": -313,
+            "moved_mm": 19.60229578391266,
+            "near": [
+              "C206",
+              "C209",
+              "C215"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.0,
+                123.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    184.8,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.4,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    181.6,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.25,
+                    122.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    183.6,
+                    125.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    180.8,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.4,
+                    120.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.0,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.25,
+                    123.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.4,
+                    118.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    179.5,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    180.8,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.2,
+                    125.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.0,
+                    120.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    178.75,
+                    122.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.1,
+                    125.19999999999999
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.4,
+                    130.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.0,
+                    114.5
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5256.41018253918,
+              "crossings": 1209
+            },
+            "delta_wire_mm": -191.0230066437316,
+            "delta_crossings": -307,
+            "moved_mm": 19.026297590440446,
+            "near": [
+              "C203",
+              "C206",
+              "C209"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                181.5,
+                130.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    185.3,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    180.9,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    182.1,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    183.75,
+                    129.9
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    184.1,
+                    133.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    181.3,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    177.9,
+                    128.25
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    185.5,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    183.75,
+                    131.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    173.9,
+                    126.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    180.0,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    181.3,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    182.7,
+                    132.75
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    179.5,
+                    127.9
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    179.25,
+                    129.7
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.6,
+                    132.7
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    177.9,
+                    138.1
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    186.5,
+                    122.0
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5266.845122228888,
+              "crossings": 1208
+            },
+            "delta_wire_mm": -180.58806695402382,
+            "delta_crossings": -308,
+            "moved_mm": 20.554804791094465,
+            "near": [
+              "C206",
+              "C209",
+              "C215"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                176.0,
+                120.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    173.75,
+                    116.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    173.75,
+                    120.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    173.75,
+                    119.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    175.4,
+                    117.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    178.6,
+                    117.4
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    178.25,
+                    120.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    173.75,
+                    123.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    183.6,
+                    116.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    176.6,
+                    117.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    171.6,
+                    127.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    178.25,
+                    121.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    183.6,
+                    120.2
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    178.25,
+                    118.8
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    173.4,
+                    122.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    175.2,
+                    122.25
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    178.2,
+                    122.9
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    183.6,
+                    123.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    167.5,
+                    115.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5287.690444737633,
+              "crossings": 1334
+            },
+            "delta_wire_mm": -159.74274444527873,
+            "delta_crossings": -182,
+            "moved_mm": 14.560219778561036,
+            "near": [
+              "C220",
+              "C203",
+              "Y201"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U205",
+            "pose": {
+              "position": [
+                164.0,
+                124.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C201",
+                {
+                  "position": [
+                    161.75,
+                    120.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C202",
+                {
+                  "position": [
+                    161.75,
+                    124.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C204",
+                {
+                  "position": [
+                    161.75,
+                    123.4
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C205",
+                {
+                  "position": [
+                    163.4,
+                    121.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C207",
+                {
+                  "position": [
+                    166.6,
+                    121.4
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C208",
+                {
+                  "position": [
+                    166.25,
+                    124.2
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C210",
+                {
+                  "position": [
+                    161.75,
+                    127.6
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C211",
+                {
+                  "position": [
+                    171.6,
+                    120.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C213",
+                {
+                  "position": [
+                    164.6,
+                    121.75
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C214",
+                {
+                  "position": [
+                    159.6,
+                    131.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C216",
+                {
+                  "position": [
+                    166.25,
+                    125.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C217",
+                {
+                  "position": [
+                    171.6,
+                    124.2
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C221",
+                {
+                  "position": [
+                    166.25,
+                    122.8
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C222",
+                {
+                  "position": [
+                    161.4,
+                    126.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C224",
+                {
+                  "position": [
+                    163.2,
+                    126.25
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C225",
+                {
+                  "position": [
+                    166.2,
+                    126.9
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C227",
+                {
+                  "position": [
+                    171.6,
+                    127.6
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C228",
+                {
+                  "position": [
+                    155.5,
+                    119.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5395.069618108588,
+              "crossings": 1492
+            },
+            "delta_wire_mm": -52.36357107432377,
+            "delta_crossings": -24,
+            "moved_mm": 2.0,
+            "near": [
+              "C220",
+              "Y201",
+              "L201"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c1",
+        "c2"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U205\nThe goal: \"\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u203-small",
+      "part": "U203",
+      "goal": "Move U203 as little as possible",
+      "prefers": {
+        "kind": "short_move"
+      },
+      "note": "",
+      "proposal": {
+        "reference": "U203",
+        "share_mm": 733.1222545040368,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                170.5,
+                111.5
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    171.2875,
+                    115.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    177.2875,
+                    115.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5490.6122165611605,
+              "crossings": 1339
+            },
+            "delta_wire_mm": 43.179027378248975,
+            "delta_crossings": -177,
+            "moved_mm": 15.182890246919397,
+            "near": [
+              "C220",
+              "C211",
+              "R204"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                170.5,
+                108.5
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    171.2875,
+                    112.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    177.2875,
+                    112.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5501.0248768583515,
+              "crossings": 1351
+            },
+            "delta_wire_mm": 53.59168767543997,
+            "delta_crossings": -165,
+            "moved_mm": 14.731603994473927,
+            "near": [
+              "C220",
+              "R204",
+              "Y201"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                185.5,
+                104.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    181.25,
+                    105.2875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    181.25,
+                    111.2875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5497.775636933065,
+              "crossings": 1368
+            },
+            "delta_wire_mm": 50.34244775015304,
+            "delta_crossings": -148,
+            "moved_mm": 3.2626915652571262,
+            "near": [
+              "U201",
+              "C223",
+              "U210"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                188.5,
+                105.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    184.25,
+                    106.2875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    184.25,
+                    112.2875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5497.184771891623,
+              "crossings": 1373
+            },
+            "delta_wire_mm": 49.751582708711794,
+            "delta_crossings": -143,
+            "moved_mm": 3.9837364684426557,
+            "near": [
+              "U201",
+              "C223",
+              "U210"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                185.0,
+                108.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    180.75,
+                    108.7875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    180.75,
+                    114.7875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5503.426020007316,
+              "crossings": 1393
+            },
+            "delta_wire_mm": 55.99283082440434,
+            "delta_crossings": -123,
+            "moved_mm": 0.3281101187101709,
+            "near": [
+              "C223",
+              "U201",
+              "U210"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c5"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U203\nThe goal: \"Move U203 as little as possible\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u203-j202",
+      "part": "U203",
+      "goal": "U203 should sit near J202",
+      "prefers": {
+        "kind": "near",
+        "part": "J202"
+      },
+      "note": "",
+      "proposal": {
+        "reference": "U203",
+        "share_mm": 733.1222545040368,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                170.5,
+                111.5
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    171.2875,
+                    115.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    177.2875,
+                    115.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5490.6122165611605,
+              "crossings": 1339
+            },
+            "delta_wire_mm": 43.179027378248975,
+            "delta_crossings": -177,
+            "moved_mm": 15.182890246919397,
+            "near": [
+              "C220",
+              "C211",
+              "R204"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                170.5,
+                108.5
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    171.2875,
+                    112.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    177.2875,
+                    112.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5501.0248768583515,
+              "crossings": 1351
+            },
+            "delta_wire_mm": 53.59168767543997,
+            "delta_crossings": -165,
+            "moved_mm": 14.731603994473927,
+            "near": [
+              "C220",
+              "R204",
+              "Y201"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                185.5,
+                104.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    181.25,
+                    105.2875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    181.25,
+                    111.2875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5497.775636933065,
+              "crossings": 1368
+            },
+            "delta_wire_mm": 50.34244775015304,
+            "delta_crossings": -148,
+            "moved_mm": 3.2626915652571262,
+            "near": [
+              "U201",
+              "C223",
+              "U210"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                188.5,
+                105.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    184.25,
+                    106.2875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    184.25,
+                    112.2875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5497.184771891623,
+              "crossings": 1373
+            },
+            "delta_wire_mm": 49.751582708711794,
+            "delta_crossings": -143,
+            "moved_mm": 3.9837364684426557,
+            "near": [
+              "U201",
+              "C223",
+              "U210"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U203",
+            "pose": {
+              "position": [
+                185.0,
+                108.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C203",
+                {
+                  "position": [
+                    180.75,
+                    108.7875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C212",
+                {
+                  "position": [
+                    180.75,
+                    114.7875
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5503.426020007316,
+              "crossings": 1393
+            },
+            "delta_wire_mm": 55.99283082440434,
+            "delta_crossings": -123,
+            "moved_mm": 0.3281101187101709,
+            "near": [
+              "C223",
+              "U201",
+              "U210"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c3",
+        "c4"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U203\nThe goal: \"U203 should sit near J202\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u206-best",
+      "part": "U206",
+      "goal": "Whatever shortens the wiring most",
+      "prefers": {
+        "kind": "score"
+      },
+      "note": "",
+      "proposal": {
+        "reference": "U206",
+        "share_mm": 512.8468879296536,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                180.0,
+                126.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    188.25,
+                    122.7125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    188.25,
+                    128.7125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    184.0,
+                    126.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    176.0,
+                    126.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5366.980932856552,
+              "crossings": 1374
+            },
+            "delta_wire_mm": -80.45225632635993,
+            "delta_crossings": -142,
+            "moved_mm": 18.74687057217817,
+            "near": [
+              "C227",
+              "C217",
+              "C211"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                182.0,
+                128.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    190.25,
+                    125.2125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    190.25,
+                    131.2125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    186.0,
+                    128.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    178.0,
+                    128.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5385.017226550626,
+              "crossings": 1390
+            },
+            "delta_wire_mm": -62.4159626322853,
+            "delta_crossings": -126,
+            "moved_mm": 15.91524917335572,
+            "near": [
+              "C227",
+              "C217",
+              "C211"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                177.0,
+                128.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    173.7125,
+                    119.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    179.7125,
+                    119.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    177.0,
+                    124.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    177.0,
+                    132.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5367.291042957541,
+              "crossings": 1410
+            },
+            "delta_wire_mm": -80.1421462253702,
+            "delta_crossings": -106,
+            "moved_mm": 17.809271637268044,
+            "near": [
+              "C227",
+              "C217",
+              "C211"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                180.0,
+                123.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    188.25,
+                    119.7125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    188.25,
+                    125.7125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    184.0,
+                    123.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    176.0,
+                    123.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5365.740586637517,
+              "crossings": 1413
+            },
+            "delta_wire_mm": -81.69260254539495,
+            "delta_crossings": -103,
+            "moved_mm": 21.678218475003888,
+            "near": [
+              "C217",
+              "C211",
+              "C227"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                186.0,
+                144.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    182.7125,
+                    135.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    188.7125,
+                    135.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    186.0,
+                    140.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    186.0,
+                    148.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5440.776628445612,
+              "crossings": 1505
+            },
+            "delta_wire_mm": -6.656560737299515,
+            "delta_crossings": -11,
+            "moved_mm": 1.7306519725236555,
+            "near": [
+              "R311",
+              "R310",
+              "R309"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c1"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U206\nThe goal: \"Whatever shortens the wiring most\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "place-u206-small",
+      "part": "U206",
+      "goal": "Keep U206 roughly where it is",
+      "prefers": {
+        "kind": "short_move"
+      },
+      "note": "",
+      "proposal": {
+        "reference": "U206",
+        "share_mm": 512.8468879296536,
+        "candidates": [
+          {
+            "id": "c1",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                180.0,
+                126.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    188.25,
+                    122.7125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    188.25,
+                    128.7125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    184.0,
+                    126.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    176.0,
+                    126.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5366.980932856552,
+              "crossings": 1374
+            },
+            "delta_wire_mm": -80.45225632635993,
+            "delta_crossings": -142,
+            "moved_mm": 18.74687057217817,
+            "near": [
+              "C227",
+              "C217",
+              "C211"
+            ]
+          },
+          {
+            "id": "c2",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                182.0,
+                128.5
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    190.25,
+                    125.2125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    190.25,
+                    131.2125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    186.0,
+                    128.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    178.0,
+                    128.5
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5385.017226550626,
+              "crossings": 1390
+            },
+            "delta_wire_mm": -62.4159626322853,
+            "delta_crossings": -126,
+            "moved_mm": 15.91524917335572,
+            "near": [
+              "C227",
+              "C217",
+              "C211"
+            ]
+          },
+          {
+            "id": "c3",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                177.0,
+                128.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    173.7125,
+                    119.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    179.7125,
+                    119.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    177.0,
+                    124.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    177.0,
+                    132.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5367.291042957541,
+              "crossings": 1410
+            },
+            "delta_wire_mm": -80.1421462253702,
+            "delta_crossings": -106,
+            "moved_mm": 17.809271637268044,
+            "near": [
+              "C227",
+              "C217",
+              "C211"
+            ]
+          },
+          {
+            "id": "c4",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                180.0,
+                123.0
+              ],
+              "rotation_deg": 90.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    188.25,
+                    119.7125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    188.25,
+                    125.7125
+                  ],
+                  "rotation_deg": 270.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    184.0,
+                    123.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    176.0,
+                    123.0
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5365.740586637517,
+              "crossings": 1413
+            },
+            "delta_wire_mm": -81.69260254539495,
+            "delta_crossings": -103,
+            "moved_mm": 21.678218475003888,
+            "near": [
+              "C217",
+              "C211",
+              "C227"
+            ]
+          },
+          {
+            "id": "c5",
+            "reference": "U206",
+            "pose": {
+              "position": [
+                186.0,
+                144.0
+              ],
+              "rotation_deg": 180.0,
+              "layer": "FCu"
+            },
+            "followers": [
+              [
+                "C206",
+                {
+                  "position": [
+                    182.7125,
+                    135.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C209",
+                {
+                  "position": [
+                    188.7125,
+                    135.75
+                  ],
+                  "rotation_deg": 0.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C215",
+                {
+                  "position": [
+                    186.0,
+                    140.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ],
+              [
+                "C218",
+                {
+                  "position": [
+                    186.0,
+                    148.0
+                  ],
+                  "rotation_deg": 90.0,
+                  "layer": "BCu"
+                }
+              ]
+            ],
+            "score": {
+              "wire_mm": 5440.776628445612,
+              "crossings": 1505
+            },
+            "delta_wire_mm": -6.656560737299515,
+            "delta_crossings": -11,
+            "moved_mm": 1.7306519725236555,
+            "near": [
+              "R311",
+              "R310",
+              "R309"
+            ]
+          }
+        ],
+        "note": null
+      },
+      "best": [
+        "c5"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "You help someone place parts on a printed circuit board. Code finds and checks the new spots; you only say what kind of spot the person's goal asks for."
+        },
+        {
+          "role": "user",
+          "content": "Parts being placed: U206\nThe goal: \"Keep U206 roughly where it is\"\n\nKinds of spot:\n- score: the shortest, least crossed wiring; also when the goal asks for nothing else\n- near: close to another part the goal names\n- top_side: on the top side\n- bottom_side: on the bottom side\n- no_turn: keep its rotation and side; no turning or flipping\n- short_move: move it as little as possible; a small nudge\n\nWhich kind does the goal ask for? Answer as {\"kind\": \"...\"}."
+        }
+      ],
+      "schema": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "score",
+              "near",
+              "top_side",
+              "bottom_side",
+              "no_turn",
+              "short_move"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      }
+    }
   ]
 }

@@ -139,6 +139,22 @@ async function runDraft(engine, id, messages, schema) {
   return r;
 }
 
+// One placement goal (SPEC 14.9): the kind of spot the model reads in it.
+// The scorer ranks the part's candidates by that, as the viewer does.
+async function runPlace(engine, p) {
+  const r = { id: p.id, decision: "", text: "", decide_ms: 0, write_ms: 0, tokens: 0 };
+  try {
+    const t = performance.now();
+    const out = await decide(engine, p.messages, p.schema);
+    r.decision = out.json;
+    r.decide_mode = out.mode;
+    r.decide_ms = performance.now() - t;
+  } catch (e) {
+    r.error = String((e && e.message) || e);
+  }
+  return r;
+}
+
 // `?extract`: read each drafting case's PDF with the viewer's own reader
 // (datasheet.js and pdf.js) and save its pages for `assist-evals build`.
 async function extract() {
@@ -201,12 +217,14 @@ async function main() {
   let cases = suite.cases.filter(picked);
   let questions = (suite.questions || []).filter(picked);
   let drafts = (suite.drafts || []).filter(picked);
+  let places = (suite.places || []).filter(picked);
   if (limit) {
     cases = cases.slice(0, limit);
     questions = questions.slice(0, limit);
     drafts = drafts.slice(0, limit);
+    places = places.slice(0, limit);
   }
-  log(`${cases.length} cases, ${questions.length} questions, ${drafts.length} datasheets, models: ${models.join(", ")}`);
+  log(`${cases.length} cases, ${questions.length} questions, ${drafts.length} datasheets, ${places.length} placement goals, models: ${models.join(", ")}`);
   for (const model of models) {
     log(`== ${model}: loading`);
     let engine;
@@ -289,6 +307,21 @@ async function main() {
         await save([r]);
         log(`   ${id} ${r.error ? "ERROR " + r.error : `${r.decision} ${(r.decide_ms / 1000).toFixed(1)} s`}`);
       }
+    }
+    for (const [i, p] of places.entries()) {
+      // An empty goal is ranked by score; the viewer doesn't ask the model.
+      if (done.has(p.id) || !p.goal.trim()) continue;
+      let r = await runPlace(engine, p);
+      if (r.error && broken(r.error)) {
+        log(`   the engine broke (${r.error}); starting a fresh one and trying again`);
+        try {
+          await engine.unload();
+        } catch {}
+        engine = await webllm.CreateMLCEngine(model);
+        r = await runPlace(engine, p);
+      }
+      await save([r]);
+      log(`   place ${i + 1}/${places.length} ${p.id} ${r.error ? "ERROR " + r.error : `${r.decision} ${(r.decide_ms / 1000).toFixed(1)} s`}`);
     }
     await engine.unload();
   }
