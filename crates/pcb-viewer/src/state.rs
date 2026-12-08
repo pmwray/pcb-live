@@ -529,6 +529,9 @@ pub struct ViewerState {
     pub box_start: Option<[f64; 2]>,
     /// Bring this box into view on the next frame.
     pub focus: Option<Focus>,
+    /// The suggestion picked in a list: the only one drawn on the board,
+    /// so many suggestions don't cover it (SPEC 11.10).
+    pub shown_suggestion: Option<String>,
     /// The DRC marker picked in the list, and when, for the canvas
     /// highlight.
     pub selected_drc: Option<(DrcMarker, f64)>,
@@ -664,6 +667,7 @@ impl ViewerState {
             hover_net: None,
             box_start: None,
             focus: None,
+            shown_suggestion: None,
             selected_drc: None,
             awaiting_route_undo: false,
             route_capture: None,
@@ -1791,6 +1795,34 @@ impl ViewerState {
         v
     }
 
+    /// The suggestion drawn on the board: the one picked in a list, or else
+    /// the first one for the selected part. None draws none.
+    pub fn shown_suggestion(&self) -> Option<SuggestionState> {
+        let pending = self.pending_suggestions();
+        if let Some(id) = &self.shown_suggestion {
+            if let Some(s) = pending.iter().find(|s| &s.id == id) {
+                return Some(s.clone());
+            }
+        }
+        let part = self.selection.footprint.as_ref()?;
+        pending.into_iter().find(|s| &s.reference == part)
+    }
+
+    /// Show `id` on the board and bring it and its part into view; showing
+    /// it again hides it.
+    pub fn show_suggestion(&mut self, id: &str) {
+        if self.shown_suggestion.as_deref() == Some(id) {
+            self.shown_suggestion = None;
+            return;
+        }
+        let Some(s) = self.pending_suggestions().into_iter().find(|s| s.id == id) else { return };
+        let from = self.history.state().board.footprints.get(&s.reference).map_or([s.x_mm, s.y_mm], |f| f.position);
+        let lo = [from[0].min(s.x_mm) - 3.0, from[1].min(s.y_mm) - 3.0];
+        let hi = [from[0].max(s.x_mm) + 3.0, from[1].max(s.y_mm) + 3.0];
+        self.focus = Some(Focus { lo, hi, keep_zoom: true });
+        self.shown_suggestion = Some(id.to_string());
+    }
+
     /// Accept (a checked, undoable viewer move) or reject a suggestion.
     pub fn resolve_suggestion(&mut self, time: f64, id: &str, accept: bool) {
         let Some(s) = self.history.head().meta.suggestions.get(id).cloned() else { return };
@@ -1804,7 +1836,19 @@ impl ViewerState {
                 return;
             }
         }
+        // Resolving the shown one moves on to the next, in order.
+        let next = (self.shown_suggestion.as_deref() == Some(id)).then(|| {
+            let pending = self.pending_suggestions();
+            let at = pending.iter().position(|p| p.id == id).unwrap_or(0);
+            pending.into_iter().nth(at + 1).map(|p| p.id)
+        });
         self.emit(time, BoardEvent::PlacementSuggestionResolved { id: id.to_string(), accepted: accept });
+        if let Some(next) = next {
+            self.shown_suggestion = None;
+            if let Some(n) = next {
+                self.show_suggestion(&n);
+            }
+        }
     }
 
     pub fn resolve_all(&mut self, time: f64, accept: bool) {
@@ -2459,5 +2503,50 @@ mod tests {
         let (now, during) = st.scores();
         assert!(during.is_none());
         assert_eq!(now, ScoreIndex::build(&st.history.head().board).score);
+    }
+
+    #[test]
+    fn one_suggestion_is_shown_at_a_time_and_resolving_it_shows_the_next() {
+        let mut st = quiet();
+        st.allow_overlaps = true;
+        let board = st.history.head().board.clone();
+        let refs: Vec<String> = board.footprints.keys().take(3).cloned().collect();
+        for (k, r) in refs.iter().enumerate() {
+            let fp = &board.footprints[r];
+            st.publish(
+                1.0 + k as f64,
+                EventSource::ClaudeCode,
+                BoardEvent::PlacementSuggested {
+                    id: format!("s{k}"),
+                    reference: r.clone(),
+                    x_mm: fp.position[0] + 0.5,
+                    y_mm: fp.position[1],
+                    rotation_deg: fp.rotation_deg,
+                    layer: fp.layer,
+                    reason: "shorter wires".into(),
+                },
+            );
+        }
+        assert_eq!(st.pending_suggestions().len(), 3);
+        // None shown until one is picked, or its part is selected.
+        st.selection = Selection::default();
+        assert!(st.shown_suggestion().is_none());
+        st.select_part(&refs[2]);
+        assert_eq!(st.shown_suggestion().unwrap().id, "s2");
+        // Picking one shows it, and brings it into view; picking it again hides it.
+        st.show_suggestion("s0");
+        assert_eq!(st.shown_suggestion().unwrap().id, "s0");
+        assert!(st.focus.is_some());
+        st.selection = Selection::default();
+        st.show_suggestion("s0");
+        assert!(st.shown_suggestion().is_none());
+        // Rejecting the shown one moves on to the next.
+        st.show_suggestion("s0");
+        st.resolve_suggestion(5.0, "s0", false);
+        assert_eq!(st.shown_suggestion().unwrap().id, "s1");
+        st.resolve_suggestion(6.0, "s1", false);
+        assert_eq!(st.shown_suggestion().unwrap().id, "s2");
+        st.resolve_suggestion(7.0, "s2", false);
+        assert!(st.shown_suggestion().is_none());
     }
 }

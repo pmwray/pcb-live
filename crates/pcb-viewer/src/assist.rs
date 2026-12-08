@@ -185,6 +185,9 @@ impl ViewerState {
             answer.by = name.into();
             answer.text.clear();
             answer.job = Some(ModelJob { request_id: id, template_text: f.text });
+        } else if self.assistant.loading() {
+            // The model writes it once it has loaded.
+            self.assistant.pending = Some(target);
         } else if self.assistant.should_ask() {
             // The first Explain offers the download (14.1); the template
             // answer shows meanwhile.
@@ -192,6 +195,18 @@ impl ViewerState {
             self.assistant.pending = Some(target);
         }
         self.answer = Some(answer);
+    }
+
+    /// **Write with …** on a template answer: load the chosen model, and
+    /// have it write this answer when it's ready.
+    pub fn write_with_model(&mut self) {
+        let Some(target) = self.answer.as_ref().map(|a| a.target.clone()) else { return };
+        self.assistant.pending = Some(target.clone());
+        if self.assistant.ready() {
+            self.explain(target);
+        } else {
+            self.assistant.load();
+        }
     }
 
     /// Stop the model working on the showing answer.
@@ -214,7 +229,10 @@ impl ViewerState {
                 if self.assistant.test.is_some() {
                     self.assistant.run_test(time);
                 }
-                if let Some(t) = self.assistant.pending.take() {
+                // The Explain that waited, or else a template answer
+                // showing: the model writes it now.
+                let templated = self.answer.as_ref().filter(|a| a.job.is_none() && a.by == "templates").map(|a| a.target.clone());
+                if let Some(t) = self.assistant.pending.take().or(templated) {
                     self.explain(t);
                 }
                 self.run_pending_ask();
@@ -633,5 +651,60 @@ pub(crate) mod tests {
         let t = st.assistant.test.clone().unwrap();
         assert_eq!((t.load_ms, t.tokens, t.answer_s), (Some(3000.0), 20, Some(2.0)));
         assert!(t.describe().contains("10.0 tokens/s"), "{}", t.describe());
+    }
+
+    fn load(st: &mut ViewerState, script: &std::rc::Rc<std::cell::RefCell<crate::assistant::fake::Script>>, t: f64) {
+        st.assistant.load();
+        let model_id = st.assistant.model_id.clone();
+        reply(script, ModelResponse::Loaded { model_id, load_ms: 10.0 });
+        st.pump_assistant(t);
+    }
+
+    #[test]
+    fn choosing_another_model_offers_it_and_explain_uses_it_once_loaded() {
+        let (mut st, script) = with_fake_model();
+        load(&mut st, &script, 0.0);
+        let other = pcb_core::assistant::MODELS.iter().find(|m| m.id != st.assistant.model_id).unwrap();
+        st.assistant.choose(other.id);
+        let r = st.history.head().board.footprints.keys().next().unwrap().clone();
+        st.explain(ExplainTarget::Part(r.clone()));
+        // The loaded model isn't the chosen one: templates, and the offer is up.
+        assert_eq!(st.answer.as_ref().unwrap().by, "templates");
+        assert!(st.assistant.asking);
+        load(&mut st, &script, 1.0);
+        let a = st.answer.as_ref().unwrap();
+        assert_eq!(a.by, other.name);
+        assert!(a.job.is_some());
+    }
+
+    #[test]
+    fn an_explain_while_loading_runs_once_the_model_is_ready() {
+        let (mut st, script) = with_fake_model();
+        st.assistant.load();
+        let r = st.history.head().board.footprints.keys().next().unwrap().clone();
+        st.explain(ExplainTarget::Part(r));
+        assert_eq!(st.answer.as_ref().unwrap().by, "templates");
+        let model_id = st.assistant.model_id.clone();
+        reply(&script, ModelResponse::Loaded { model_id, load_ms: 10.0 });
+        st.pump_assistant(1.0);
+        assert!(st.answer.as_ref().unwrap().job.is_some());
+        assert!(matches!(script.borrow().sent.last(), Some(ModelRequest::Write { .. })));
+    }
+
+    #[test]
+    fn after_not_now_write_with_the_model_loads_it_and_rewrites_the_answer() {
+        let (mut st, script) = with_fake_model();
+        let r = st.history.head().board.footprints.keys().next().unwrap().clone();
+        st.explain(ExplainTarget::Part(r.clone()));
+        st.assistant.not_now();
+        st.explain(ExplainTarget::Part(r));
+        assert!(!st.assistant.asking, "Not now holds for Explain");
+        assert!(st.assistant.can_load());
+        st.write_with_model();
+        assert!(st.assistant.loading());
+        let model_id = st.assistant.model_id.clone();
+        reply(&script, ModelResponse::Loaded { model_id, load_ms: 10.0 });
+        st.pump_assistant(1.0);
+        assert!(st.answer.as_ref().unwrap().job.is_some());
     }
 }

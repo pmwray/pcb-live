@@ -172,6 +172,11 @@ impl PcbLiveApp {
             ui.separator();
             let (label, color) = self.view.connection_label();
             ui.label(egui::RichText::new(label).color(color).small());
+            // The build's version, so it's plain which release is running.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(concat!("pcb-live ", env!("CARGO_PKG_VERSION"))).small())
+                    .on_hover_text("The version of this viewer");
+            });
         });
     }
 }

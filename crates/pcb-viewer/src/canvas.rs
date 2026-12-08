@@ -536,12 +536,13 @@ fn paint_drag(p: &egui::Painter, v: &View, st: &ViewerState) {
     p.text(at, Align2::LEFT_TOP, text, FontId::monospace(11.0), if bad { GHOST_BAD } else { theme::HIGHLIGHT });
 }
 
-/// Pending placement suggestions: violet dashed ghosts, an arrow from the
-/// part's current origin and the reason (SPEC 11.10).
+/// The shown placement suggestion: a violet dashed ghost, an arrow from the
+/// part's current origin and the reason (SPEC 11.10). Only one is drawn, the
+/// one picked in a list or the selected part's, so many don't hide the board.
 fn paint_suggestions(p: &egui::Painter, v: &View, st: &ViewerState) {
     let board = &st.history.state().board;
-    for s in st.pending_suggestions() {
-        let Some(fp) = board.footprints.get(&s.reference) else { continue };
+    if let Some(s) = st.shown_suggestion() {
+        let Some(fp) = board.footprints.get(&s.reference) else { return };
         let ghost = crate::state::placed(fp, [s.x_mm, s.y_mm], s.rotation_deg, s.layer);
         paint_ghost(p, v, &ghost, SUGGESTION, true);
         let from = v.screen_of(fp.position);

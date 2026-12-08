@@ -180,9 +180,15 @@ impl Assistant {
         self.pending = None;
     }
 
-    /// Whether Explain should offer the download first.
+    /// Whether Explain should offer the download first: the chosen model
+    /// isn't loaded (none is, or another one is) and can be.
     pub fn should_ask(&self) -> bool {
-        !self.declined && matches!(self.state, ModelState::NotLoaded)
+        !self.declined && self.can_load()
+    }
+
+    /// The chosen model isn't loaded or loading, and nothing stops it loading.
+    pub fn can_load(&self) -> bool {
+        !self.ready() && !self.loading() && !matches!(self.state, ModelState::Unavailable(_) | ModelState::Failed(_))
     }
 
     /// Pick another model; a loaded one stays until the next load.
