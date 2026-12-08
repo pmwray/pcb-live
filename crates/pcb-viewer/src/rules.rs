@@ -100,6 +100,9 @@ pub struct Draft {
     pub drafted: Vec<PartRule>,
     /// Sentences the model failed on.
     pub errors: usize,
+    /// Datasheet supply names the model read as the board names them
+    /// (`VDDIOx` as `VDDIO2`).
+    pub renamed: Vec<(String, String)>,
     pub added: usize,
     pub by: String,
 }
@@ -290,6 +293,7 @@ impl ViewerState {
             next: 0,
             drafted: Vec::new(),
             errors: 0,
+            renamed: Vec::new(),
             added: 0,
             by: String::new(),
         });
@@ -446,8 +450,18 @@ impl ViewerState {
             self.fail_draft("The part is no longer on the board.");
             return;
         };
-        let messages = draft::sentence_messages(&format!("{} ({})", d.key, d.reference), &draft::supply_pins(board, fp), &d.sentences[d.next]);
+        let (supply, nets) = (draft::supply_pins(board, fp), draft::supply_nets(board, fp));
+        let messages = draft::sentence_messages(&format!("{} ({})", d.key, d.reference), &supply, &nets, &d.sentences[d.next]);
+        let pins: Vec<String> = supply.into_iter().map(|(p, _)| p).collect();
+        let (_, renamed) = draft::for_part(&d.sentences[d.next].text, &pins, &nets);
         let (k, n) = (d.next + 1, d.sentences.len());
+        if let Some(d) = self.tables.draft.as_mut() {
+            for r in renamed {
+                if !d.renamed.contains(&r) {
+                    d.renamed.push(r);
+                }
+            }
+        }
         let Some(name) = self.assistant.ready_name() else {
             if self.assistant.loading() || self.assistant.should_ask() {
                 self.assistant.asking = !self.assistant.loading();
@@ -474,14 +488,18 @@ impl ViewerState {
         let Some(d) = self.tables.draft.clone() else { return };
         let n = d.drafted.len();
         let added = self.merge_rules(&d.key, Some(d.file.clone()), d.drafted);
-        let failed = if d.errors > 0 { format!(" The model failed on {} sentence(s).", d.errors) } else { String::new() };
+        let mut notes = if d.errors > 0 { format!(" The model failed on {} sentence(s).", d.errors) } else { String::new() };
+        if !d.renamed.is_empty() {
+            let pairs: Vec<String> = d.renamed.iter().map(|(from, to)| format!("{from} as {to}")).collect();
+            notes.push_str(&format!(" Read the datasheet's {}.", pairs.join(", ")));
+        }
         if let Some(d) = self.tables.draft.as_mut() {
             d.stage = DraftStage::Done;
             d.added = added;
             d.status = match (n, added) {
-                (0, _) => format!("The model found no rule in the {} sentences.{failed}", d.sentences.len()),
-                (n, a) if a < n => format!("{a} rule(s) drafted ({} already in the table). Check each against its quote, then confirm it.{failed}", n - a),
-                (_, a) => format!("{a} rule(s) drafted. Check each against its quote, then confirm it.{failed}"),
+                (0, _) => format!("The model found no rule in the {} sentences.{notes}", d.sentences.len()),
+                (n, a) if a < n => format!("{a} rule(s) drafted ({} already in the table). Check each against its quote, then confirm it.{notes}", n - a),
+                (_, a) => format!("{a} rule(s) drafted. Check each against its quote, then confirm it.{notes}"),
             };
         }
     }

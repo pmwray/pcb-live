@@ -833,11 +833,17 @@ Build in four waves (14.11), each with its own acceptance gate.
   - A miss is a `DrcKind::PartRule` marker, which counts as a warning. It names the pad, the rule and its page, for example `U201.7 (+3V3): 0 of 1 100nF caps per VCC pin within 5 mm; nearest at 18.3 mm (p. 13)`.
 - **Reading a datasheet.**
   1. Drop a PDF on a selected part. pdf.js extracts its text with page numbers, in the browser.
-  2. Code splits the text into sections by headings and pages.
+  2. Code splits the text into sections by headings and pages. Supply names whose subscript the PDF set apart are joined up: `V DD /V SS` reads `VDD /VSS`, and `V DDIOx` reads `VDDIOx`. A lone `V` that follows a number is a unit and stays (`3.3 V DC`).
   3. Sections are ranked by keywords (VDD, decoupling, bypass, 100 nF, recommended operating, strapping, boot, layout), and by meaning with a small embedding model run with Transformers.js (`embed`, downloaded on first use, about 25–100 MB).
   4. The extracted text and its index are kept in browser storage per part number.
   5. From the top sections, up to 12 sentences that read like rules (a value with a unit near a supply or strap word) go to the model, **one short request per sentence**. Pages are the PDF's own page numbers.
      - Long prompts back to back reset some GPUs, and the small model drafts one sentence far better than a page.
+     - **The board's names.** Before the model reads a sentence, each supply name in it is written the way the part names it on the board (`draft::for_part`):
+       - a pin with that name, spelt as the board spells it;
+       - for a placeholder (`VDDIOx`), the pins it stands for (`VDDIO2`), or `VDDIO1/VDDIO2` when there are several; numbered pins (`VDD_1`, `VDD2` for `VDD`) likewise;
+       - with no such pin, a supply net with that name or with it as a word (`+3V3_VDDA` for `VDDA`).
+
+       The prompt lists the part's supply pins, or its supply nets when its pins have no names. When drafting ends, the status says which names were read as which. The rule's quote stays the datasheet's own sentence.
   6. The model gives up to two rules per sentence, and code checks each before it is kept:
      - the rail must be a pin or net name on the part, and not ground;
      - every capacitance must appear in the sentence (a unit slip such as 4.7 nF for 4.7 µF takes the sentence's value);

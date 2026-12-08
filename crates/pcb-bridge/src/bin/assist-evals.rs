@@ -310,7 +310,8 @@ fn draft_cases(board: &pcb_core::BoardSnapshot, dir: &Path) -> Res<Vec<eval::Dra
             .collect();
         let value = if fp.value.trim().is_empty() { spec.reference.clone() } else { fp.value.trim().to_string() };
         let supply = draft::supply_pins(board, fp);
-        let calls = sentences.iter().map(|s| draft::sentence_messages(&format!("{value} ({})", spec.reference), &supply, s)).collect();
+        let nets = draft::supply_nets(board, fp);
+        let calls = sentences.iter().map(|s| draft::sentence_messages(&format!("{value} ({})", spec.reference), &supply, &nets, s)).collect();
         let schema = draft::sentence_schema();
         eprintln!(
             "{}: {} pages, {} sections, {} sentences; expected sources shown {}/{}",

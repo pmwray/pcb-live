@@ -75,6 +75,102 @@ pub fn supply_pins(board: &BoardSnapshot, fp: &Footprint) -> Vec<(String, Vec<St
     by.into_iter().collect()
 }
 
+/// The part's supply nets, by leaf name (after the last `/`): the rails
+/// its pads are on, ground left out.
+pub fn supply_nets(board: &BoardSnapshot, fp: &Footprint) -> Vec<String> {
+    let rails = rail_nets(board);
+    let mut out: Vec<String> = fp
+        .pads
+        .iter()
+        .filter(|p| rails.contains(&p.net_id))
+        .filter_map(|p| board.net_name(p.net_id))
+        .filter(|n| !crate::model::is_ground_net_name(n))
+        .map(|n| n.rsplit('/').next().unwrap_or(n).to_string())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A supply name as a datasheet writes it: capitals and digits (`VDD`,
+/// `VDDA`, `DVDD`, `VDDIO2`), perhaps ending in an `x` or `n` placeholder
+/// (`VDDIOx`), that reads as a supply pin. Ground names are not.
+fn datasheet_supply_name(w: &str) -> bool {
+    let stem = w.strip_suffix(['x', 'n']).unwrap_or(w);
+    stem.len() >= 3
+        && stem.starts_with(|c: char| c.is_ascii_uppercase())
+        && stem.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && is_power_pin_function(stem)
+        && !crate::model::is_ground_net_name(stem)
+}
+
+/// The board's name for a datasheet supply name, or `None` when the part
+/// has nothing that matches:
+/// - a pin with that name (any case), spelt as the board spells it;
+/// - for a placeholder (`VDDIOx`), the pins it stands for (`VDDIO2`), as
+///   `VDDIO1/VDDIO2` when there are several;
+/// - numbered pins (`VDD1`, `VDD_2` for `VDD`), likewise;
+/// - else a supply net with that name, or with it as a word
+///   (`+3V3_VDDA` for `VDDA`).
+pub fn board_name(name: &str, pins: &[String], nets: &[String]) -> Option<String> {
+    let u = name.to_ascii_uppercase();
+    if let Some(p) = pins.iter().find(|p| p.eq_ignore_ascii_case(name)) {
+        return Some(p.clone());
+    }
+    let numbered = |stem: &str, p: &str| {
+        let pu = p.to_ascii_uppercase();
+        pu.strip_prefix(stem).is_some_and(|rest| {
+            let rest = rest.strip_prefix('_').unwrap_or(rest);
+            !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())
+        })
+    };
+    let stem = match name.strip_suffix(['x', 'n']) {
+        Some(s) if s.len() >= 3 => s.to_ascii_uppercase(),
+        _ => u.clone(),
+    };
+    let several: Vec<&str> = pins.iter().filter(|p| numbered(&stem, p)).map(String::as_str).collect();
+    if !several.is_empty() {
+        return Some(several.join("/"));
+    }
+    nets.iter()
+        .find(|n| n.eq_ignore_ascii_case(name) || n.to_ascii_uppercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == u))
+        .cloned()
+}
+
+/// A sentence as the model reads it: each datasheet supply name the part
+/// has under another name ([`board_name`]) is written as the board names
+/// it. The pairs say what was changed. The rule's quote stays the
+/// datasheet's own sentence.
+pub fn for_part(text: &str, pins: &[String], nets: &[String]) -> (String, Vec<(String, String)>) {
+    let mut out = String::with_capacity(text.len());
+    let mut changed: Vec<(String, String)> = Vec::new();
+    let mut word = String::new();
+    let mut flush = |word: &mut String, out: &mut String| {
+        if !word.is_empty() {
+            match board_name(word, pins, nets).filter(|b| datasheet_supply_name(word) && b != word) {
+                Some(b) => {
+                    if !changed.iter().any(|(d, _)| d == word) {
+                        changed.push((word.clone(), b.clone()));
+                    }
+                    out.push_str(&b);
+                }
+                None => out.push_str(word),
+            }
+            word.clear();
+        }
+    };
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            word.push(ch);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(ch);
+        }
+    }
+    flush(&mut word, &mut out);
+    (out, changed)
+}
+
 const SYSTEM: &str = "You read datasheets for someone laying out a printed circuit board. \
 You turn a layout requirement a datasheet sentence states into rules that code checks. \
 Write only what the sentence states.";
@@ -93,20 +189,26 @@ Examples, from other parts:
 "VDDA must be between 1.7 V and 3.6 V." -> {"rules": [{"kind": "rail_voltage", "rail": "VDDA", "min_v": 1.7, "max_v": 3.6}]}
 "The device has 32 GPIO pins." -> {"rules": []}"#;
 
-/// The prompt for one sentence: the part, its supply pins, the sentence.
-pub fn sentence_messages(part: &str, supply: &[(String, Vec<String>)], sentence: &Sentence) -> Vec<ChatMessage> {
-    let pins = if supply.is_empty() {
-        "The board gives no supply pin names for it.".to_string()
-    } else {
-        let list: Vec<String> = supply
-            .iter()
-            .map(|(n, pads)| if pads.len() == 1 { format!("{n} (pin {})", pads[0]) } else { format!("{n} ({} pins)", pads.len()) })
-            .collect();
-        format!("Its supply pins on the board: {}.", list.join(", "))
+/// The prompt for one sentence: the part, its supply pins (or, with no
+/// pin names, its supply nets), the sentence with its supply names as
+/// the board names them ([`for_part`]).
+pub fn sentence_messages(part: &str, supply: &[(String, Vec<String>)], nets: &[String], sentence: &Sentence) -> Vec<ChatMessage> {
+    let (pins, name_by) = match (supply.is_empty(), nets.is_empty()) {
+        (false, _) => {
+            let list: Vec<String> = supply
+                .iter()
+                .map(|(n, pads)| if pads.len() == 1 { format!("{n} (pin {})", pads[0]) } else { format!("{n} ({} pins)", pads.len()) })
+                .collect();
+            (format!("Its supply pins on the board: {}.", list.join(", ")), "the supply pin names")
+        }
+        (true, false) => (format!("The board gives no supply pin names for it; its supply nets: {}.", nets.join(", ")), "the supply net names"),
+        (true, true) => ("The board gives no supply pin names for it.".to_string(), "the names the sentence uses"),
     };
+    let pin_names: Vec<String> = supply.iter().map(|(n, _)| n.clone()).collect();
+    let (text, _) = for_part(&sentence.text, &pin_names, nets);
     let user = format!(
-        "Part: {part}. {pins}\n\n{KIND_HELP}\n\nThe datasheet sentence (page {}):\n\"{}\"\n\nWrite the rules this sentence states, as JSON {{\"rules\": [...]}}, at most {SENTENCE_RULES_MAX}. Name rails by the supply pin names. Write {{\"rules\": []}} if it states none.",
-        sentence.page, sentence.text
+        "Part: {part}. {pins}\n\n{KIND_HELP}\n\nThe datasheet sentence (page {}):\n\"{text}\"\n\nWrite the rules this sentence states, as JSON {{\"rules\": [...]}}, at most {SENTENCE_RULES_MAX}. Name rails by {name_by}. Write {{\"rules\": []}} if it states none.",
+        sentence.page
     );
     vec![ChatMessage::system(SYSTEM), ChatMessage::user(user)]
 }
@@ -414,10 +516,37 @@ mod tests {
     #[test]
     fn the_prompt_lists_supply_pins_and_the_sentence() {
         let s = sentence(402, "A 4.7F capacitor should be connected between VREG_VIN and ground.");
-        let m = sentence_messages("RP2350A", &[("DVDD".into(), vec!["10".into(), "32".into()]), ("ADC_AVDD".into(), vec!["59".into()])], &s);
+        let m = sentence_messages("RP2350A", &[("DVDD".into(), vec!["10".into(), "32".into()]), ("ADC_AVDD".into(), vec!["59".into()])], &[], &s);
         let u = &m[1].content;
         assert!(u.contains("DVDD (2 pins), ADC_AVDD (pin 59)"), "{u}");
         assert!(u.contains("(page 402):\n\"A 4.7F capacitor"));
         assert_eq!(sentence_schema()["properties"]["rules"]["maxItems"], 2);
+    }
+
+    #[test]
+    fn datasheet_supply_names_become_the_boards() {
+        let pins: Vec<String> = ["VDD", "VDDA", "VDDIO2"].iter().map(|s| s.to_string()).collect();
+        let none: Vec<String> = Vec::new();
+        // Same name: unchanged. A placeholder: the pin it stands for.
+        let (t, c) = for_part("Each pair (VDD /VSS , VDDA /VSSA etc.) must be decoupled.", &pins, &none);
+        assert_eq!((t.as_str(), c.len()), ("Each pair (VDD /VSS , VDDA /VSSA etc.) must be decoupled.", 0));
+        let (t, c) = for_part("Above VDDIOx + 0.3 V the pull-ups must be off.", &pins, &none);
+        assert_eq!(t, "Above VDDIO2 + 0.3 V the pull-ups must be off.");
+        assert_eq!(c, vec![("VDDIOx".to_string(), "VDDIO2".to_string())]);
+        // Case, numbered pins, nets when the pins have no names.
+        assert_eq!(board_name("VDD", &["Vdd".into()], &none).as_deref(), Some("Vdd"));
+        assert_eq!(board_name("VDD", &["VDD_1".into(), "VDD2".into(), "VDDA".into()], &none).as_deref(), Some("VDD_1/VDD2"));
+        let nets: Vec<String> = ["+3V3".into(), "+3V3_VDDA".into()].to_vec();
+        assert_eq!(board_name("VDDA", &[], &nets).as_deref(), Some("+3V3_VDDA"));
+        assert_eq!(board_name("VDD", &[], &nets), None);
+        let (t, _) = for_part("Decouple VDDA with 10 nF + 1 µF; VDD needs 100 nF.", &[], &nets);
+        assert_eq!(t, "Decouple +3V3_VDDA with 10 nF + 1 µF; VDD needs 100 nF.");
+        // The prompt reads the adjusted sentence and names the nets; numbers stay.
+        let s = sentence(70, "The 10 nF capacitor on VDDA should be placed as close as possible to the chip.");
+        let u = &sentence_messages("STM32F030", &[], &nets, &s)[1].content;
+        assert!(u.contains("supply nets: +3V3, +3V3_VDDA") && u.contains("on +3V3_VDDA should") && u.contains("by the supply net names"), "{u}");
+        let names: Vec<String> = vec!["+3V3_VDDA".into()];
+        let r = read_sentence(r#"{"rules":[{"kind":"caps_per_pin","rail":"+3V3_VDDA","value":"10nF"}]}"#, &s, &names).unwrap();
+        assert_eq!(r[0].quote, s.text, "the quote is the datasheet's own sentence");
     }
 }
