@@ -221,8 +221,8 @@ impl ViewerState {
         }
     }
 
-    /// Add rules to the table `key`, leaving out rules it has; how many
-    /// were added.
+    /// Add rules to the table `key` ([`draft::merge`]); how many were added
+    /// or made more exact.
     fn merge_rules(&mut self, key: &str, source: Option<String>, rules: Vec<PartRule>) -> usize {
         let tables = self.part_rules_mut();
         let i = match tables.iter().position(|t| t.reference_or_value.eq_ignore_ascii_case(key)) {
@@ -236,14 +236,9 @@ impl ViewerState {
         if t.source.is_none() {
             t.source = source;
         }
-        let mut n = 0;
-        for r in rules {
-            if !t.rules.iter().any(|x| x.kind == r.kind) {
-                t.rules.push(r);
-                n += 1;
-            }
-        }
-        n
+        // A rule the table covers is left out; one that covers unconfirmed
+        // rows replaces them (confirmed rows are the user's and stay).
+        draft::merge(&mut t.rules, rules)
     }
 
     /// Ask for a datasheet for `reference`, or for a sidecar file.
@@ -565,15 +560,22 @@ impl ViewerState {
                 let board = &self.history.head().board;
                 let (names, supply) = self.draft_part().map(|fp| (draft::part_names(board, &fp), draft::supply_names(board, &fp))).unwrap_or_default();
                 if let Some(d) = self.tables.draft.as_mut() {
-                    // An unreadable reply drafts nothing from that sentence.
-                    let rules = draft::read_sentence(json, &d.sentences[d.next], &names, &supply).unwrap_or_default();
+                    // Code's rules from the sentence first; the model's (none
+                    // from an unreadable reply) add to them or make them exact.
+                    let s = &d.sentences[d.next];
+                    let mut rules = draft::text_rules(s, &names, &supply);
+                    rules.extend(draft::read_sentence(json, s, &names, &supply).unwrap_or_default());
                     draft::merge(&mut d.drafted, rules);
                     d.next += 1;
                 }
                 self.run_draft();
             }
             (ModelResponse::Error { request_id: Some(request_id), .. }, DraftStage::Drafting(id)) if *request_id == id => {
+                let board = &self.history.head().board;
+                let (names, supply) = self.draft_part().map(|fp| (draft::part_names(board, &fp), draft::supply_names(board, &fp))).unwrap_or_default();
                 if let Some(d) = self.tables.draft.as_mut() {
+                    let rules = draft::text_rules(&d.sentences[d.next], &names, &supply);
+                    draft::merge(&mut d.drafted, rules);
                     d.errors += 1;
                     d.next += 1;
                 }

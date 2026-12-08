@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::dist;
 use crate::model::{is_ground_net_name, is_power_net_name, BoardSnapshot, Footprint, NetId, Pad};
-use crate::placement::{decoupling_caps, rail_nets, DecouplingConfig};
+use crate::placement::{rail_nets, DecouplingConfig};
 
 /// The sidecar file's current version.
 pub const SIDECAR_VERSION: u32 = 1;
@@ -394,6 +394,23 @@ pub struct PartRuleMiss {
     pub required_mm: f64,
 }
 
+/// Every two-pad capacitor (`C<digit>` reference) with one pad on ground,
+/// and its other pad: decoupling caps on rails, and caps on signal pins
+/// (NRST's 100 nF), which Section 13 doesn't count as decoupling.
+fn ground_caps(board: &BoardSnapshot) -> Vec<(&Footprint, &Pad)> {
+    let ground = |n: NetId| n != 0 && board.net_name(n).is_some_and(is_ground_net_name);
+    board
+        .footprints
+        .values()
+        .filter(|f| f.pads.len() == 2 && f.reference.starts_with('C') && f.reference[1..].starts_with(|c: char| c.is_ascii_digit()))
+        .filter_map(|f| match (ground(f.pads[0].net_id), ground(f.pads[1].net_id)) {
+            (true, false) if f.pads[1].net_id != 0 => Some((f, &f.pads[1])),
+            (false, true) if f.pads[0].net_id != 0 => Some((f, &f.pads[0])),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The tables that apply to `fp`.
 pub fn tables_for<'a>(tables: &'a [PartRules], fp: &'a Footprint) -> impl Iterator<Item = &'a PartRules> + 'a {
     tables.iter().filter(move |t| t.applies_to(fp))
@@ -405,7 +422,7 @@ pub fn check_part_rules(board: &BoardSnapshot, tables: &[PartRules], cfg: &Decou
         return Vec::new();
     }
     let caps: Vec<(&Footprint, &Pad, Option<f64>)> =
-        decoupling_caps(board).into_iter().map(|(f, p)| (f, p, parse_capacitance(&f.value))).collect();
+        ground_caps(board).into_iter().map(|(f, p)| (f, p, parse_capacitance(&f.value))).collect();
     let mut out = Vec::new();
     for fp in board.footprints.values() {
         for t in tables_for(tables, fp) {

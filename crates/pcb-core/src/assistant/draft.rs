@@ -376,18 +376,35 @@ pub fn supply_names(board: &BoardSnapshot, fp: &Footprint) -> Vec<String> {
     out
 }
 
+/// The words of a text that may name a pin or net: letters, digits and
+/// `_+-/`, with two capitals or more (`NRST`, `VDDA`, `+3V3`), so prose
+/// (`resets`) is left out.
+fn pin_words(text: &str) -> Vec<&str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || "_+-".contains(c)))
+        .map(|w| w.trim_matches(['-', '+']).trim_end_matches('-'))
+        .filter(|w| w.chars().filter(|c| c.is_ascii_uppercase()).count() >= 2)
+        .collect()
+}
+
+/// Whether a sentence names `name` as a word, case aside.
+fn mentions(sentence: &str, name: &str) -> bool {
+    pin_words(sentence).iter().any(|w| w.eq_ignore_ascii_case(name))
+}
+
 /// One rule from the model's JSON, checked against its sentence and the
 /// part's names (`names` empty: any name). A cap or voltage rule's rail
-/// must be one of `supply` ([`supply_names`]; empty: any of `names`); a
-/// strap may name any pin. `None` when it lacks what its kind needs,
-/// names nothing on the part, or states a number the sentence doesn't. A capacitance decides the kind: under 1 µF a cap per pin,
-/// else a bulk cap (unless the model said per pin); voltages make a rail
-/// voltage.
+/// must be one of `supply` ([`supply_names`]; empty: any of `names`), or
+/// a pin or net of the part that the sentence itself names (NRST's cap),
+/// so a pin the model made up is dropped; a strap may name any pin.
+/// `None` when it lacks what its kind needs, names nothing on the part,
+/// or states a number the sentence doesn't. A capacitance decides the
+/// kind: under 1 µF a cap per pin, else a bulk cap (unless the model said
+/// per pin); voltages make a rail voltage.
 fn rule_of(it: &Value, sentence: &str, names: &[String], supply: &[String]) -> Option<PartRuleKind> {
     use crate::part_rules::glob_match;
     let on_part = |n: &str| !crate::model::is_ground_net_name(n) && (names.is_empty() || names.iter().any(|x| glob_match(n, x)));
     let on_supply = |n: &str| if supply.is_empty() { on_part(n) } else { !crate::model::is_ground_net_name(n) && supply.iter().any(|x| glob_match(n, x)) };
-    let rail = text_of(it, "rail").filter(|r| on_supply(r));
+    let rail = text_of(it, "rail").filter(|r| on_supply(r) || (on_part(r) && mentions(sentence, r)));
     let max_mm = num_of(it, "max_mm").filter(|m| *m > 0.0 && numbers_in(sentence).iter().any(|n| (n - m).abs() < 1e-9));
     let kind = text_of(it, "kind")?;
     let value = text_of(it, "value");
@@ -454,23 +471,99 @@ pub fn read_sentence(reply: &str, sentence: &Sentence, names: &[String], supply:
         _ => return None,
     };
     let mut out: Vec<PartRule> = Vec::new();
-    for kind in items.iter().filter_map(|it| rule_of(it, &sentence.text, names, supply)) {
-        if !out.iter().any(|r| r.kind == kind) && out.len() < SENTENCE_RULES_MAX {
-            out.push(PartRule { kind, quote: sentence.text.clone(), page: sentence.page, confirmed: false });
-        }
+    for kind in items.iter().filter_map(|it| rule_of(it, &sentence.text, names, supply)).take(SENTENCE_RULES_MAX) {
+        merge(&mut out, vec![PartRule { kind, quote: sentence.text.clone(), page: sentence.page, confirmed: false }]);
     }
     Some(out)
 }
 
-/// Add `new` rules to `rules`, leaving out kinds already there; how many
-/// were added.
+/// Whether a sentence is about capacitors: decoupling, a capacitor, a
+/// bypass cap.
+fn cap_sentence(text: &str) -> bool {
+    let l = text.to_lowercase();
+    l.contains("decoupl") || l.contains("capacitor") || l.contains("bypass cap")
+}
+
+/// The cap rules a sentence states by itself, read by code: a sentence
+/// about capacitors ([`cap_sentence`]) gives a cap per pin for each pin
+/// or net of the part it names (up to four; `VDD`, `VDDA`, `NRST`; ground
+/// left out), supply or signal, so drafting doesn't hang on the model
+/// picking each one. Its supply names are read as the board names them
+/// ([`for_part`]). The value is the sentence's when it names one pin and
+/// one capacitance (1 µF or more: a bulk cap); else none, for the
+/// model's rules or a person to fill in.
+pub fn text_rules(sentence: &Sentence, names: &[String], supply: &[String]) -> Vec<PartRule> {
+    if !cap_sentence(&sentence.text) {
+        return Vec::new();
+    }
+    let (text, _) = for_part(&sentence.text, supply, supply);
+    let on_part = |w: &str| {
+        !crate::model::is_ground_net_name(w)
+            && !w.to_ascii_uppercase().starts_with("VSS")
+            && supply.iter().chain(names).find(|n| n.eq_ignore_ascii_case(w)).is_some()
+    };
+    let mut pins: Vec<String> = Vec::new();
+    for w in pin_words(&text) {
+        let w = supply.iter().chain(names).find(|n| n.eq_ignore_ascii_case(w)).cloned().unwrap_or_else(|| w.to_string());
+        if on_part(&w) && !pins.contains(&w) && pins.len() < 4 {
+            pins.push(w);
+        }
+    }
+    let mut caps: Vec<f64> = caps_in(&text).into_iter().map(|(f, _)| f).collect();
+    caps.dedup_by(|a, b| (*a / *b - 1.0).abs() < 0.01);
+    let one = (pins.len() == 1 && caps.len() == 1).then(|| caps[0]);
+    pins.into_iter()
+        .map(|rail_glob| {
+            let kind = match one {
+                Some(f) if f >= 1e-6 * 0.999 => PartRuleKind::BulkCap { rail_glob, min_uf: (f * 1e6 * 1000.0).round() / 1000.0, max_mm: None },
+                f => PartRuleKind::CapsPerRailPin { rail_glob, min_count: 1, value: f.map(cap_text), max_mm: None },
+            };
+            PartRule { kind, quote: sentence.text.clone(), page: sentence.page, confirmed: false }
+        })
+        .collect()
+}
+
+/// Whether rule `a` says all that `b` says: the same kind on the same rail
+/// or pin, and each of `b`'s details either unset or `a`'s. A cap per VDDA
+/// pin of 10 nF covers a cap per VDDA pin.
+pub fn covers(a: &PartRuleKind, b: &PartRuleKind) -> bool {
+    use PartRuleKind::*;
+    let opt = |x: &Option<String>, y: &Option<String>| y.is_none() || x == y;
+    let mm = |x: &Option<f64>, y: &Option<f64>| y.is_none() || x == y;
+    let same = |x: &str, y: &str| x.eq_ignore_ascii_case(y);
+    match (a, b) {
+        (CapsPerRailPin { rail_glob: r1, min_count: c1, value: v1, max_mm: m1 }, CapsPerRailPin { rail_glob: r2, min_count: c2, value: v2, max_mm: m2 }) => {
+            same(r1, r2) && c1 >= c2 && opt(v1, v2) && mm(m1, m2)
+        }
+        (BulkCap { rail_glob: r1, min_uf: u1, max_mm: m1 }, BulkCap { rail_glob: r2, min_uf: u2, max_mm: m2 }) => same(r1, r2) && u1 == u2 && mm(m1, m2),
+        // A cap of a stated value covers a cap per pin with none.
+        (BulkCap { rail_glob: r1, .. }, CapsPerRailPin { rail_glob: r2, min_count: 1, value: None, max_mm: None }) => same(r1, r2),
+        _ => a == b,
+    }
+}
+
+/// Add `new` rules to `rules`: one that an earlier rule covers
+/// ([`covers`]) is left out, and one that covers earlier unconfirmed rules
+/// takes the first one's place (dropping the rest), so a 10 nF cap per
+/// VDDA pin replaces a bare cap per VDDA pin. How many rules were added
+/// or made more exact.
 pub fn merge(rules: &mut Vec<PartRule>, new: Vec<PartRule>) -> usize {
     let mut n = 0;
     for r in new {
-        if !rules.iter().any(|x| x.kind == r.kind) {
-            rules.push(r);
-            n += 1;
+        if rules.iter().any(|x| covers(&x.kind, &r.kind)) {
+            continue;
         }
+        let covered: Vec<usize> = rules.iter().enumerate().filter(|(_, x)| !x.confirmed && covers(&r.kind, &x.kind)).map(|(i, _)| i).collect();
+        match covered.first() {
+            Some(&i) => {
+                for &j in covered[1..].iter().rev() {
+                    rules.remove(j);
+                }
+                rules[i] = r;
+            }
+            None => rules.push(r),
+        }
+        n += 1;
     }
     n
 }
@@ -584,7 +677,7 @@ mod tests {
     fn stm32() -> (BoardSnapshot, Footprint) {
         use crate::model::{LayerId, Pad, PadShape};
         let mut b = BoardSnapshot::default();
-        for (id, n) in [(1, "GND"), (2, "+3V3"), (3, "+3V3A"), (4, "Net-(U1-PA7)")] {
+        for (id, n) in [(1, "GND"), (2, "+3V3"), (3, "+3V3A"), (4, "Net-(U1-PA7)"), (5, "Net-(U1-NRST)")] {
             b.nets.insert(id, n.into());
         }
         let pad = |r: &str, n: &str, net: u32, name: &str| Pad {
@@ -613,12 +706,13 @@ mod tests {
             locked: false,
             group: None,
         };
-        let nets = [(1, 2), (24, 2), (48, 2), (9, 3), (8, 1), (23, 1), (47, 1), (17, 4)];
+        let nets = [(1, 2), (24, 2), (48, 2), (9, 3), (8, 1), (23, 1), (47, 1), (17, 4), (7, 5)];
         let board_pads: Vec<Pad> = (1..=48).map(|n| pad("U1", &n.to_string(), nets.iter().find(|x| x.0 == n).map_or(0, |x| x.1), "")).collect();
         b.footprints.insert("U1".into(), part("U1", board_pads));
         b.footprints.insert("C1".into(), part("C1", vec![pad("C1", "1", 4, ""), pad("C1", "2", 1, "")]));
         b.footprints.insert("C2".into(), part("C2", vec![pad("C2", "1", 3, ""), pad("C2", "2", 1, "")]));
-        let names: BTreeMap<String, String> = [("1", "VDD"), ("24", "VDD"), ("48", "VDD"), ("9", "VDDA"), ("8", "VSSA"), ("23", "VSS"), ("47", "VSS"), ("17", "PA7")]
+        b.footprints.insert("C3".into(), part("C3", vec![pad("C3", "1", 5, ""), pad("C3", "2", 1, "")]));
+        let names: BTreeMap<String, String> = [("1", "VDD"), ("24", "VDD"), ("48", "VDD"), ("9", "VDDA"), ("8", "VSSA"), ("23", "VSS"), ("47", "VSS"), ("17", "PA7"), ("7", "NRST")]
             .iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect();
@@ -644,5 +738,41 @@ mod tests {
         assert_eq!(kinds, vec![PartRuleKind::CapsPerRailPin { rail_glob: "VDD".into(), min_count: 1, value: None, max_mm: None }]);
         let strap = read_sentence(r#"{"rules":[{"kind":"strap_pin","pin":"PA7","level":"low"}]}"#, &sentence(1, "PA7 must be pulled low."), &names, &rails).unwrap();
         assert_eq!(strap.len(), 1);
+    }
+
+    #[test]
+    fn the_stm32_sentences_draft_vdd_vdda_and_nrst_once_each() {
+        let (b, fp) = stm32();
+        let (names, supply) = (part_names(&b, &fp), supply_names(&b, &fp));
+        let s1 = sentence(42, "Figure 13. Power supply scheme Caution: Each power supply pair (VDD /VSS , VDDA /VSSA etc.) must be decoupled with filtering ceramic capacitors as shown above.");
+        let s3 = sentence(67, "DS9773 Rev 5 67/93 STM32F030x4/x6/x8/xC Electrical characteristics 75 Figure 22. Recommended NRST pin protection 1. The external capacitor protects the device against parasitic resets.");
+        let s6 = sentence(70, "The 10 nF capacitor should be ceramic (good quality) and it should be placed as close as possible to the chip.");
+        let s7 = sentence(62, "3. To sustain a voltage higher than VDDIOx + 0.3 V, the internal pull-up/pull-down resistors must be disabled.");
+        // Code alone: [1] names VDD and VDDA (VSS and VSSA are ground), [3] NRST.
+        let kinds = |rules: &[PartRule]| rules.iter().map(|r| r.kind.clone()).collect::<Vec<_>>();
+        let cap = |rail: &str, value: Option<&str>| PartRuleKind::CapsPerRailPin { rail_glob: rail.into(), min_count: 1, value: value.map(Into::into), max_mm: None };
+        assert_eq!(kinds(&text_rules(&s1, &names, &supply)), vec![cap("VDD", None), cap("VDDA", None)]);
+        assert_eq!(kinds(&text_rules(&s3, &names, &supply)), vec![cap("NRST", None)]);
+        assert!(text_rules(&s6, &names, &supply).is_empty(), "names no pin");
+        assert!(text_rules(&s7, &names, &supply).is_empty(), "not about caps");
+        // The draft as the viewer runs it, with the model's replies from
+        // the hosted run: VDDA bare from [1] (and a made-up PA7), 10 nF VDDA
+        // from [6]. NRST may be named because [3] names it.
+        let mut all = Vec::new();
+        for (s, reply) in [
+            (&s1, r#"{"rules":[{"kind":"caps_per_pin","rail":"VDDA"},{"kind":"caps_per_pin","rail":"PA7"}]}"#),
+            (&s3, r#"{"rules":[{"kind":"caps_per_pin","rail":"NRST","value":"100nF"}]}"#),
+            (&s6, r#"{"rules":[{"kind":"caps_per_pin","rail":"VDDA","value":"10nF"}]}"#),
+        ] {
+            let mut new = text_rules(s, &names, &supply);
+            new.extend(read_sentence(reply, s, &names, &supply).unwrap());
+            merge(&mut all, new);
+        }
+        assert_eq!(kinds(&all), vec![cap("VDD", None), cap("VDDA", Some("10nF")), cap("NRST", None)], "100 nF isn't in [3], so NRST stays bare");
+        assert_eq!(all[1].page, 70, "the exact rule brings its own quote");
+        // A confirmed rule is not replaced.
+        let mut kept = vec![PartRule { confirmed: true, ..text_rules(&s1, &names, &supply)[1].clone() }];
+        assert_eq!(merge(&mut kept, read_sentence(r#"{"rules":[{"kind":"caps_per_pin","rail":"VDDA","value":"10nF"}]}"#, &s6, &names, &supply).unwrap()), 1);
+        assert_eq!(kept.len(), 2);
     }
 }
