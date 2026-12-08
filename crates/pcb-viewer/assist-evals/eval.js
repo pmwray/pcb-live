@@ -1,6 +1,8 @@
 // The eval page (SPEC 14.10): runs each model over cases.json as the
-// viewer would (Decide, then Write with the chosen buttons) and posts the
-// raw replies to run.mjs, which saves them for `assist-evals score`.
+// viewer would (the template's buttons, then Write) and posts the raw
+// replies to run.mjs, which saves them for `assist-evals score`. With
+// `?decide=model` the model picks the buttons first (Decide), to measure
+// whether a model chooses well enough to be given the choice (14.1).
 //
 // Scoring is not done here: the Rust scorer checks each decision again,
 // as the viewer does.
@@ -10,6 +12,10 @@ import * as webllm from "https://esm.run/@mlc-ai/web-llm@0.2";
 const params = new URLSearchParams(location.search);
 const limit = Number(params.get("limit") || 0);
 const only = params.get("only") || "";
+// Skip the cases a model's results file already holds (after a crash, say).
+const resume = params.has("resume");
+const slug = (s) => s.replace(/[^A-Za-z0-9.-]/g, "_");
+const modelDecides = params.get("decide") === "model";
 
 // WebLLM sometimes frees its JSON grammar object and the engine stops
 // working ("already deleted", "disposed"); reloading the model fixes it.
@@ -66,9 +72,14 @@ async function runCase(engine, c) {
   const r = { id: c.id, decision: "", text: "", decide_ms: 0, write_ms: 0, tokens: 0 };
   try {
     let t = performance.now();
-    const d = await decide(engine, c.decide, c.schema);
-    r.decision = d.json;
-    r.decide_mode = d.mode;
+    if (modelDecides) {
+      const d = await decide(engine, c.decide, c.schema);
+      r.decision = d.json;
+      r.decide_mode = d.mode;
+    } else {
+      r.decision = JSON.stringify({ ids: c.template.action_ids });
+      r.decide_mode = "code";
+    }
     r.decide_ms = performance.now() - t;
     // As the viewer: an unreadable or empty pick writes about the
     // template's buttons (the scorer still scores the pick itself).
@@ -139,8 +150,18 @@ async function main() {
     }
     const load_ms = performance.now() - t;
     log(`   loaded in ${(load_ms / 1000).toFixed(1)} s`);
-    const replies = [];
+    let done = new Set();
+    if (resume) {
+      const saved = await fetch(`results/${slug(model)}.json`);
+      if (saved.ok) done = new Set((await saved.json()).replies.map((r) => r.id));
+      log(`   resuming: ${done.size} cases already saved`);
+    }
+    // Each reply is saved as it comes (the server merges by case), so a
+    // GPU reset part way through keeps what was done; --resume carries on.
+    const save = (replies) =>
+      fetch("/result", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model, load_ms, replies }) });
     for (const [i, c] of cases.entries()) {
+      if (done.has(c.id)) continue;
       let r = await runCase(engine, c);
       if (r.error && broken(r.error)) {
         // A reload doesn't clear it: start a fresh engine (from the cache).
@@ -151,10 +172,9 @@ async function main() {
         engine = await webllm.CreateMLCEngine(model);
         r = await runCase(engine, c);
       }
-      replies.push(r);
+      await save([r]);
       log(`   ${i + 1}/${cases.length} ${c.id} ${r.error ? "ERROR " + r.error : `${r.decision} ${((r.decide_ms + r.write_ms) / 1000).toFixed(1)} s`}`);
     }
-    await fetch("/result", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model, load_ms, replies }) });
     await engine.unload();
   }
   await fetch("/done", { method: "POST", body: "ok" });

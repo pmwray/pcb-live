@@ -61,11 +61,11 @@ pub fn eval_report() -> Option<&'static pcb_core::assistant::eval::EvalReport> {
     REPORT.get_or_init(|| serde_json::from_str(include_str!("../assist-evals/assistant-evals.json")).ok()).as_ref()
 }
 
-/// One line of scores: buttons chosen well, per feature.
+/// One line of scores: the share of expected names mentioned, per feature.
 pub fn score_line(s: &pcb_core::assistant::eval::ModelScores) -> String {
     let parts: Vec<String> = ["drc", "airwire", "part"]
         .iter()
-        .filter_map(|k| s.features.get(*k).map(|f| format!("{k} {:.0}%", f.action * 100.0)))
+        .filter_map(|k| s.features.get(*k).map(|f| format!("{k} {:.0}%", f.names * 100.0)))
         .collect();
     parts.join(" · ")
 }

@@ -28,14 +28,15 @@
       },
       "part": {
         "cases": 16,
-        "action": 1.0,
+        "action": 0.9583333333333333,
         "names": 0.90625,
         "invented": 0.0,
         "failed": 0
       }
     },
     "answer_ms": 0.0,
-    "unconstrained": 0
+    "unconstrained": 0,
+    "code_picked": 0
   },
   "models": [
     {
@@ -44,14 +45,14 @@
         "airwire": {
           "cases": 12,
           "action": 1.0,
-          "names": 0.75,
+          "names": 0.6458333333333334,
           "invented": 0.0,
           "failed": 0
         },
         "drc": {
           "cases": 16,
           "action": 1.0,
-          "names": 0.8072916666666666,
+          "names": 0.7708333333333333,
           "invented": 0.0,
           "failed": 0
         },
@@ -64,16 +65,17 @@
         },
         "part": {
           "cases": 16,
-          "action": 1.0,
-          "names": 0.9270833333333333,
-          "invented": 0.0,
+          "action": 0.9583333333333333,
+          "names": 0.9166666666666666,
+          "invented": 0.0625,
           "failed": 0
         }
       },
-      "load_ms": 2374.2999999523163,
-      "answer_ms": 22167.579545454544,
-      "tokens_per_s": 6.017171469948161,
-      "unconstrained": 0
+      "load_ms": 1881.1999999284744,
+      "answer_ms": 13608.797727281397,
+      "tokens_per_s": 5.723241923453441,
+      "unconstrained": 0,
+      "code_picked": 44
     }
   ]
 }

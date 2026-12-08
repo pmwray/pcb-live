@@ -305,6 +305,9 @@ fn print_report(r: &EvalReport) {
                 f.cases, f.action, f.names, f.invented, f.failed
             );
         }
+        if m.code_picked > 0 {
+            eprintln!("  buttons picked by code in {} cases, as in the viewer", m.code_picked);
+        }
         if m.unconstrained > 0 {
             eprintln!("  {} decisions made without the schema (the engine's grammar failed)", m.unconstrained);
         }

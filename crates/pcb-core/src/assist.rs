@@ -86,6 +86,20 @@ impl ActionCommand {
             c => c.is_looking(),
         }
     }
+
+    /// What the button does, for the model's menu: which buttons fix
+    /// something and which only look isn't in their labels.
+    pub fn effect(&self) -> &'static str {
+        match self {
+            c if c.is_looking() => "only looks",
+            ActionCommand::RouteConnection { .. } => "routes this connection, if there is room for it",
+            ActionCommand::MoveFootprint { .. } => "moves the part to a better place, its own parts with it",
+            ActionCommand::RerouteNets { .. } => "rips up and reroutes these tracks, to make room",
+            ActionCommand::RipUpNets { .. } => "removes these tracks",
+            ActionCommand::RefillZones => "refills the copper zones, which connects pads a zone should reach",
+            _ => "only looks",
+        }
+    }
 }
 
 /// One action button that code offers with a facts packet.

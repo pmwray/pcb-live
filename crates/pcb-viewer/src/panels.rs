@@ -478,16 +478,32 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
             })
             .collect();
         let mut clicked = None;
+        let mut explain = None;
         let picked = st.selected_drc.as_ref().map(|(m, _)| m.clone());
-        egui::ScrollArea::vertical().id_salt("drc-list").max_height(160.0).show_rows(ui, 16.0, rows.len(), |ui, range| {
+        egui::ScrollArea::vertical().id_salt("drc-list").max_height(160.0).show_rows(ui, 18.0, rows.len(), |ui, range| {
             for i in range {
                 let on = picked.as_ref() == Some(&markers[i]);
-                if ui.selectable_label(on, RichText::new(&rows[i]).monospace().size(11.0)).clicked() {
-                    clicked = Some(i);
-                }
+                ui.horizontal(|ui| {
+                    // Each row explains itself (SPEC 14.2).
+                    if ui.small_button("?").on_hover_text("Explain this marker").clicked() {
+                        explain = Some(i);
+                    }
+                    if ui.selectable_label(on, RichText::new(&rows[i]).monospace().size(11.0)).clicked() {
+                        clicked = Some(i);
+                    }
+                });
             }
         });
-        if let Some(i) = clicked {
+        if let Some(i) = explain {
+            let m = markers[i].clone();
+            if picked.as_ref() != Some(&m) {
+                let item = item_of(st, m.a);
+                st.select_item(item);
+                st.focus = Some(Focus { lo: [m.at[0] - 1.0, m.at[1] - 1.0], hi: [m.at[0] + 1.0, m.at[1] + 1.0], keep_zoom: true });
+                st.selected_drc = Some((m.clone(), time));
+            }
+            st.explain(ExplainTarget::Drc(m));
+        } else if let Some(i) = clicked {
             let m = &markers[i];
             if picked.as_ref() == Some(m) {
                 // A second click lets it go.
@@ -1188,7 +1204,7 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
         egui::Grid::new("assistant-models").num_columns(3).striped(true).show(ui, |ui| {
             ui.label(RichText::new("Model").strong());
             ui.label(RichText::new("Download").strong());
-            ui.label(RichText::new("Eval score").strong());
+            ui.label(RichText::new("Names right").strong());
             ui.end_row();
             for m in MODELS {
                 let on = st.assistant.model_id == m.id;
@@ -1196,14 +1212,16 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
                     st.assistant.choose(m.id);
                 }
                 ui.label(format!("{:.1} GB", f64::from(m.size_mb) / 1000.0));
-                // From the eval suite (14.10): buttons chosen well, per
-                // feature; hover for names and speed.
+                // From the eval suite (14.10): the share of the expected
+                // names each answer mentions, per feature (code picks the
+                // buttons); hover for the rest and speed.
                 match crate::assistant::eval_report().and_then(|r| r.model(m.id)) {
                     Some(sc) => {
                         let detail: Vec<String> = sc
                             .features
                             .iter()
                             .map(|(k, f)| format!("{k}: buttons {:.0}%, names {:.0}%, {:.1} made-up names per answer, {} failed", f.action * 100.0, f.names * 100.0, f.invented, f.failed))
+                            .chain((sc.code_picked > 0).then(|| "Buttons picked by code, as in the viewer".to_string()))
                             .chain(sc.answer_ms.map(|ms| format!("{:.1} s per answer on the eval machine", ms / 1000.0)))
                             .collect();
                         ui.label(crate::assistant::score_line(sc)).on_hover_text(detail.join("

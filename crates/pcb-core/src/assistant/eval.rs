@@ -91,7 +91,7 @@ pub struct Case {
 impl Case {
     pub fn new(id: String, feature: Feature, what: String, packet: Value, choices: Vec<Choice>, template: TemplateAnswer, expect: Expect) -> Self {
         Self {
-            decide: decide_messages(&what, &packet, &choices, MAX_ACTIONS, &template.action_ids),
+            decide: decide_messages(&what, &packet, &choices, MAX_ACTIONS),
             schema: decide_schema(&choices, MAX_ACTIONS),
             write: write_template(&what, &packet, &template.text),
             id,
@@ -151,7 +151,8 @@ pub fn expect_drc(f: &DrcFacts) -> Expect {
         .filter(|i| matches!(i.kind, ItemKind::Track | ItemKind::Via))
         .filter_map(|i| i.net.clone())
         .collect();
-    let looking = |id: &str| id == "centre" || id.starts_with("select_") || id.starts_with("highlight:");
+    // Highlighting a net only looks; it counts neither way.
+    let looking = |id: &str| id == "centre" || id.starts_with("select_");
     let mut names = Vec::new();
     for i in [&f.a, &f.b].into_iter().flatten() {
         item_names(i, &mut names);
@@ -196,7 +197,15 @@ pub fn expect_airwire(f: &AirwireFacts) -> Expect {
         })
         .filter(|id| menu.contains(&id.as_str()))
         .collect();
-    let best = if blocker_ids.is_empty() { ids(menu.iter().copied(), |id| id == "route" || id.starts_with("centre_")) } else { blocker_ids };
+    let ends: Vec<String> = [&f.from, &f.to]
+        .iter()
+        .filter_map(|e| e.pad.as_deref().and_then(|p| p.split_once('.')).map(|(r, _)| format!("select:{r}")))
+        .collect();
+    let good = ids(menu.iter().copied(), |id| {
+        blocker_ids.iter().any(|b| b == id) || ends.iter().any(|e| e == id) || id == "route" || id.starts_with("centre_")
+    });
+    let mut best = if blocker_ids.is_empty() { ids(menu.iter().copied(), |id| id == "route" || id.starts_with("centre_")) } else { blocker_ids };
+    dedup(&mut best);
     let mut names = vec![short(&f.net)];
     for e in [&f.from, &f.to] {
         if let Some((r, _)) = e.pad.as_deref().and_then(|p| p.split_once('.')) {
@@ -211,7 +220,7 @@ pub fn expect_airwire(f: &AirwireFacts) -> Expect {
         }
     }
     dedup(&mut names);
-    Expect { best, good: menu.iter().map(|s| s.to_string()).collect(), bad: Vec::new(), names, by: rules() }
+    Expect { best, good, bad: Vec::new(), names, by: rules() }
 }
 
 /// A part review: its worst problem first, decoupling before unrouted nets.
@@ -225,16 +234,17 @@ pub fn expect_part(f: &PartFacts) -> Expect {
     } else if !f.unrouted_nets.is_empty() {
         ids(menu.iter().copied(), |id| id.starts_with("route:") || f.unrouted_nets.iter().any(|n| id == format!("highlight:{n}")))
     } else {
-        vec![me.clone()]
+        // Nothing else wrong: the part itself, or what overlaps it.
+        let mut b = vec![me.clone()];
+        b.extend(f.overlaps.iter().map(|o| format!("select:{o}")).filter(|id| menu.contains(&id.as_str())));
+        b
     };
     let good = ids(menu.iter().copied(), |id| {
         best.iter().any(|b| b == id)
             || id == me
-            || id.starts_with("highlight:")
-            || id.starts_with("route:")
+            || f.unrouted_nets.iter().any(|n| id == format!("highlight:{n}") || id == format!("route:{n}"))
             || caps.iter().any(|c| id == format!("select:{c}") || id == format!("move:{c}"))
             || f.overlaps.iter().any(|o| id == format!("select:{o}"))
-            || f.unrouted_nets.iter().any(|n| id == format!("reroute:{n}"))
     });
     let mut names = vec![f.reference.clone()];
     names.extend(caps.into_iter().take(2));
@@ -327,6 +337,10 @@ pub struct ModelScores {
     /// rejected the model's tokens.
     #[serde(default)]
     pub unconstrained: usize,
+    /// Cases whose buttons code picked (the template's), as the viewer
+    /// does; the action score is then the templates' own.
+    #[serde(default)]
+    pub code_picked: usize,
 }
 
 /// `assistant-evals.json` (14.1, 14.10).
@@ -380,9 +394,10 @@ pub fn score_suite(board: &BoardSnapshot, suite: &Suite, model: &str, replies: &
             (k, FeatureScore { action: a / d, names: n / d, invented: i / d, ..f })
         })
         .collect();
-    let unconstrained = replies.values().filter(|r| r.decide_mode.as_deref().is_some_and(|m| m != "schema")).count();
+    let mode = |m: &str| replies.values().filter(|r| r.decide_mode.as_deref() == Some(m)).count();
     ModelScores {
-        unconstrained,
+        unconstrained: mode("free"),
+        code_picked: mode("code"),
         model: model.to_string(),
         features,
         load_ms: None,
@@ -442,7 +457,7 @@ mod tests {
     fn the_suite_scores_by_feature_and_missing_replies_fail() {
         let b = crate::demo::DemoBoardGenerator::new().board();
         let t = TemplateAnswer { text: "Look at U1.".into(), action_ids: s(&["select_a"]) };
-        let mut c = Case::new("drc-1".into(), Feature::Drc, "Explain.".into(), Value::Null, vec![Choice { id: "select_a".into(), label: "Select".into() }], t, expect());
+        let mut c = Case::new("drc-1".into(), Feature::Drc, "Explain.".into(), Value::Null, vec![Choice { id: "select_a".into(), label: "Select".into(), effect: String::new() }], t, expect());
         c.kicad = Some(KicadCheck::Reported);
         let mut c2 = c.clone();
         c2.id = "part-1".into();

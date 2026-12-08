@@ -710,8 +710,8 @@ Build in four waves (14.11), each with its own acceptance gate.
   - WebLLM is loaded from `esm.run`, pinned to `@mlc-ai/web-llm@0.2`.
   - The desktop viewer has no model link: every `Load` answers `Unavailable`, so Explain answers from templates there.
 - **Decisions are always constrained.** `Decide` uses WebLLM's JSON-schema output (`decide_schema`: `{"ids": [...]}`, each from `choices`, at most `max`), and code checks the reply again (`read_decision`): unknown and repeated IDs are dropped. An unreadable or empty decision falls back to the template's buttons. If the engine's grammar fails (WebLLM 0.2 sometimes rejects the model's own tokens, and its plain JSON mode then fails too), the decision is asked for again with no format; code still checks it the same way, so a button can't be made up. The eval suite counts these as `unconstrained`. A choice's probability is returned when the engine gives one.
-- **An Explain with the model loaded** sends `Decide` and, with the chosen buttons, `Write`; the answer streams in under the button. If the model fails, the template answer comes back, noting why. A new Explain, or closing the answer, cancels the request.
-- **The model list.** A short list in settings, defaulting to a 3–4B model (Qwen or Phi class, 4-bit, with tool calling, about 2 GB), plus a 1–1.5B model (about 1 GB) for weaker GPUs and tablets. Only one model is loaded at a time, and the choice is remembered. The list is `pcb_core::assistant::MODELS`: Qwen 2.5 3B (the default), Phi 3.5 mini and Qwen 2.5 1.5B, as WebLLM's prebuilt `q4f16_1` builds.
+- **An Explain with the model loaded** shows the template's buttons at once and sends `Write` with them; the answer streams in under the button. Code picks the buttons, not the model: on the eval suite the default model chose them worse than the templates' rules (DRC 0.51 against 1.00, airwires 0.60 against 1.00; it nearly always picked a select and a highlight, even where refilling the zones was the fix). `Decide` stays for asking the board (14.8), and the eval page's `--decide-model` measures whether a model has earned the choice. If the model fails, the template answer comes back, noting why. A new Explain, or closing the answer, cancels the request.
+- **The model list.** A short list in settings: a 1–1.5B model (about 1 GB), the default, plus 3–4B models (Qwen or Phi class, 4-bit, about 2 GB) for desktop GPUs. The default was a 3–4B model until the eval suite ran: Qwen 2.5 3B gave gibberish on a GPU with a 256 MB storage-buffer limit, while the 1.5B named the board's parts and nets well and invented almost none. Only one model is loaded at a time, and the choice is remembered. The list is `pcb_core::assistant::MODELS`: Qwen 2.5 1.5B (the default), Qwen 2.5 3B and Phi 3.5 mini, as WebLLM's prebuilt `q4f16_1` builds.
   - Each entry shows its size and its eval-suite score per feature (14.10). The scores ship as `assistant-evals.json`.
   - **Test on this device** loads the selected model and times its load and its answer speed on a fixed request.
   - Every answer notes which model wrote it.
@@ -720,7 +720,7 @@ Build in four waves (14.11), each with its own acceptance gate.
 
 ### 14.2 Where answers appear
 - **Explain buttons in the Inspector:**
-  - in each row of the DRC list (11.9);
+  - in each row of the DRC list (11.9), as a **?** button that also picks the marker;
   - in the Inspector for a selected airwire (12.1), when its last route attempt failed;
   - in the Inspector for a selected part.
 
@@ -736,9 +736,10 @@ Build in four waves (14.11), each with its own acceptance gate.
   - `PartFacts`: pose, side and value; the net on each pad; companions and decoupling issues (13.1, 13.3); unrouted nets; overlaps; pin-swap suggestions (12.3); part-table misses (14.8a).
 - Every packet carries an `actions` list: the action buttons that make sense for it, each `{ id, label, command }`.
 - **Templates:** one fixed-text explanation per DRC kind and per blocker kind, filled in from the packet. They are the fallback (14.1), the model's examples in its prompt, and the eval baseline (14.10).
+  - The template's text is the example in the write prompt. Its button picks are not shown in the decide prompt: shown them, a model copies them, and the eval suite can't tell whether it chooses. The decide prompt's menu says what each button does (`ActionCommand::effect`: whether it only looks, or what it changes).
 
 ### 14.4 Action buttons
-- The model's decision step picks up to three of the packet's `actions` (`Decide`, max 3), and writes one sentence for each.
+- The template picks up to three of the packet's `actions` (14.1: code picks, not the model), and the model writes one sentence for each.
 - **Looking actions run on click:** select, centre, highlight a net.
 - **Board-changing actions preview first:**
   - a route as a dashed path, from a dry run of the router;
@@ -834,9 +835,9 @@ Build in four waves (14.11), each with its own acceptance gate.
   1. `cargo run --release -p pcb-bridge --bin assist-evals -- build` reads the board and writes `cases.json`. It takes up to 8 bridge DRC markers of each kind, 12 unrouted signal airwires (blocked ones first) and 16 parts (those with decoupling issues first).
      - Each case holds its facts packet, menu, prompts, template answer and expected answer.
      - `kicad-cli pcb drc` (from `KICAD_CLI`, or KiCad 10's usual place) marks each DRC case `reported` or `not_reported` by KiCad, by position within 0.5 mm.
-  2. `node crates/pcb-viewer/assist-evals/run.mjs` serves the folder and opens `eval.html` in Chrome or Edge with WebGPU. The page runs each model over the cases as the viewer does (`Decide`, then `Write` with the chosen buttons) and writes `results/<model>.json`. It has no npm dependencies. Models are cached in its own browser profile (`.browser/`, ignored by git). `--models`, `--limit` and `--headed` narrow a run.
+  2. `node crates/pcb-viewer/assist-evals/run.mjs` serves the folder and opens `eval.html` in Chrome or Edge with WebGPU. The page runs each model over the cases as the viewer does (`Write` with the template's buttons; with `--decide-model`, `Decide` first and `Write` with the model's picks) and writes `results/<model>.json`, saving each reply as it comes. `--resume` skips the cases already saved, after a GPU reset, say. It has no npm dependencies. Models are cached in its own browser profile (`.browser/`, ignored by git). `--models`, `--limit` and `--headed` narrow a run.
   3. `assist-evals score` scores the templates and every results file and writes `assistant-evals.json`, which the viewer builds in and shows in the Assistant tab's model list.
-- **Expected answers** come from rules over each packet's facts (`pcb_core::assistant::eval::expect_drc`, `expect_airwire`, `expect_part`), written from what each Explain is for and kept apart from the template code. Each holds the buttons a first pick should be among, the buttons that help, the buttons that are wrong (rip-ups or refills for a clearance, for example) and the names a good answer mentions. Hand corrections go in `labels.json` by case ID and replace the rules for that case.
+- **Expected answers** come from rules over each packet's facts (`pcb_core::assistant::eval::expect_drc`, `expect_airwire`, `expect_part`), written from what each Explain is for and kept apart from the template code. Each holds the buttons a first pick should be among, the buttons that help, the buttons that are wrong (rip-ups or refills for a clearance, for example) and the names a good answer mentions. Hand corrections go in `labels.json` by case ID and replace the rules for that case; each carries a `note` saying why. Highlighting a net only looks, so the rules count it as neither good nor wrong, except for a part's own unrouted nets.
 - **Scores** run 0–1 per feature (`drc`, `airwire`, `part`, and `drc_kicad` for the DRC cases KiCad reports too):
   - **action:** half for a first pick among the best, half for the share of picks that help, less half for each wrong pick. The decision is checked again as the viewer checks it, so an unreadable one scores 0.
   - **names:** the share of the expected names the answer mentions, as whole words.
@@ -847,7 +848,7 @@ Build in four waves (14.11), each with its own acceptance gate.
 ### 14.11 Waves and acceptance
 1. **Base and explanations:** 14.0–14.7 and 14.10.
    - With no model loaded, Explain on every DRC kind and blocker kind gives a template answer with working action buttons.
-   - With the default model, the eval suite's wave-1 cases score at least as well as the templates on action choice.
+   - With the default model, the eval suite's wave-1 cases score at least as well as the templates on action choice. Met by letting code pick the buttons (14.1); the model's own picks fell short. A model given the choice again must first pass this with `--decide-model`.
    - On the A500 board, Explain on an airwire that failed for lack of room reports `BoxedIn` with the named neighbouring tracks.
    - On a KiCad-linked bridge, no rip-up or multi-net button is offered.
 2. **Ask the board:** 14.8.

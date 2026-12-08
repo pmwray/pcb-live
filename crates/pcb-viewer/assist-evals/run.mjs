@@ -4,7 +4,7 @@
 // WebGPU on, and saves what the page posts back.
 //
 //   cargo run --release -p pcb-bridge --bin assist-evals -- build
-//   node crates/pcb-viewer/assist-evals/run.mjs [--models ID,ID] [--only PREFIX,..] [--limit N] [--headed] [--browser PATH]
+//   node crates/pcb-viewer/assist-evals/run.mjs [--models ID,ID] [--only PREFIX,..] [--limit N] [--resume] [--decide-model] [--headed] [--browser PATH]
 //   cargo run --release -p pcb-bridge --bin assist-evals -- score
 //
 // `--delete MODEL` removes one model from the runner's cache instead.
@@ -100,6 +100,8 @@ server.listen(Number(opt("--port") ?? 8093), "127.0.0.1", () => {
   if (opt("--limit")) q.set("limit", opt("--limit"));
   if (opt("--only")) q.set("only", opt("--only"));
   if (opt("--delete")) q.set("delete", opt("--delete"));
+  if (args.includes("--resume")) q.set("resume", "1");
+  if (args.includes("--decide-model")) q.set("decide", "model");
   const page = `http://127.0.0.1:${port}/eval.html?${q}`;
   const flags = [
     `--user-data-dir=${join(here, ".browser")}`,

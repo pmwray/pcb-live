@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use pcb_core::assist::{self, Action, ActionCommand, AssistContext, MAX_ACTIONS};
+use pcb_core::assist::{self, Action, ActionCommand, AssistContext};
 use pcb_core::assistant::{self as model, Choice, ModelRequest, ModelResponse, RequestId};
 use serde_json::Value;
 use pcb_core::{BoardEvent, DrcMarker, EventSource, Footprint, ItemId, NetId, SpatialItem, TrackSegment, Via};
@@ -37,35 +37,15 @@ pub struct Answer {
     pub actions: Vec<Action>,
     /// Who wrote it: `templates`, or the model's name.
     pub by: String,
-    /// The model's request while it is still deciding or writing.
+    /// The model's request while it is still writing.
     pub job: Option<ModelJob>,
 }
 
-/// What the model is doing for an answer.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Stage {
-    Deciding(RequestId),
-    Writing(RequestId),
-}
-
-/// A model answer in progress, with what it needs for the next step and
-/// for falling back to the template.
+/// A model answer in progress, with the template text to fall back to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelJob {
-    pub stage: Stage,
-    what: String,
-    packet: Value,
-    menu: Vec<Action>,
+    pub request_id: RequestId,
     template_text: String,
-    template_ids: Vec<String>,
-}
-
-impl ModelJob {
-    fn id(&self) -> RequestId {
-        match self.stage {
-            Stage::Deciding(id) | Stage::Writing(id) => id,
-        }
-    }
 }
 
 /// A target's facts packet, its menu and its template answer.
@@ -189,7 +169,8 @@ impl ViewerState {
 
     /// Explain `target` (14.5–14.7), replacing any earlier answer. The
     /// template answer shows at once; with the model loaded, the model's
-    /// answer replaces it as it streams in.
+    /// text replaces it as it streams in. Code picks the buttons either way:
+    /// the default model chose worse than the templates' rules (14.1).
     pub fn explain(&mut self, target: ExplainTarget) {
         self.preview = None;
         self.cancel_answer_job();
@@ -197,18 +178,13 @@ impl ViewerState {
         let seq = self.history.latest_seq();
         let mut answer = Answer { target: target.clone(), seq, text: f.text.clone(), actions: chosen(&f.menu, &f.ids), by: "templates".into(), job: None };
         if let (Some(name), false) = (self.assistant.ready_name(), f.menu.is_empty() && f.packet.is_null()) {
-            let choices: Vec<Choice> = f.menu.iter().map(Choice::from).collect();
+            let picked: Vec<Choice> = answer.actions.iter().map(Choice::from).collect();
             let id = self.assistant.id();
-            self.assistant.send(ModelRequest::Decide {
-                request_id: id,
-                messages: model::decide_messages(&f.what, &f.packet, &choices, MAX_ACTIONS, &f.ids),
-                schema: model::decide_schema(&choices, MAX_ACTIONS),
-                max: MAX_ACTIONS,
-            });
+            let messages = model::write_messages(&f.what, &f.packet, &picked, &f.text);
+            self.assistant.send(ModelRequest::Write { request_id: id, messages });
             answer.by = name.into();
             answer.text.clear();
-            answer.actions.clear();
-            answer.job = Some(ModelJob { stage: Stage::Deciding(id), what: f.what, packet: f.packet, menu: f.menu, template_text: f.text, template_ids: f.ids });
+            answer.job = Some(ModelJob { request_id: id, template_text: f.text });
         } else if self.assistant.should_ask() {
             // The first Explain offers the download (14.1); the template
             // answer shows meanwhile.
@@ -221,7 +197,7 @@ impl ViewerState {
     /// Stop the model working on the showing answer.
     fn cancel_answer_job(&mut self) {
         if let Some(job) = self.answer.as_mut().and_then(|a| a.job.take()) {
-            self.assistant.send(ModelRequest::Cancel { request_id: job.id() });
+            self.assistant.send(ModelRequest::Cancel { request_id: job.request_id });
         }
     }
 
@@ -256,21 +232,10 @@ impl ViewerState {
     fn on_answer_response(&mut self, r: ModelResponse) {
         let Some(a) = self.answer.as_mut() else { return };
         let Some(job) = a.job.as_mut() else { return };
-        match (r, job.stage.clone()) {
-            (ModelResponse::Decision { request_id, json, .. }, Stage::Deciding(id)) if request_id == id => {
-                let choices: Vec<Choice> = job.menu.iter().map(Choice::from).collect();
-                let ids = model::read_decision(&json, &choices, MAX_ACTIONS)
-                    .filter(|ids| !ids.is_empty())
-                    .unwrap_or_else(|| job.template_ids.clone());
-                a.actions = chosen(&job.menu, &ids);
-                let picked: Vec<Choice> = a.actions.iter().map(Choice::from).collect();
-                let next = self.assistant.id();
-                job.stage = Stage::Writing(next);
-                let messages = model::write_messages(&job.what, &job.packet, &picked, &job.template_text);
-                self.assistant.send(ModelRequest::Write { request_id: next, messages });
-            }
-            (ModelResponse::Token { request_id, text }, Stage::Writing(id)) if request_id == id => a.text.push_str(&text),
-            (ModelResponse::Done { request_id }, Stage::Writing(id)) if request_id == id => {
+        let id = job.request_id;
+        match r {
+            ModelResponse::Token { request_id, text } if request_id == id => a.text.push_str(&text),
+            ModelResponse::Done { request_id } if request_id == id => {
                 a.text = a.text.trim().to_string();
                 if a.text.is_empty() {
                     a.text.clone_from(&job.template_text);
@@ -278,13 +243,8 @@ impl ViewerState {
                 }
                 a.job = None;
             }
-            (ModelResponse::Error { request_id: Some(request_id), message }, stage)
-                if request_id == match stage {
-                    Stage::Deciding(id) | Stage::Writing(id) => id,
-                } =>
-            {
+            ModelResponse::Error { request_id: Some(request_id), message } if request_id == id => {
                 a.text.clone_from(&job.template_text);
-                a.actions = chosen(&job.menu, &job.template_ids);
                 a.by = format!("templates (the model failed: {message})");
                 a.job = None;
             }
@@ -581,30 +541,29 @@ mod tests {
         // The pending Explain ran again, now through the model.
         let a = st.answer.clone().unwrap();
         assert_eq!(a.by, st.assistant.info().name);
-        assert!(matches!(a.job.as_ref().map(|j| &j.stage), Some(Stage::Deciding(_))));
-        let Some(ModelRequest::Decide { schema, .. }) = script.borrow().sent.last().cloned() else { panic!() };
-        assert!(schema.to_string().contains(&format!("select:{r}")));
+        assert!(a.job.is_some());
+        assert!(matches!(script.borrow().sent.last(), Some(ModelRequest::Write { .. })));
     }
 
     #[test]
-    fn the_model_picks_buttons_from_the_menu_and_its_answer_streams_in() {
+    fn code_picks_the_buttons_and_the_models_answer_streams_in() {
         let (mut st, script) = with_fake_model();
         st.assistant.load();
         let model_id = st.assistant.model_id.clone();
         reply(&script, ModelResponse::Loaded { model_id, load_ms: 10.0 });
         st.pump_assistant(0.0);
         let r = st.history.head().board.footprints.keys().next().unwrap().clone();
+        let template = st.facts(&ExplainTarget::Part(r.clone()));
         st.explain(ExplainTarget::Part(r.clone()));
-        let id = last_id(&script);
-        // A made-up ID is dropped.
-        reply(&script, ModelResponse::Decision { request_id: id, json: format!(r#"{{"ids":["delete:everything","select:{r}"]}}"#), probabilities: None });
-        st.pump_assistant(1.0);
+        // The template's buttons show at once; the model only writes.
         let a = st.answer.clone().unwrap();
-        assert_eq!(a.actions.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), vec![format!("select:{r}")]);
+        assert_eq!(a.actions.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), template.ids);
+        assert!(a.text.is_empty());
         let write = last_id(&script);
-        assert_ne!(write, id);
         let Some(ModelRequest::Write { messages, .. }) = script.borrow().sent.last().cloned() else { panic!() };
-        assert!(messages[1].content.contains(&format!("Select {r}")) || messages[1].content.contains(&r));
+        for b in &a.actions {
+            assert!(messages[1].content.contains(&b.label), "{}", b.label);
+        }
         reply(&script, ModelResponse::Token { request_id: write, text: format!("{r} looks ") });
         reply(&script, ModelResponse::Token { request_id: write, text: "fine.".into() });
         // A stray token from another request is ignored.

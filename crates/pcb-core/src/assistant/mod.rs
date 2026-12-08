@@ -26,28 +26,30 @@ pub struct ModelInfo {
     pub note: &'static str,
 }
 
-/// The model list, default first.
+/// The model list, default first. The 1.5B is the default: the 3B gave
+/// gibberish on a GPU with a 256 MB storage-buffer limit, and the 1.5B
+/// matched the templates on the eval suite (14.10).
 pub const MODELS: &[ModelInfo] = &[
+    ModelInfo {
+        id: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
+        name: "Qwen 2.5 1.5B",
+        size_mb: 1000,
+        small: true,
+        note: "The default: runs on most GPUs, tablets included",
+    },
     ModelInfo {
         id: "Qwen2.5-3B-Instruct-q4f16_1-MLC",
         name: "Qwen 2.5 3B",
         size_mb: 2000,
         small: false,
-        note: "The default: good answers on a desktop GPU",
+        note: "Better answers on a desktop GPU; gives gibberish on some",
     },
     ModelInfo {
         id: "Phi-3.5-mini-instruct-q4f16_1-MLC",
         name: "Phi 3.5 mini (3.8B)",
         size_mb: 2200,
         small: false,
-        note: "An alternative of the same class",
-    },
-    ModelInfo {
-        id: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
-        name: "Qwen 2.5 1.5B",
-        size_mb: 1000,
-        small: true,
-        note: "For weaker GPUs and tablets",
+        note: "An alternative of the 3B's class",
     },
 ];
 
@@ -89,11 +91,14 @@ impl ChatMessage {
 pub struct Choice {
     pub id: String,
     pub label: String,
+    /// What it does ([`crate::assist::ActionCommand::effect`]), shown to the model.
+    #[serde(default)]
+    pub effect: String,
 }
 
 impl From<&Action> for Choice {
     fn from(a: &Action) -> Self {
-        Self { id: a.id.clone(), label: a.label.clone() }
+        Self { id: a.id.clone(), label: a.label.clone(), effect: a.command.effect().to_string() }
     }
 }
 
@@ -158,14 +163,26 @@ fn packet_text(packet: &Value) -> String {
 }
 
 /// The decision step: which of `choices` help most (14.4).
-pub fn decide_messages(what: &str, packet: &Value, choices: &[Choice], max: usize, example: &[String]) -> Vec<ChatMessage> {
-    let list: Vec<String> = choices.iter().map(|c| format!("- {}: {}", c.id, c.label)).collect();
+pub fn decide_messages(what: &str, packet: &Value, choices: &[Choice], max: usize) -> Vec<ChatMessage> {
+    // The template's own picks are left out: shown them, a model copies
+    // them, and the eval suite can't tell whether it chooses (14.10).
+    let list: Vec<String> = choices
+        .iter()
+        .map(|c| if c.effect.is_empty() { format!("- {}: {}", c.id, c.label) } else { format!("- {}: {} ({})", c.id, c.label, c.effect) })
+        .collect();
     let user = format!(
-        "{what}\n\nFacts:\n{}\n\nAction buttons:\n{}\n\nPick up to {max} buttons that would help most, best first, \
-as {{\"ids\": [...]}}. A fixed rule would pick: {}.",
+        "{what}
+
+Facts:
+{}
+
+Action buttons:
+{}
+
+Pick up to {max} buttons that would help most, best first, as {{\"ids\": [...]}}. Lead with the button that deals with the main problem.",
         packet_text(packet),
-        list.join("\n"),
-        if example.is_empty() { "none".to_string() } else { example.join(", ") }
+        list.join("
+"),
     );
     vec![ChatMessage::system(SYSTEM), ChatMessage::user(user)]
 }
@@ -248,15 +265,15 @@ mod tests {
     fn choices() -> Vec<Choice> {
         ["select:U1", "move:C3", "route:+3V3", "highlight:GND"]
             .iter()
-            .map(|id| Choice { id: id.to_string(), label: id.to_string() })
+            .map(|id| Choice { id: id.to_string(), label: id.to_string(), effect: String::new() })
             .collect()
     }
 
     #[test]
     fn the_default_model_is_first_and_lookup_works() {
         assert_eq!(default_model().id, MODELS[0].id);
-        assert!(!default_model().small);
-        assert!(MODELS.iter().any(|m| m.small));
+        assert!(default_model().small);
+        assert!(MODELS.iter().any(|m| !m.small));
         assert_eq!(model(MODELS[2].id), Some(&MODELS[2]));
         assert_eq!(model("nope"), None);
         assert!(default_model().describe().contains("GB"));
@@ -286,7 +303,7 @@ mod tests {
     #[test]
     fn prompts_carry_the_facts_but_not_the_action_commands() {
         let packet = json!({"reference": "U1", "actions": [{"id": "move:C3", "command": {"secret": 1}}]});
-        let m = decide_messages("Review part U1.", &packet, &choices(), 3, &["select:U1".into()]);
+        let m = decide_messages("Review part U1.", &packet, &choices(), 3);
         assert_eq!(m[0].role, "system");
         assert!(m[1].content.contains("\"reference\":\"U1\""));
         assert!(!m[1].content.contains("secret"));
