@@ -12882,5 +12882,930 @@
   ],
   "small_models": [
     "Qwen2.5-1.5B-Instruct-q4f16_1-MLC"
+  ],
+  "drafts": [
+    {
+      "id": "draft:74lvc16373a",
+      "file": "sn74lvc16373a.pdf",
+      "reference": "U201",
+      "expect": [
+        {
+          "kind": "caps_per_pin",
+          "rail": "VCC",
+          "page": 13
+        }
+      ],
+      "note": "TI SCAS315 section 11, Power Supply Recommendations (PDF page 13): each VCC pin needs a bypass cap; with several VCC pins, 0.01 or 0.022 uF on each. Hand-checked 2026-12-08.",
+      "sentences": [
+        {
+          "n": 1,
+          "page": 13,
+          "text": "Each VCC pin should have a good bypass capacitor to prevent power disturbance."
+        },
+        {
+          "n": 2,
+          "page": 13,
+          "text": "For devices with a single supply, 0.1 μf is recommended; if there are multiple VCC pins, then 0.01 μf or 0.022 μf is recommended for each power pin."
+        },
+        {
+          "n": 3,
+          "page": 13,
+          "text": "It is acceptable to parallel multiple bypass caps to reject different frequencies of noise."
+        },
+        {
+          "n": 4,
+          "page": 13,
+          "text": "A 0.1 μf and a 1 μf are commonly used in parallel."
+        },
+        {
+          "n": 5,
+          "page": 13,
+          "text": "The bypass capacitor should be installed as close to the power pin as possible for best results."
+        },
+        {
+          "n": 6,
+          "page": 8,
+          "text": "over recommended operating free-air temperature range (unless otherwise noted) (see Figure 3) VCC = 1.8 V ± 0.15 V VCC = 2.5 V ± 0.2 V VCC = 2.7 V VCC = 3.3 V ± 0.3 V UNIT MIN MAX MIN MAX MIN MAX MIN MAX tw Pulse duration, LE high 3.3 3.3 3.3 3.3 ns tsu Setup time, data before LE↓ 1.6 1.2 1.7 1.7 ns th Hold time, data after LE↓ 1 1.1 1.2 1.2 ns"
+        },
+        {
+          "n": 7,
+          "page": 13,
+          "text": "Generally they will be tied to GND or VCC, whichever makes more sense or is more convenient."
+        },
+        {
+          "n": 8,
+          "page": 12,
+          "text": "– Load currents should not exceed 50 mA per output and 100 mA total for the part. – Outputs should not be pulled above VCC."
+        },
+        {
+          "n": 9,
+          "page": 11,
+          "text": "The high-impedance state and increased drive provide the capability to drive bus lines without interface or pullup components."
+        },
+        {
+          "n": 10,
+          "page": 11,
+          "text": "To ensure the high-impedance state during power up or power down, OE should be tied to VCC through a pullup resistor; the minimum value of the resistor is determined by the current-sinking capability of the driver."
+        }
+      ],
+      "sources_shown": [
+        true
+      ],
+      "names": [
+        "+3V3",
+        "/Core and Bus/A1",
+        "/Core and Bus/A10",
+        "/Core and Bus/A11",
+        "/Core and Bus/A12",
+        "/Core and Bus/A2",
+        "/Core and Bus/A3",
+        "/Core and Bus/A4",
+        "/Core and Bus/A5",
+        "/Core and Bus/A6",
+        "/Core and Bus/A7",
+        "/Core and Bus/A8",
+        "/Core and Bus/A9",
+        "/Core and Bus/FC0",
+        "/Core and Bus/FC1",
+        "/Core and Bus/FC2",
+        "/Core and Bus/LE_AL",
+        "/Core and Bus/PORT0",
+        "/Core and Bus/PORT1",
+        "/Core and Bus/PORT10",
+        "/Core and Bus/PORT11",
+        "/Core and Bus/PORT12",
+        "/Core and Bus/PORT13",
+        "/Core and Bus/PORT14",
+        "/Core and Bus/PORT15",
+        "/Core and Bus/PORT2",
+        "/Core and Bus/PORT3",
+        "/Core and Bus/PORT4",
+        "/Core and Bus/PORT5",
+        "/Core and Bus/PORT6",
+        "/Core and Bus/PORT7",
+        "/Core and Bus/PORT8",
+        "/Core and Bus/PORT9",
+        "/Core and Bus/~{OE_ADDR}",
+        "1",
+        "11",
+        "12",
+        "13",
+        "14",
+        "16",
+        "17",
+        "18",
+        "19",
+        "1D1",
+        "1D2",
+        "1D3",
+        "1D4",
+        "1D5",
+        "1D6",
+        "1D7",
+        "1D8",
+        "1LE",
+        "1Q1",
+        "1Q2",
+        "1Q3",
+        "1Q4",
+        "1Q5",
+        "1Q6",
+        "1Q7",
+        "1Q8",
+        "2",
+        "20",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "29",
+        "2D1",
+        "2D2",
+        "2D3",
+        "2D4",
+        "2D5",
+        "2D6",
+        "2D7",
+        "2D8",
+        "2LE",
+        "2Q1",
+        "2Q2",
+        "2Q3",
+        "2Q4",
+        "2Q5",
+        "2Q6",
+        "2Q7",
+        "2Q8",
+        "3",
+        "30",
+        "31",
+        "32",
+        "33",
+        "35",
+        "36",
+        "37",
+        "38",
+        "40",
+        "41",
+        "42",
+        "43",
+        "44",
+        "46",
+        "47",
+        "48",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "A1",
+        "A10",
+        "A11",
+        "A12",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "FC0",
+        "FC1",
+        "FC2",
+        "LE_AL",
+        "PORT0",
+        "PORT1",
+        "PORT10",
+        "PORT11",
+        "PORT12",
+        "PORT13",
+        "PORT14",
+        "PORT15",
+        "PORT2",
+        "PORT3",
+        "PORT4",
+        "PORT5",
+        "PORT6",
+        "PORT7",
+        "PORT8",
+        "PORT9",
+        "VCC",
+        "unconnected-(U201-1Q4-Pad6)",
+        "~{1OE}",
+        "~{2OE}",
+        "~{OE_ADDR}"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 13):\n\"Each VCC pin should have a good bypass capacitor to prevent power disturbance.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 13):\n\"For devices with a single supply, 0.1 μf is recommended; if there are multiple VCC pins, then 0.01 μf or 0.022 μf is recommended for each power pin.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 13):\n\"It is acceptable to parallel multiple bypass caps to reject different frequencies of noise.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 13):\n\"A 0.1 μf and a 1 μf are commonly used in parallel.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 13):\n\"The bypass capacitor should be installed as close to the power pin as possible for best results.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 8):\n\"over recommended operating free-air temperature range (unless otherwise noted) (see Figure 3) VCC = 1.8 V ± 0.15 V VCC = 2.5 V ± 0.2 V VCC = 2.7 V VCC = 3.3 V ± 0.3 V UNIT MIN MAX MIN MAX MIN MAX MIN MAX tw Pulse duration, LE high 3.3 3.3 3.3 3.3 ns tsu Setup time, data before LE↓ 1.6 1.2 1.7 1.7 ns th Hold time, data after LE↓ 1 1.1 1.2 1.2 ns\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 13):\n\"Generally they will be tied to GND or VCC, whichever makes more sense or is more convenient.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 12):\n\"– Load currents should not exceed 50 mA per output and 100 mA total for the part. – Outputs should not be pulled above VCC.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 11):\n\"The high-impedance state and increased drive provide the capability to drive bus lines without interface or pullup components.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: 74LVC16373A (U201). Its supply pins on the board: VCC (4 pins).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 11):\n\"To ensure the high-impedance state during power up or power down, OE should be tied to VCC through a pullup resistor; the minimum value of the resistor is determined by the current-sinking capability of the driver.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ]
+      ],
+      "schema": {
+        "properties": {
+          "rules": {
+            "items": {
+              "properties": {
+                "count": {
+                  "maximum": 4,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "kind": {
+                  "enum": [
+                    "caps_per_pin",
+                    "bulk_cap",
+                    "strap_pin",
+                    "rail_voltage"
+                  ],
+                  "type": "string"
+                },
+                "level": {
+                  "enum": [
+                    "high",
+                    "low",
+                    "float"
+                  ],
+                  "type": "string"
+                },
+                "max_mm": {
+                  "type": "number"
+                },
+                "max_v": {
+                  "type": "number"
+                },
+                "min_uf": {
+                  "type": "number"
+                },
+                "min_v": {
+                  "type": "number"
+                },
+                "pin": {
+                  "type": "string"
+                },
+                "rail": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "via": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "maxItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "draft:rp2350",
+      "file": "rp2350-datasheet.pdf",
+      "reference": "U205",
+      "expect": [
+        {
+          "kind": "caps_per_pin",
+          "rail": "DVDD",
+          "page": 401
+        },
+        {
+          "kind": "caps_per_pin",
+          "rail": "USB_OTP_VDD",
+          "page": 402
+        },
+        {
+          "kind": "caps_per_pin",
+          "rail": "ADC_AVDD",
+          "page": 402
+        }
+      ],
+      "note": "RP2350 datasheet section 6.1 (PDF pages 401-402; printed 400-401): 100 nF at the two DVDD pins nearest the regulator, at USB_OTP_VDD and at ADC_AVDD. Its 4.7 uF caps (the far DVDD pin, VREG_VIN) are one cap each and may be drafted either as caps per pin or as bulk caps, so they are not expected. U205 is an RP2354B, which this datasheet covers. Hand-checked 2026-12-08.",
+      "sentences": [
+        {
+          "n": 1,
+          "page": 401,
+          "text": "If the on-chip core voltage regulator is used, the two DVDD pins closest to the regulator should be decoupled with a 100nF capacitor close to the pins."
+        },
+        {
+          "n": 2,
+          "page": 401,
+          "text": "The DVDD pin furthest from the regulator should be decoupled with a 4.7μF capacitor close to the pin."
+        },
+        {
+          "n": 3,
+          "page": 402,
+          "text": "USB_OTP_VDD should be decoupled with a 100nF capacitor close to the chip’s USB_OTP_VDD pin."
+        },
+        {
+          "n": 4,
+          "page": 410,
+          "text": "But the inductor can be omitted and only a single input capacitor is required."
+        },
+        {
+          "n": 5,
+          "page": 402,
+          "text": "ADC_AVDD should be decoupled with a 100nF capacitor close to the chip’s ADC_AVDD pin."
+        },
+        {
+          "n": 6,
+          "page": 402,
+          "text": "VREG_VIN is the input supply for the on-chip core voltage regulator, and should be in the range 2.7 V to 5.5 V."
+        },
+        {
+          "n": 7,
+          "page": 402,
+          "text": "A 4.7μF capacitor should be connected between VREG_VIN and ground close to the chip’s VREG_VIN pin."
+        },
+        {
+          "n": 8,
+          "page": 1332,
+          "text": "Programmable Pull-Up, Pull-Down, Slew Rate, Schmitt Trigger and Drive Strength."
+        },
+        {
+          "n": 9,
+          "page": 1329,
+          "text": "This voltage must be in the range 2.7 to 3.6 V."
+        },
+        {
+          "n": 10,
+          "page": 1329,
+          "text": "You should account for the increased high-frequency currents on this supply pin in your decoupling circuit and PCB layout."
+        },
+        {
+          "n": 11,
+          "page": 18,
+          "text": "RP2350 Datasheet RUN Global asynchronous reset pin, which has an internal (on-chip) pull-up resistor to IOVDD of about 50 kΩ."
+        },
+        {
+          "n": 12,
+          "page": 413,
+          "text": "It must be placed between VREG_VIN and VREG_PGND as close to the pins as practically possible. ◦ In addition to COUT, for best performance we recommend a second 4.7μF capacitor is used on the VOUT net, located on the bottom edge of the package (DVDD pin 23 on the QFN-60)."
+        }
+      ],
+      "sources_shown": [
+        true,
+        true,
+        true
+      ],
+      "names": [
+        "",
+        "+3V3",
+        "/Core and Bus/BANK0",
+        "/Core and Bus/BANK1",
+        "/Core and Bus/CLK7",
+        "/Core and Bus/DIR_D",
+        "/Core and Bus/DVDD",
+        "/Core and Bus/E",
+        "/Core and Bus/LE_AH",
+        "/Core and Bus/LE_AL",
+        "/Core and Bus/PORT0",
+        "/Core and Bus/PORT1",
+        "/Core and Bus/PORT10",
+        "/Core and Bus/PORT11",
+        "/Core and Bus/PORT12",
+        "/Core and Bus/PORT13",
+        "/Core and Bus/PORT14",
+        "/Core and Bus/PORT15",
+        "/Core and Bus/PORT2",
+        "/Core and Bus/PORT3",
+        "/Core and Bus/PORT4",
+        "/Core and Bus/PORT5",
+        "/Core and Bus/PORT6",
+        "/Core and Bus/PORT7",
+        "/Core and Bus/PORT8",
+        "/Core and Bus/PORT9",
+        "/Core and Bus/QSPI_SCLK",
+        "/Core and Bus/QSPI_SD0",
+        "/Core and Bus/QSPI_SD1",
+        "/Core and Bus/QSPI_SD2",
+        "/Core and Bus/QSPI_SD3",
+        "/Core and Bus/QSPI_SS",
+        "/Core and Bus/RUN",
+        "/Core and Bus/R~{W}",
+        "/Core and Bus/SWCLK",
+        "/Core and Bus/SWDIO",
+        "/Core and Bus/USB_DM_MCU",
+        "/Core and Bus/USB_DP_MCU",
+        "/Core and Bus/VREG_AVDD",
+        "/Core and Bus/VREG_LX",
+        "/Core and Bus/XIN",
+        "/Core and Bus/XOUT",
+        "/Core and Bus/~{AS}",
+        "/Core and Bus/~{BERR}",
+        "/Core and Bus/~{BGACK}",
+        "/Core and Bus/~{BG_DN}",
+        "/Core and Bus/~{BG}",
+        "/Core and Bus/~{BR_DN}",
+        "/Core and Bus/~{BR}",
+        "/Core and Bus/~{DTACK}",
+        "/Core and Bus/~{FREEZE}",
+        "/Core and Bus/~{LDS}",
+        "/Core and Bus/~{OE_ADDR}",
+        "/Core and Bus/~{OE_D}",
+        "/Core and Bus/~{OE_STAT}",
+        "/Core and Bus/~{PSRAM_CS1}",
+        "/Core and Bus/~{RESET}",
+        "/Core and Bus/~{UDS}",
+        "/Core and Bus/~{VMA}",
+        "/Core and Bus/~{VPA}",
+        "1",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "2",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "3",
+        "30",
+        "31",
+        "32",
+        "33",
+        "34",
+        "35",
+        "36",
+        "37",
+        "38",
+        "39",
+        "4",
+        "40",
+        "41",
+        "42",
+        "43",
+        "44",
+        "45",
+        "46",
+        "47",
+        "48",
+        "49",
+        "5",
+        "50",
+        "51",
+        "52",
+        "53",
+        "54",
+        "55",
+        "56",
+        "57",
+        "58",
+        "59",
+        "6",
+        "60",
+        "61",
+        "63",
+        "64",
+        "65",
+        "66",
+        "67",
+        "68",
+        "69",
+        "7",
+        "70",
+        "71",
+        "72",
+        "73",
+        "74",
+        "75",
+        "76",
+        "77",
+        "78",
+        "79",
+        "8",
+        "80",
+        "9",
+        "ADC_AVDD",
+        "BANK0",
+        "BANK1",
+        "CLK7",
+        "DIR_D",
+        "DVDD",
+        "E",
+        "ESP_EN",
+        "ESP_IO0_IRQ",
+        "ESP_MISO",
+        "ESP_MOSI",
+        "ESP_SCK",
+        "GPIO0",
+        "GPIO1",
+        "GPIO10",
+        "GPIO11",
+        "GPIO12",
+        "GPIO13",
+        "GPIO14",
+        "GPIO15",
+        "GPIO16",
+        "GPIO17",
+        "GPIO18",
+        "GPIO19",
+        "GPIO2",
+        "GPIO20",
+        "GPIO21",
+        "GPIO22",
+        "GPIO23",
+        "GPIO24",
+        "GPIO25",
+        "GPIO26",
+        "GPIO27",
+        "GPIO28",
+        "GPIO29",
+        "GPIO3",
+        "GPIO30",
+        "GPIO31",
+        "GPIO32",
+        "GPIO33",
+        "GPIO34",
+        "GPIO35",
+        "GPIO36",
+        "GPIO37",
+        "GPIO38",
+        "GPIO39",
+        "GPIO4",
+        "GPIO40/ADC0",
+        "GPIO41/ADC1",
+        "GPIO42/ADC2",
+        "GPIO43/ADC3",
+        "GPIO44/ADC4",
+        "GPIO45/ADC5",
+        "GPIO46/ADC6",
+        "GPIO47/ADC7",
+        "GPIO5",
+        "GPIO6",
+        "GPIO7",
+        "GPIO8",
+        "GPIO9",
+        "IOVDD",
+        "LE_AH",
+        "LE_AL",
+        "PORT0",
+        "PORT1",
+        "PORT10",
+        "PORT11",
+        "PORT12",
+        "PORT13",
+        "PORT14",
+        "PORT15",
+        "PORT2",
+        "PORT3",
+        "PORT4",
+        "PORT5",
+        "PORT6",
+        "PORT7",
+        "PORT8",
+        "PORT9",
+        "QSPI_IOVDD",
+        "QSPI_SCLK",
+        "QSPI_SD0",
+        "QSPI_SD1",
+        "QSPI_SD2",
+        "QSPI_SD3",
+        "QSPI_SS",
+        "RUN",
+        "R~{W}",
+        "SWCLK",
+        "SWDIO",
+        "USB_DM",
+        "USB_DM_MCU",
+        "USB_DP",
+        "USB_DP_MCU",
+        "USB_OTP_VDD",
+        "VREG_AVDD",
+        "VREG_FB",
+        "VREG_LX",
+        "VREG_VIN",
+        "XIN",
+        "XOUT",
+        "~{AS}",
+        "~{BERR}",
+        "~{BGACK}",
+        "~{BG_DN}",
+        "~{BG}",
+        "~{BR_DN}",
+        "~{BR}",
+        "~{DTACK}",
+        "~{ESP_CS}",
+        "~{FREEZE}",
+        "~{LDS}",
+        "~{OE_ADDR}",
+        "~{OE_D}",
+        "~{OE_STAT}",
+        "~{PSRAM_CS1}",
+        "~{QSPI_SS}",
+        "~{RESET}",
+        "~{UDS}",
+        "~{VMA}",
+        "~{VPA}"
+      ],
+      "calls": [
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 401):\n\"If the on-chip core voltage regulator is used, the two DVDD pins closest to the regulator should be decoupled with a 100nF capacitor close to the pins.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 401):\n\"The DVDD pin furthest from the regulator should be decoupled with a 4.7μF capacitor close to the pin.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 402):\n\"USB_OTP_VDD should be decoupled with a 100nF capacitor close to the chip’s USB_OTP_VDD pin.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 410):\n\"But the inductor can be omitted and only a single input capacitor is required.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 402):\n\"ADC_AVDD should be decoupled with a 100nF capacitor close to the chip’s ADC_AVDD pin.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 402):\n\"VREG_VIN is the input supply for the on-chip core voltage regulator, and should be in the range 2.7 V to 5.5 V.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 402):\n\"A 4.7μF capacitor should be connected between VREG_VIN and ground close to the chip’s VREG_VIN pin.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 1332):\n\"Programmable Pull-Up, Pull-Down, Slew Rate, Schmitt Trigger and Drive Strength.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 1329):\n\"This voltage must be in the range 2.7 to 3.6 V.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 1329):\n\"You should account for the increased high-frequency currents on this supply pin in your decoupling circuit and PCB layout.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 18):\n\"RP2350 Datasheet RUN Global asynchronous reset pin, which has an internal (on-chip) pull-up resistor to IOVDD of about 50 kΩ.\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ],
+        [
+          {
+            "role": "system",
+            "content": "You read datasheets for someone laying out a printed circuit board. You turn a layout requirement a datasheet sentence states into rules that code checks. Write only what the sentence states."
+          },
+          {
+            "role": "user",
+            "content": "Part: RP2354B (U205). Its supply pins on the board: ADC_AVDD (pin 59), DVDD (3 pins), IOVDD (8 pins), QSPI_IOVDD (pin 69), USB_OTP_VDD (pin 68), VREG_AVDD (pin 61), VREG_FB (pin 65), VREG_LX (pin 63), VREG_VIN (pin 64).\n\nRule kinds:\n- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as \"100nF\"; max_mm: only if the sentence gives a distance.\n- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.\n- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.\n- rail_voltage: the allowed supply voltage. rail; min_v; max_v.\n\nExamples, from other parts:\n\"Place a 100 nF capacitor next to each VDD pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VDD\", \"count\": 1, \"value\": \"100nF\"}]}\n\"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin.\" -> {\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VBAT\", \"count\": 1, \"value\": \"100nF\"}]}\n\"A 22 µF capacitor is needed on the VIN supply.\" -> {\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VIN\", \"min_uf\": 22}]}\n\"BOOT0 must be pulled low through a 10k resistor.\" -> {\"rules\": [{\"kind\": \"strap_pin\", \"pin\": \"BOOT0\", \"level\": \"low\", \"via\": \"10k\"}]}\n\"VDDA must be between 1.7 V and 3.6 V.\" -> {\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"min_v\": 1.7, \"max_v\": 3.6}]}\n\"The device has 32 GPIO pins.\" -> {\"rules\": []}\n\nThe datasheet sentence (page 413):\n\"It must be placed between VREG_VIN and VREG_PGND as close to the pins as practically possible. ◦ In addition to COUT, for best performance we recommend a second 4.7μF capacitor is used on the VOUT net, located on the bottom edge of the package (DVDD pin 23 on the QFN-60).\"\n\nWrite the rules this sentence states, as JSON {\"rules\": [...]}, at most 2. Name rails by the supply pin names. Write {\"rules\": []} if it states none."
+          }
+        ]
+      ],
+      "schema": {
+        "properties": {
+          "rules": {
+            "items": {
+              "properties": {
+                "count": {
+                  "maximum": 4,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "kind": {
+                  "enum": [
+                    "caps_per_pin",
+                    "bulk_cap",
+                    "strap_pin",
+                    "rail_voltage"
+                  ],
+                  "type": "string"
+                },
+                "level": {
+                  "enum": [
+                    "high",
+                    "low",
+                    "float"
+                  ],
+                  "type": "string"
+                },
+                "max_mm": {
+                  "type": "number"
+                },
+                "max_v": {
+                  "type": "number"
+                },
+                "min_uf": {
+                  "type": "number"
+                },
+                "min_v": {
+                  "type": "number"
+                },
+                "pin": {
+                  "type": "string"
+                },
+                "rail": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "via": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "maxItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      }
+    }
   ]
 }

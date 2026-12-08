@@ -129,6 +129,33 @@
     send("Done", { request_id: p.request_id });
   }
 
+  // Embeddings (14.8a) run in their own worker with Transformers.js; they
+  // need no WebGPU and no chat model.
+  let embedWorker = null;
+  let embedSeq = 0;
+  const embedWaiting = new Map();
+
+  function embed(p) {
+    if (!embedWorker) {
+      embedWorker = new Worker(new URL("./embed-worker.js", document.baseURI), { type: "module" });
+      embedWorker.onmessage = (e) => {
+        const w = embedWaiting.get(e.data.id);
+        embedWaiting.delete(e.data.id);
+        if (w) e.data.error ? w.reject(new Error(e.data.error)) : w.resolve(e.data.vectors);
+      };
+      embedWorker.onerror = (e) => {
+        for (const w of embedWaiting.values()) w.reject(new Error(e.message || "the embedding worker failed"));
+        embedWaiting.clear();
+        embedWorker = null;
+      };
+    }
+    const id = ++embedSeq;
+    return new Promise((resolve, reject) => {
+      embedWaiting.set(id, { resolve, reject });
+      embedWorker.postMessage({ id, texts: p.texts });
+    }).then((vectors) => send("Embedded", { request_id: p.request_id, vectors }));
+  }
+
   // WebLLM sometimes frees its JSON grammar object, and the engine then
   // fails every request ("already deleted", "disposed"); a reload doesn't
   // clear it. A fresh engine in a fresh worker (the model comes from the
@@ -164,8 +191,7 @@
           await write(p);
           break;
         case "Embed":
-          // The embedding model comes with part tables (14.8a).
-          fail(p.request_id, "embeddings are not available yet");
+          await embed(p);
           break;
         default:
           fail(p.request_id, "unknown request " + req.type);

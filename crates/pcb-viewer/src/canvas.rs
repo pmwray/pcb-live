@@ -67,6 +67,8 @@ const WORSE: Color32 = Color32::from_rgb(240, 90, 90);
 const UNCONNECTED: Color32 = Color32::from_rgb(255, 150, 40);
 /// Decoupling warnings: yellow rings (SPEC 13.3).
 const DECOUPLING: Color32 = Color32::from_rgb(240, 220, 50);
+/// Part-table misses (SPEC 14.8a).
+const PART_RULE: Color32 = Color32::from_rgb(90, 200, 250);
 const SWAP: Color32 = Color32::from_rgb(0, 220, 255);
 const MEASURE: Color32 = Color32::from_rgb(255, 230, 120);
 
@@ -618,6 +620,14 @@ fn paint_drc(p: &egui::Painter, v: &View, st: &ViewerState, time: f64) -> bool {
         if m.kind == DrcKind::Decoupling {
             p.circle_stroke(c, 8.0, Stroke::new(5.0, Color32::from_black_alpha(200)));
             p.circle_stroke(c, 8.0, Stroke::new(2.0, DECOUPLING));
+            continue;
+        }
+        if m.kind == DrcKind::PartRule {
+            // A part-table miss (SPEC 14.8a): a square, as a datasheet's
+            // rule is the part's own.
+            let sq = egui::Rect::from_center_size(c, egui::vec2(14.0, 14.0));
+            p.rect_stroke(sq, 0.0, Stroke::new(5.0, Color32::from_black_alpha(200)), egui::StrokeKind::Middle);
+            p.rect_stroke(sq, 0.0, Stroke::new(2.0, PART_RULE), egui::StrokeKind::Middle);
             continue;
         }
         let r = 7.0;

@@ -167,7 +167,10 @@ impl eframe::App for PcbLiveApp {
         // A .kicad_pcb dropped on the window (SPEC 11.14): the first one.
         let dropped = ui.input(|i| i.raw.dropped_files.first().cloned());
         if let Some(f) = dropped {
-            self.view.open_dropped(time, f);
+            // A datasheet PDF or a sidecar file goes to the part tables.
+            if !self.view.drop_rules_file(time, &f) {
+                self.view.open_dropped(time, f);
+            }
         }
         self.view.pump(time);
 

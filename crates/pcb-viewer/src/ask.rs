@@ -129,7 +129,7 @@ impl ViewerState {
         let ratsnest = self.history.ratsnest().clone();
         let board = &self.history.state().board;
         let blockers = |net, from, to| pcb_router::blockers::airwire_blockers(board, &cfg, net, from, to);
-        let input = QueryInput { board, ctx: &ctx, ratsnest: &ratsnest, drc: self.drc_markers(), decoupling: &decoupling, blockers: Some(&blockers) };
+        let input = QueryInput { board, ctx: &ctx, ratsnest: &ratsnest, drc: self.drc_markers(), decoupling: &decoupling, part_rules: self.part_rules(), blockers: Some(&blockers) };
         query::run_all(&input, calls)
     }
 

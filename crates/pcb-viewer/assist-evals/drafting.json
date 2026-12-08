@@ -1,0 +1,22 @@
+[
+  {
+    "id": "draft:74lvc16373a",
+    "file": "sn74lvc16373a.pdf",
+    "reference": "U201",
+    "expect": [
+      { "kind": "caps_per_pin", "rail": "VCC", "page": 13 }
+    ],
+    "note": "TI SCAS315 section 11, Power Supply Recommendations (PDF page 13): each VCC pin needs a bypass cap; with several VCC pins, 0.01 or 0.022 uF on each. Hand-checked 2026-12-08."
+  },
+  {
+    "id": "draft:rp2350",
+    "file": "rp2350-datasheet.pdf",
+    "reference": "U205",
+    "expect": [
+      { "kind": "caps_per_pin", "rail": "DVDD", "page": 401 },
+      { "kind": "caps_per_pin", "rail": "USB_OTP_VDD", "page": 402 },
+      { "kind": "caps_per_pin", "rail": "ADC_AVDD", "page": 402 }
+    ],
+    "note": "RP2350 datasheet section 6.1 (PDF pages 401-402; printed 400-401): 100 nF at the two DVDD pins nearest the regulator, at USB_OTP_VDD and at ADC_AVDD. Its 4.7 uF caps (the far DVDD pin, VREG_VIN) are one cap each and may be drafted either as caps per pin or as bulk caps, so they are not expected. U205 is an RP2354B, which this datasheet covers. Hand-checked 2026-12-08."
+  }
+]

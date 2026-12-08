@@ -457,6 +457,9 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                 if m.kind == DrcKind::Decoupling {
                     return format!("Decoupling {}", m.detail.as_deref().unwrap_or("?"));
                 }
+                if m.kind == DrcKind::PartRule {
+                    return format!("Part rule {}", m.detail.as_deref().unwrap_or("?"));
+                }
                 if m.kind == DrcKind::Unconnected {
                     let pad = b.pads().find(|p| p.id == m.a).map_or("?".to_string(), |p| format!("{}.{}", p.footprint_ref, p.pad_number));
                     return format!("Unconnected {} {pad} (plane)", net_of(m.a));
@@ -466,6 +469,7 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                     DrcKind::Edge => "Edge",
                     DrcKind::Unconnected => "Unconnected",
                     DrcKind::Decoupling => "Decoupling",
+                    DrcKind::PartRule => "Part rule",
                 };
                 let other = m.b.map_or_else(|| "edge".to_string(), net_of);
                 format!(
@@ -566,6 +570,7 @@ fn inspector(ui: &mut Ui, st: &mut ViewerState) {
         explain_ui(ui, st, ExplainTarget::Part(r), time);
     }
     decoupling_section(ui, st);
+    crate::rules_panel::part_rules_section(ui, st, time);
     pin_swaps_section(ui, st, time);
     suggestions_section(ui, st, time);
     drc_section(ui, st, time);
@@ -1286,6 +1291,8 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
     egui::ScrollArea::vertical().id_salt("assistant").show(ui, |ui| {
         ask_ui(ui, st);
         ui.separator();
+        crate::rules_panel::tables_section(ui, st);
+        ui.separator();
         let status = match &st.assistant.state {
             ModelState::NotLoaded => "No model loaded: Explain answers from templates.".to_string(),
             ModelState::Unavailable(why) => format!("No model here ({why}): Explain answers from templates."),
@@ -1331,6 +1338,15 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
                                     q.valid * 100.0,
                                     q.intent * 100.0,
                                     q.calls_max
+                                )
+                            }))
+                            .chain(sc.drafts.as_ref().map(|d| {
+                                format!(
+                                    "Part tables: {} datasheets, {:.0}% of the expected rules drafted ({} of {})",
+                                    d.cases,
+                                    d.recall * 100.0,
+                                    d.found,
+                                    d.expected
                                 )
                             }))
                             .chain(sc.answer_ms.map(|ms| format!("{:.1} s per answer on the eval machine", ms / 1000.0)))

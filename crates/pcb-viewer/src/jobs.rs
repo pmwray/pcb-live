@@ -145,6 +145,59 @@ pub fn pick_board(ctx: Option<egui::Context>) -> Opening {
     web::pick(ctx, rfd::AsyncFileDialog::new().add_filter("KiCad PCB", &["kicad_pcb"]).set_title("Open a KiCad board"))
 }
 
+/// A file's name and bytes, or `None` once the dialog closed.
+pub type Picked = Task<Option<Result<(String, Vec<u8>), String>>>;
+
+/// Ask for a file of one kind and read its bytes (a datasheet, a sidecar).
+pub fn pick_file(ctx: Option<egui::Context>, kind: &str, extensions: &[&str], title: &str) -> Picked {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let picked = rfd::FileDialog::new().add_filter(kind, extensions).set_title(title).pick_file();
+        match picked {
+            Some(path) => on_thread(ctx, move || {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                Some(std::fs::read(&path).map(|b| (name, b)).map_err(|e| format!("{}: {e}", path.display())))
+            }),
+            None => ready(None),
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let dialog = rfd::AsyncFileDialog::new().add_filter(kind, extensions).set_title(title);
+        web::later(ctx, async move {
+            let h = dialog.pick_file().await?;
+            Some(Ok((h.file_name(), h.read().await)))
+        })
+    }
+}
+
+/// A dropped file's name and bytes.
+pub fn read_dropped_bytes(f: egui::DroppedFileHandle, ctx: Option<egui::Context>) -> Picked {
+    let name = f.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    #[cfg(not(target_arch = "wasm32"))]
+    return on_thread(ctx, move || Some(f.bytes().map(|b| (name, b.to_vec()))));
+    #[cfg(target_arch = "wasm32")]
+    web::later(ctx, async move { Some(f.bytes_async().await.map(|b| (name, b))) })
+}
+
+/// Save text as a file: the desktop asks where; the web downloads it.
+/// `Ok(None)` when the dialog closed.
+pub fn save_text(ctx: Option<egui::Context>, name: String, text: String) -> Task<Result<Option<String>, String>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let picked = rfd::FileDialog::new().set_file_name(&name).set_title("Export part tables").save_file();
+        match picked {
+            Some(path) => on_thread(ctx, move || std::fs::write(&path, text).map(|_| Some(path.display().to_string())).map_err(|e| e.to_string())),
+            None => ready(Ok(None)),
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let r = crate::rules::web_download(&name, &text).map(|_| Some(name));
+        web::later(ctx, async move { r })
+    }
+}
+
 /// The router on a thread (desktop) or in a worker (web). Dropping it stops
 /// the run; its queued events are dropped.
 pub struct RouteJob {

@@ -49,6 +49,10 @@ pub struct RouteConfig {
     /// Companion and decoupling-check distances (SPEC 13.3).
     #[serde(default)]
     pub decoupling: pcb_core::placement::DecouplingConfig,
+    /// Part requirement tables (SPEC 14.8a); the DRC checks their
+    /// confirmed rules.
+    #[serde(default)]
+    pub part_rules: Vec<pcb_core::part_rules::PartRules>,
 }
 
 /// The sizes one net routes with.
@@ -129,6 +133,7 @@ impl Default for RouteConfig {
             vacated_pads: Vec::new(),
             refill_zones_first: false,
             decoupling: Default::default(),
+            part_rules: Vec::new(),
         }
     }
 }

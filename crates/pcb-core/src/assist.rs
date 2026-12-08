@@ -28,6 +28,7 @@ use crate::geometry::{dist, point_segment_distance};
 use crate::model::{is_power_net_name, BoardSnapshot, Footprint, ItemId, LayerId, NetId};
 use crate::rules::{DrcKind, DrcMarker, NetClass};
 
+pub mod datasheet;
 pub mod query;
 
 /// Parts and nets this close to a marker are its neighbours (14.3).
@@ -588,6 +589,11 @@ pub struct PartFacts {
     /// Parts whose courtyards overlap this one.
     pub overlaps: Vec<String>,
     pub pin_swaps: Vec<SwapFacts>,
+    /// Confirmed part-table rules the part misses (14.8a), as the DRC list
+    /// words them. Left out when empty, so packets without tables read
+    /// as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub part_rule_misses: Vec<String>,
     pub actions: Vec<Action>,
 }
 
@@ -640,6 +646,7 @@ pub fn part_facts(
     board: &BoardSnapshot,
     ctx: &AssistContext,
     decoupling: &crate::placement::DecouplingConfig,
+    tables: &[crate::part_rules::PartRules],
     reference: &str,
     swap_pads: &[String],
 ) -> Option<PartFacts> {
@@ -758,6 +765,11 @@ pub fn part_facts(
         unrouted_count,
         overlaps,
         pin_swaps,
+        part_rule_misses: crate::part_rules::check_part_rules(board, tables, decoupling)
+            .into_iter()
+            .filter(|m| m.reference == reference)
+            .map(|m| m.text)
+            .collect(),
         actions: filter_menu(actions, ctx.kicad_linked),
     })
 }
@@ -928,6 +940,10 @@ pub fn explain_drc(f: &DrcFacts) -> TemplateAnswer {
             f.detail.as_deref().unwrap_or("a rail pin has no cap nearby"),
             f.required_mm
         ),
+        DrcKind::PartRule => format!(
+            "Part rule: {}. The rule comes from the part's datasheet table, confirmed in the Inspector's Part rules.",
+            f.detail.as_deref().unwrap_or("a confirmed datasheet rule is missed")
+        ),
     };
     for c in &f.causes {
         text.push(' ');
@@ -948,7 +964,7 @@ pub fn explain_drc(f: &DrcFacts) -> TemplateAnswer {
     }
     let prefs: &[&str] = match f.kind {
         DrcKind::Unconnected => &["refill", "select_a", "centre"],
-        DrcKind::Decoupling => &["select_a", "centre"],
+        DrcKind::Decoupling | DrcKind::PartRule => &["select_a", "centre"],
         _ => &["reroute:", "select_a", "select_b", "centre"],
     };
     TemplateAnswer { text, action_ids: pick(&f.actions, prefs) }
@@ -1032,6 +1048,9 @@ pub fn explain_part(f: &PartFacts) -> TemplateAnswer {
             "Swapping pads {} and {} ({} and {}) would save {:.1} mm of wiring; make it in the schematic and firmware.",
             s.pad_a, s.pad_b, s.net_a, s.net_b, s.wire_gain_mm
         ));
+    }
+    if !f.part_rule_misses.is_empty() {
+        parts.push(format!("Its datasheet rules are missed: {}.", f.part_rule_misses.join("; ")));
     }
     if f.locked {
         parts.push("It is locked.".into());
@@ -1233,7 +1252,7 @@ mod tests {
     fn part_facts_lead_with_decoupling_and_offer_a_cap_move() {
         let b = decap_board();
         let cfg = crate::placement::DecouplingConfig::default();
-        let f = part_facts(&b, &AssistContext::default(), &cfg, "U1", &[]).unwrap();
+        let f = part_facts(&b, &AssistContext::default(), &cfg, &[], "U1", &[]).unwrap();
         assert_eq!(f.companions, vec!["C1", "C2"]);
         assert_eq!(f.decoupling, vec!["U1.4 (+3V3): nearest cap C2 at 7.0 mm", "C2: 7.0 mm from its pin U1.4"]);
         assert_eq!(f.unrouted_nets, vec!["/Core and Bus/D3"]);
@@ -1245,7 +1264,7 @@ mod tests {
         assert_eq!(t.action_ids[0], "move:C2");
         assert!(t.action_ids.contains(&"route:/Core and Bus/D3".to_string()));
         // A cap names its owner.
-        let c = part_facts(&b, &AssistContext::default(), &cfg, "C1", &[]).unwrap();
+        let c = part_facts(&b, &AssistContext::default(), &cfg, &[], "C1", &[]).unwrap();
         assert_eq!(c.owner.as_deref(), Some("U1"));
         assert!(explain_part(&c).text.contains("decouples U1"));
     }
@@ -1255,7 +1274,7 @@ mod tests {
         // The demo board starts unrouted: U1 has 48 pads and many nets.
         let b = crate::demo::DemoBoardGenerator::new().board();
         let cfg = crate::placement::DecouplingConfig::default();
-        let f = part_facts(&b, &AssistContext::default(), &cfg, "U1", &[]).unwrap();
+        let f = part_facts(&b, &AssistContext::default(), &cfg, &[], "U1", &[]).unwrap();
         assert!(f.unrouted_count > PART_UNROUTED_LISTED, "{}", f.unrouted_count);
         assert_eq!(f.unrouted_nets.len(), PART_UNROUTED_LISTED);
         assert_eq!(f.actions.iter().filter(|a| a.id.starts_with("highlight:")).count(), PART_UNROUTED_BUTTONS);

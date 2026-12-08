@@ -21,6 +21,7 @@ pub mod history;
 pub mod ids;
 pub mod kicad;
 pub mod model;
+pub mod part_rules;
 pub mod placement;
 pub mod ratsnest;
 pub mod rules;

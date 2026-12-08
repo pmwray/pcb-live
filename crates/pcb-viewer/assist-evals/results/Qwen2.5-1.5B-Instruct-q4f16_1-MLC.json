@@ -1,6 +1,6 @@
 {
   "model": "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
-  "load_ms": 2086.2999999523163,
+  "load_ms": 1794.8999999761581,
   "replies": [
     {
       "id": "drc-unconnected-159.27-120.20",
@@ -574,6 +574,204 @@
       "decision": "{\"names\": [\"placement_score\", \"overlaps\"] , \"query\": \"placement_score\"}",
       "text": "",
       "decide_ms": 7300.100000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#1",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"1.7 V to 3.6 V\"}]}",
+      "text": "",
+      "decide_ms": 7572.799999952316,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#2",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"0.1 μF\"}, {\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"0.01 μF\"}]}",
+      "text": "",
+      "decide_ms": 9854.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#3",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VCC\", \"value\": \"10nF\"}, {\"kind\": \"caps_per_pin\", \"rail\": \"GND\", \"value\": \"10nF\"}]}",
+      "text": "",
+      "decide_ms": 9956.700000047684,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#4",
+      "decision": "{\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VCC\", \"value\":  \"1μF\"}, {\"kind\": \"bulk_cap\", \"rail\": \"GND\", \"value\":  \"0.1μF\"}]}",
+      "text": "",
+      "decide_ms": 10948.800000071526,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#5",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"1.7 V to 3.6 V\"}]}",
+      "text": "",
+      "decide_ms": 9795.800000071526,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#6",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"1.8 V ± 0.15 V\"}, {\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"2.5 V ± 0.2 V\"}]}",
+      "text": "",
+      "decide_ms": 13918,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#7",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\": \"GND\"}]}",
+      "text": "",
+      "decide_ms": 9141.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#8",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"50mA\"}, {\"kind\": \"rail_voltage\", \"rail\": \"total_output\", \"value\": \"100mA\"}]}",
+      "text": "",
+      "decide_ms": 10295.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#9",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"high-impedance state and increased drive provide the capability to drive bus lines without interface or pullup components.\", \"via\": \"1kΩ\"}]}",
+      "text": "",
+      "decide_ms": 10192.100000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#10",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\": \"high-impedance state during power up or down\"}]}",
+      "text": "",
+      "decide_ms": 9415,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#1",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"DVDD\", \"value\": \"100nF\"}]}",
+      "text": "",
+      "decide_ms": 9758.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#2",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"DVDD\", \"value\": \"4.7nF\"}]}",
+      "text": "",
+      "decide_ms": 9441.199999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#3",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"USB_OTP_VDD\", \"value\": \"100nF\"}]}",
+      "text": "",
+      "decide_ms": 9239.199999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#4",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCCIO\", \"value\":  \"1.2V\"}]}",
+      "text": "",
+      "decide_ms": 8738,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#5",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"ADC_AVDD\", \"value\": \"100nF\"}]}",
+      "text": "",
+      "decide_ms": 9907,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#6",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VREG_VIN\", \"value\":  \"2.7 V to 5.5 V\"}]}",
+      "text": "",
+      "decide_ms": 10488.099999904633,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#7",
+      "decision": "{\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VREG_VIN\", \"value\":  \"4.7μF\"}]}",
+      "text": "",
+      "decide_ms": 10112.099999904633,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#8",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"value\":  \"1.8V\"}, {\"kind\": \"rail_voltage\", \"rail\": \"VBAT\", \"value\":  \"2.0V\"}]}",
+      "text": "",
+      "decide_ms": 11003.699999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#9",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"value\":  \"2.7 to 3.6 V\"}]}",
+      "text": "",
+      "decide_ms": 9916.600000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#10",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VREG_LX\", \"value\": \"1.7 V\"}, {\"kind\": \"rail_voltage\", \"rail\": \"VREG_FB\", \"value\": \"2.5 V\"}]}",
+      "text": "",
+      "decide_ms": 10645.899999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#11",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"IOVDD\", \"value\":  \"about 50 kΩ\"}]}",
+      "text": "",
+      "decide_ms": 10120.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#12",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VREG_VIN\", \"value\":  \"1.7 V\"},\n           {\"kind\": \"rail_voltage\", \"rail\": \"VREG_PGND\", \"value\": \"3.6 V\"}]}",
+      "text": "",
+      "decide_ms": 12101.5,
       "write_ms": 0,
       "tokens": 0,
       "decide_mode": "schema"

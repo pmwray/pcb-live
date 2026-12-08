@@ -1,0 +1,423 @@
+//! Drafting part tables from datasheet text (SPEC 14.8a).
+//!
+//! Code picks the sentences (ranked sections, cut into sentences that may
+//! state a rule) and the model reads them one at a time, turning each into
+//! at most two rules, or none. Code takes each row's quote and page from
+//! its sentence, so a drafted row's quote is always the datasheet's own
+//! sentence on its own page. Every drafted row starts unconfirmed.
+//!
+//! One short request per sentence, as intent-first does for Ask the
+//! board: the default model reads one sentence far better than a page of
+//! them, and a small GPU has reset on long prompts back to back.
+
+use std::collections::BTreeMap;
+
+use serde_json::{json, Value};
+
+use super::ChatMessage;
+use crate::assist::datasheet::Sentence;
+use crate::model::{BoardSnapshot, Footprint};
+use crate::part_rules::{pin_name, PartRule, PartRuleKind, StrapLevel};
+use crate::placement::{is_power_pin_function, rail_nets};
+
+/// At most this many rules from one sentence.
+pub const SENTENCE_RULES_MAX: usize = 2;
+
+const KINDS: [&str; 4] = ["caps_per_pin", "bulk_cap", "strap_pin", "rail_voltage"];
+
+/// A sentence's JSON schema: `{"rules": [...]}`, at most two.
+pub fn sentence_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "rules": {
+                "type": "array",
+                "maxItems": SENTENCE_RULES_MAX,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": { "type": "string", "enum": KINDS },
+                        "rail": { "type": "string" },
+                        "count": { "type": "integer", "minimum": 1, "maximum": 4 },
+                        "value": { "type": "string" },
+                        "min_uf": { "type": "number" },
+                        "max_mm": { "type": "number" },
+                        "pin": { "type": "string" },
+                        "level": { "type": "string", "enum": ["high", "low", "float"] },
+                        "via": { "type": "string" },
+                        "min_v": { "type": "number" },
+                        "max_v": { "type": "number" },
+                    },
+                    "required": ["kind"],
+                },
+            },
+        },
+        "required": ["rules"],
+    })
+}
+
+/// The part's supply pins by pin name, with their pad numbers:
+/// `[("DVDD", ["10", "32", "51"]), ...]`. Pins with a supply pin name, or
+/// on a rail.
+pub fn supply_pins(board: &BoardSnapshot, fp: &Footprint) -> Vec<(String, Vec<String>)> {
+    let rails = rail_nets(board);
+    let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for p in &fp.pads {
+        let name = pin_name(p);
+        let ground = board.net_name(p.net_id).is_some_and(crate::model::is_ground_net_name);
+        if name.is_empty() || ground || name.to_ascii_uppercase().contains("GND") {
+            continue;
+        }
+        if is_power_pin_function(name) || rails.contains(&p.net_id) {
+            by.entry(name.to_string()).or_default().push(p.pad_number.clone());
+        }
+    }
+    by.into_iter().collect()
+}
+
+const SYSTEM: &str = "You read datasheets for someone laying out a printed circuit board. \
+You turn a layout requirement a datasheet sentence states into rules that code checks. \
+Write only what the sentence states.";
+
+const KIND_HELP: &str = r#"Rule kinds:
+- caps_per_pin: a capacitor (usually under 1 µF) at each pin of a supply, or at the one pin named. rail: the supply pin name; count: capacitors per pin, usually 1; value: the capacitance, such as "100nF"; max_mm: only if the sentence gives a distance.
+- bulk_cap: a larger capacitor (1 µF or more) for a whole supply. rail; min_uf: the capacitance in µF.
+- strap_pin: a pin that must be tied or pulled high or low. pin: its name or number; level: high, low or float; via: the resistor value, if given.
+- rail_voltage: the allowed supply voltage. rail; min_v; max_v.
+
+Examples, from other parts:
+"Place a 100 nF capacitor next to each VDD pin." -> {"rules": [{"kind": "caps_per_pin", "rail": "VDD", "count": 1, "value": "100nF"}]}
+"VBAT should be decoupled with a 0.1 µF capacitor close to the VBAT pin." -> {"rules": [{"kind": "caps_per_pin", "rail": "VBAT", "count": 1, "value": "100nF"}]}
+"A 22 µF capacitor is needed on the VIN supply." -> {"rules": [{"kind": "bulk_cap", "rail": "VIN", "min_uf": 22}]}
+"BOOT0 must be pulled low through a 10k resistor." -> {"rules": [{"kind": "strap_pin", "pin": "BOOT0", "level": "low", "via": "10k"}]}
+"VDDA must be between 1.7 V and 3.6 V." -> {"rules": [{"kind": "rail_voltage", "rail": "VDDA", "min_v": 1.7, "max_v": 3.6}]}
+"The device has 32 GPIO pins." -> {"rules": []}"#;
+
+/// The prompt for one sentence: the part, its supply pins, the sentence.
+pub fn sentence_messages(part: &str, supply: &[(String, Vec<String>)], sentence: &Sentence) -> Vec<ChatMessage> {
+    let pins = if supply.is_empty() {
+        "The board gives no supply pin names for it.".to_string()
+    } else {
+        let list: Vec<String> = supply
+            .iter()
+            .map(|(n, pads)| if pads.len() == 1 { format!("{n} (pin {})", pads[0]) } else { format!("{n} ({} pins)", pads.len()) })
+            .collect();
+        format!("Its supply pins on the board: {}.", list.join(", "))
+    };
+    let user = format!(
+        "Part: {part}. {pins}\n\n{KIND_HELP}\n\nThe datasheet sentence (page {}):\n\"{}\"\n\nWrite the rules this sentence states, as JSON {{\"rules\": [...]}}, at most {SENTENCE_RULES_MAX}. Name rails by the supply pin names. Write {{\"rules\": []}} if it states none.",
+        sentence.page, sentence.text
+    );
+    vec![ChatMessage::system(SYSTEM), ChatMessage::user(user)]
+}
+
+fn text_of(v: &Value, k: &str) -> Option<String> {
+    match v.get(k)? {
+        Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty() && !matches!(s.to_lowercase().as_str(), "none" | "null" | "n/a")),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn num_of(v: &Value, k: &str) -> Option<f64> {
+    match v.get(k)? {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => numbers_in(s).first().copied(),
+        _ => None,
+    }
+    .filter(|x: &f64| x.is_finite())
+}
+
+/// The numbers in a text, in order: `2.7 V to 5.5 V` gives 2.7, 5.5.
+pub fn numbers_in(text: &str) -> Vec<f64> {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i].is_ascii_digit() || (c[i] == '.' && c.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+            let mut j = i;
+            while j < c.len() && (c[j].is_ascii_digit() || c[j] == '.') {
+                j += 1;
+            }
+            let t: String = c[i..j].iter().collect();
+            if let Ok(v) = t.trim_end_matches('.').parse::<f64>() {
+                out.push(v);
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The capacitances a text names, in farads, with the number as written:
+/// `100nF`, `0.1 µF`, `0.01 μf`, `4u7`. A bare `F` after a number (`4.7F`,
+/// where the PDF lost the µ) is read as µF.
+pub fn caps_in(text: &str) -> Vec<(f64, f64)> {
+    let t = text.replace(['µ', 'μ'], "u");
+    let c: Vec<char> = t.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        if !c[i].is_ascii_digit() || (i > 0 && (c[i - 1].is_ascii_alphanumeric() || c[i - 1] == '.')) {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < c.len() && (c[j].is_ascii_digit() || c[j] == '.') {
+            j += 1;
+        }
+        let num: String = c[i..j].iter().collect();
+        let mut k = j;
+        while k < c.len() && c[k] == ' ' {
+            k += 1;
+        }
+        let scale = match c.get(k).map(|x| x.to_ascii_lowercase()) {
+            Some('p') => Some(1e-12),
+            Some('n') => Some(1e-9),
+            Some('u') => Some(1e-6),
+            Some('f') => Some(0.0),
+            _ => None,
+        };
+        let unit_at = if scale == Some(0.0) { k } else { k + 1 };
+        let ends = |at: usize| c.get(at + 1).is_none_or(|x| !x.is_ascii_alphabetic());
+        if let (Some(sc), Some(v)) = (scale, num.trim_end_matches('.').parse::<f64>().ok()) {
+            if c.get(unit_at).is_some_and(|x| x.eq_ignore_ascii_case(&'f')) && ends(unit_at) {
+                out.push((v * if sc == 0.0 { 1e-6 } else { sc }, v));
+            } else if sc > 0.0 && sc < 1e-5 && c.get(k + 1).is_some_and(|x| x.is_ascii_digit()) && k == j {
+                // `4u7`, `2n2`.
+                let mut m = k + 1;
+                while m < c.len() && c[m].is_ascii_digit() {
+                    m += 1;
+                }
+                let frac: String = c[k + 1..m].iter().collect();
+                if let Ok(v) = format!("{num}.{frac}").parse::<f64>() {
+                    out.push((v * sc, v));
+                }
+                j = m;
+            }
+        }
+        i = j.max(i + 1);
+    }
+    out
+}
+
+/// A capacitance as rules write it: `100nF`, `4.7µF`, `22pF`.
+pub fn cap_text(f: f64) -> String {
+    let (v, u) = if f >= 1e-6 * 0.999 { (f * 1e6, "µF") } else if f >= 1e-9 * 0.999 { (f * 1e9, "nF") } else { (f * 1e12, "pF") };
+    format!("{}{u}", trim_num(v))
+}
+
+fn trim_num(x: f64) -> String {
+    let s = format!("{x:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The capacitance a drafted value means, checked against the sentence:
+/// one the sentence names, or (the model slipped on the unit) the
+/// sentence's capacitance with the same number. `None` if neither.
+fn checked_cap(value: &str, sentence: &str) -> Option<f64> {
+    let said = caps_in(sentence);
+    let (f, num) = *caps_in(value).first()?;
+    if let Some((g, _)) = said.iter().find(|(g, _)| (g / f - 1.0).abs() < 0.01) {
+        return Some(*g);
+    }
+    said.iter().find(|(_, n)| (n - num).abs() < 1e-9).map(|(g, _)| *g)
+}
+
+/// What a drafted rule may name: the part's pin names, pad numbers and
+/// nets (in full and after the last `/`), ground left out.
+pub fn part_names(board: &BoardSnapshot, fp: &Footprint) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in &fp.pads {
+        let net = board.net_name(p.net_id).filter(|_| p.net_id != 0).unwrap_or_default();
+        if crate::model::is_ground_net_name(net) {
+            continue;
+        }
+        out.push(p.pad_number.clone());
+        if !pin_name(p).is_empty() {
+            out.push(pin_name(p).to_string());
+        }
+        if !net.is_empty() {
+            out.push(net.to_string());
+            out.push(net.rsplit('/').next().unwrap_or(net).to_string());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// One rule from the model's JSON, checked against its sentence and the
+/// part's names (`names` empty: any name). `None` when it lacks what its
+/// kind needs, names nothing on the part, or states a number the sentence
+/// doesn't. A capacitance decides the kind: under 1 µF a cap per pin,
+/// else a bulk cap (unless the model said per pin); voltages make a rail
+/// voltage.
+fn rule_of(it: &Value, sentence: &str, names: &[String]) -> Option<PartRuleKind> {
+    use crate::part_rules::glob_match;
+    let on_part = |n: &str| !crate::model::is_ground_net_name(n) && (names.is_empty() || names.iter().any(|x| glob_match(n, x)));
+    let rail = text_of(it, "rail").filter(|r| on_part(r));
+    let max_mm = num_of(it, "max_mm").filter(|m| *m > 0.0 && numbers_in(sentence).iter().any(|n| (n - m).abs() < 1e-9));
+    let kind = text_of(it, "kind")?;
+    let value = text_of(it, "value");
+    let cap = value.as_deref().and_then(|v| checked_cap(v, sentence));
+    let cap_kind = kind == "caps_per_pin" || kind == "bulk_cap";
+    let looks_cap = value.as_deref().is_some_and(|v| !caps_in(v).is_empty());
+    if (cap_kind || looks_cap) && kind != "strap_pin" {
+        let rail_glob = rail?;
+        let bulk_uf = num_of(it, "min_uf").filter(|u| *u > 0.0).and_then(|u| checked_cap(&format!("{u}uF"), sentence)).or(cap);
+        return Some(match (kind.as_str(), bulk_uf) {
+            ("caps_per_pin", _) => PartRuleKind::CapsPerRailPin {
+                rail_glob,
+                min_count: num_of(it, "count").map_or(1, |c| c.round().clamp(1.0, 4.0) as u32),
+                value: cap.map(cap_text),
+                max_mm,
+            },
+            (_, Some(f)) if f >= 1e-6 * 0.999 => PartRuleKind::BulkCap { rail_glob, min_uf: (f * 1e6 * 1000.0).round() / 1000.0, max_mm },
+            (_, Some(f)) => PartRuleKind::CapsPerRailPin { rail_glob, min_count: 1, value: Some(cap_text(f)), max_mm },
+            // A bulk cap with no capacitance the sentence states.
+            _ => return None,
+        });
+    }
+    match kind.as_str() {
+        "strap_pin" => {
+            let level = match text_of(it, "level")?.to_lowercase().as_str() {
+                "high" => StrapLevel::High,
+                "low" => StrapLevel::Low,
+                "float" | "floating" => StrapLevel::Float,
+                _ => return None,
+            };
+            let pad = text_of(it, "pin").filter(|p| on_part(p)).or(rail)?;
+            let via = text_of(it, "via").filter(|v| numbers_in(v).iter().all(|n| numbers_in(sentence).iter().any(|m| (m - n).abs() < 1e-9)));
+            Some(PartRuleKind::StrapPin { pad, level, via })
+        }
+        "rail_voltage" => {
+            let from_value = value.as_deref().map(numbers_in).unwrap_or_default();
+            let (min_v, max_v) = match (num_of(it, "min_v"), num_of(it, "max_v")) {
+                (Some(a), Some(b)) => (a, b),
+                _ if from_value.len() == 2 => (from_value[0].min(from_value[1]), from_value[0].max(from_value[1])),
+                _ => return None,
+            };
+            let said = numbers_in(sentence);
+            let stated = |x: f64| said.iter().any(|n| (n - x).abs() < 1e-9);
+            if !(0.0..=100.0).contains(&min_v) || max_v <= min_v || max_v > 100.0 || !stated(min_v) || !stated(max_v) {
+                return None;
+            }
+            Some(PartRuleKind::RailVoltage { rail_glob: rail?, min_v, max_v })
+        }
+        _ => None,
+    }
+}
+
+/// Read the model's rules for one sentence, each checked against the
+/// sentence and the part's names ([`part_names`]); quote and page come
+/// from the sentence. At most [`SENTENCE_RULES_MAX`], no repeats. `None`
+/// when the reply isn't JSON.
+pub fn read_sentence(reply: &str, sentence: &Sentence, names: &[String]) -> Option<Vec<PartRule>> {
+    let (start, end) = (reply.find('{')?, reply.rfind('}')?);
+    let v: Value = serde_json::from_str(reply.get(start..=end)?).ok()?;
+    let items: Vec<Value> = match v.get("rules") {
+        Some(Value::Array(a)) => a.clone(),
+        _ if v.get("kind").is_some() => vec![v.clone()],
+        _ => return None,
+    };
+    let mut out: Vec<PartRule> = Vec::new();
+    for kind in items.iter().filter_map(|it| rule_of(it, &sentence.text, names)) {
+        if !out.iter().any(|r| r.kind == kind) && out.len() < SENTENCE_RULES_MAX {
+            out.push(PartRule { kind, quote: sentence.text.clone(), page: sentence.page, confirmed: false });
+        }
+    }
+    Some(out)
+}
+
+/// Add `new` rules to `rules`, leaving out kinds already there; how many
+/// were added.
+pub fn merge(rules: &mut Vec<PartRule>, new: Vec<PartRule>) -> usize {
+    let mut n = 0;
+    for r in new {
+        if !rules.iter().any(|x| x.kind == r.kind) {
+            rules.push(r);
+            n += 1;
+        }
+    }
+    n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sentence(page: u32, text: &str) -> Sentence {
+        Sentence { n: 1, page, text: text.into() }
+    }
+
+    #[test]
+    fn values_are_read_from_text_with_their_units() {
+        assert_eq!(numbers_in("in the range 2.7 V to 5.5 V."), vec![2.7, 5.5]);
+        let caps = |t: &str| caps_in(t).into_iter().map(|(f, _)| cap_text(f)).collect::<Vec<_>>();
+        assert_eq!(caps("0.1 μf is recommended; then 0.01 µF or 0.022 uF"), vec!["100nF", "10nF", "22nF"]);
+        assert_eq!(caps("a 100nF capacitor and a 4.7μF one, 4u7, 2.7 V, 50 mA"), vec!["100nF", "4.7µF", "4.7µF"]);
+        assert_eq!(caps("A 4.7F capacitor"), vec!["4.7µF"]);
+        assert!(caps("3.3V supply, 10 kΩ, 1 MHz").is_empty());
+    }
+
+    #[test]
+    fn a_sentence_reads_into_checked_rules_with_its_quote_and_page() {
+        let names: Vec<String> = ["DVDD", "VREG_VIN", "USB_OTP_VDD", "10"].iter().map(|s| s.to_string()).collect();
+        let s = sentence(401, "The two DVDD pins closest to the regulator should be decoupled with a 100nF capacitor close to the pins.");
+        let reply = r#"{"rules": [
+            {"kind": "caps_per_pin", "rail": "DVDD", "count": 1, "value": "100nF", "max_mm": 2},
+            {"kind": "caps_per_pin", "rail": "DVDD", "count": 1, "value": "100nF"}
+        ]}"#;
+        let r = read_sentence(reply, &s, &names).unwrap();
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert_eq!(r[0].kind, PartRuleKind::CapsPerRailPin { rail_glob: "DVDD".into(), min_count: 1, value: Some("100nF".into()), max_mm: None });
+        assert_eq!((r[0].page, r[0].confirmed, r[0].quote.as_str()), (401, false, s.text.as_str()));
+        let read = |reply: &str, text: &str| read_sentence(reply, &sentence(1, text), &names).unwrap().into_iter().map(|r| r.kind).collect::<Vec<_>>();
+        // The unit slipped: the sentence's 4.7 µF.
+        assert_eq!(
+            read(r#"{"rules":[{"kind":"caps_per_pin","rail":"DVDD","value":"4.7nF"}]}"#, "The far DVDD pin should be decoupled with a 4.7μF capacitor."),
+            vec![PartRuleKind::CapsPerRailPin { rail_glob: "DVDD".into(), min_count: 1, value: Some("4.7µF".into()), max_mm: None }]
+        );
+        // A "bulk" 100 nF cap is a decoupling cap; a voltage rule holding a cap is a cap rule.
+        let usb = "USB_OTP_VDD should be decoupled with a 100nF capacitor.";
+        let per_pin = vec![PartRuleKind::CapsPerRailPin { rail_glob: "USB_OTP_VDD".into(), min_count: 1, value: Some("100nF".into()), max_mm: None }];
+        assert_eq!(read(r#"{"rules":[{"kind":"bulk_cap","rail":"USB_OTP_VDD","value":"100nF"}]}"#, usb), per_pin);
+        assert_eq!(read(r#"{"rules":[{"kind":"rail_voltage","rail":"USB_OTP_VDD","value":"0.1 µF"}]}"#, usb), per_pin);
+        assert_eq!(
+            read(r#"{"rules":[{"kind":"bulk_cap","rail":"VREG_VIN","value":"4.7F"}]}"#, "A 4.7F capacitor goes on VREG_VIN."),
+            vec![PartRuleKind::BulkCap { rail_glob: "VREG_VIN".into(), min_uf: 4.7, max_mm: None }]
+        );
+        // A range in `value`, stated by the sentence; one it doesn't state is dropped.
+        let vin = "VREG_VIN should be in the range 2.7 V to 5.5 V.";
+        assert_eq!(
+            read(r#"{"rules":[{"kind":"rail_voltage","rail":"VREG_VIN","value":"2.7 V to 5.5 V"}]}"#, vin),
+            vec![PartRuleKind::RailVoltage { rail_glob: "VREG_VIN".into(), min_v: 2.7, max_v: 5.5 }]
+        );
+        assert!(read(r#"{"rules":[{"kind":"rail_voltage","rail":"DVDD","value":"1.7 V to 3.6 V"}]}"#, vin).is_empty());
+        // Rails not on the part, ground, a value the sentence doesn't state, a strap with no level.
+        assert!(read(r#"{"rules":[{"kind":"caps_per_pin","rail":"VCCIO","value":"100nF"},{"kind":"caps_per_pin","rail":"GND"}]}"#, usb).is_empty());
+        assert_eq!(
+            read(r#"{"rules":[{"kind":"caps_per_pin","rail":"DVDD","value":"10nF"}]}"#, "Each DVDD pin should have a good bypass capacitor."),
+            vec![PartRuleKind::CapsPerRailPin { rail_glob: "DVDD".into(), min_count: 1, value: None, max_mm: None }]
+        );
+        assert!(read(r#"{"rules":[{"kind":"strap_pin","pin":"RUN"}]}"#, usb).is_empty());
+        assert_eq!(read_sentence("no json", &s, &names), None);
+        let mut all = Vec::new();
+        let first = read_sentence(reply, &s, &names).unwrap();
+        assert_eq!(merge(&mut all, first.clone()), 1);
+        assert_eq!(merge(&mut all, first), 0);
+    }
+
+    #[test]
+    fn the_prompt_lists_supply_pins_and_the_sentence() {
+        let s = sentence(402, "A 4.7F capacitor should be connected between VREG_VIN and ground.");
+        let m = sentence_messages("RP2350A", &[("DVDD".into(), vec!["10".into(), "32".into()]), ("ADC_AVDD".into(), vec!["59".into()])], &s);
+        let u = &m[1].content;
+        assert!(u.contains("DVDD (2 pins), ADC_AVDD (pin 59)"), "{u}");
+        assert!(u.contains("(page 402):\n\"A 4.7F capacitor"));
+        assert_eq!(sentence_schema()["properties"]["rules"]["maxItems"], 2);
+    }
+}

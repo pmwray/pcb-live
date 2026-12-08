@@ -143,12 +143,14 @@ pub enum DrcKind {
     /// A rail pin without a nearby cap, or a cap far from its pin or with
     /// no owner (SPEC 13.3). A warning.
     Decoupling,
+    /// A confirmed part-table rule the part misses (SPEC 14.8a). A warning.
+    PartRule,
 }
 
 impl DrcKind {
     /// Warnings are drawn and listed, but not counted as violations.
     pub fn is_warning(&self) -> bool {
-        matches!(self, DrcKind::Decoupling)
+        matches!(self, DrcKind::Decoupling | DrcKind::PartRule)
     }
 }
 

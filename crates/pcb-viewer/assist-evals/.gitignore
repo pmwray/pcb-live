@@ -1,2 +1,5 @@
 # The runner's browser profile, with its cached models.
 .browser/
+
+# Datasheets for the drafting evals (SPEC 14.10); not ours to commit.
+datasheets/

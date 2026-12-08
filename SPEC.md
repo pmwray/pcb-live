@@ -784,7 +784,7 @@ Build in four waves (14.11), each with its own acceptance gate.
 - Explain on a selected part builds `PartFacts` and asks for a short review:
   - decoupling first;
   - then unrouted nets, overlaps and pin swaps;
-  - then part-table misses, once wave 3 exists.
+  - then part-table misses (14.8a).
 
   The answer has up to three action buttons.
 
@@ -812,14 +812,28 @@ Build in four waves (14.11), each with its own acceptance gate.
     - `RailVoltage { rail_glob, min_v, max_v }`;
   - a `quote` and a `page`;
   - `confirmed: bool`.
-- **The check.** Code checks confirmed rules only. `CapsPerRailPin` and `BulkCap` use Section 13's distances. `StrapPin` checks the pad's net and its pull resistor's other net. A miss is a `DrcKind::PartRule` marker, which counts as a warning.
+  - `value` may list alternatives (`10n/22n`); `max_mm` left empty uses Section 13's distances; `via` names the pull resistor's value.
+  - A table applies to a part by reference, or when the part's value contains its key (3 characters or more).
+- **The check.** Code checks confirmed rules only (`pcb_core::part_rules::check_part_rules`).
+  - A rail glob matches a pad's pin name (its `_<pad>` suffix dropped) or its net name, full or leaf. Pin names win when any pad matches by name, so a feedback pin on the same net isn't taken for a supply pin.
+  - `CapsPerRailPin` and `BulkCap` use Section 13's distances. Caps go to pins nearest first, each counted once; values match within 20 %.
+  - `StrapPin` checks the pad's net and its pull resistor's other net.
+  - `RailVoltage` reads the voltage from the net name (`+3V3` is 3.3 V).
+  - A miss is a `DrcKind::PartRule` marker, which counts as a warning. It names the pad, the rule and its page, for example `U201.7 (+3V3): 0 of 1 100nF caps per VCC pin within 5 mm; nearest at 18.3 mm (p. 13)`.
 - **Reading a datasheet.**
   1. Drop a PDF on a selected part. pdf.js extracts its text with page numbers, in the browser.
   2. Code splits the text into sections by headings and pages.
   3. Sections are ranked by keywords (VDD, decoupling, bypass, 100 nF, recommended operating, strapping, boot, layout), and by meaning with a small embedding model run with Transformers.js (`embed`, downloaded on first use, about 25–100 MB).
   4. The extracted text and its index are kept in browser storage per part number.
-  5. The top sections, each tagged with its page, go to the model, which drafts the rules.
-  6. Every drafted row shows its quote and page and starts unconfirmed. The Inspector's **Part rules** table confirms, edits or deletes each row.
+  5. From the top sections, up to 12 sentences that read like rules (a value with a unit near a supply or strap word) go to the model, **one short request per sentence**. Pages are the PDF's own page numbers.
+     - Long prompts back to back reset some GPUs, and the small model drafts one sentence far better than a page.
+  6. The model gives up to two rules per sentence, and code checks each before it is kept:
+     - the rail must be a pin or net name on the part, and not ground;
+     - every capacitance must appear in the sentence (a unit slip such as 4.7 nF for 4.7 µF takes the sentence's value);
+     - the unit decides the kind: under 1 µF is a cap per pin, 1 µF or more a bulk cap;
+     - a voltage range must use numbers the sentence states;
+     - the quote and page are the sentence's own, never the model's.
+  7. Every drafted row shows its quote and page and starts unconfirmed. The Inspector's **Part rules** table confirms, edits or deletes each row, and shows each confirmed row's misses under it.
 - There is no OCR. A PDF with no text layer says so.
 
 ### 14.9 Placement proposals (wave 4)
@@ -848,6 +862,10 @@ Build in four waves (14.11), each with its own acceptance gate.
   - **intent** (single-intent questions): 1 for a right query type with the right names, 0.5 for the right type only.
   - **coverage** (the others): the share of their query types and names the calls covered.
   - Answers to questions are not scored yet.
+- **Drafting (wave 3).** `drafting.json` names each datasheet case: the PDF in `datasheets/` (ignored by git), the part, and the rules it must yield (kind, rail and page).
+  - `run.mjs --extract` reads each PDF with the viewer's pdf.js code and writes `<file>.pages.json`.
+  - `build` splits and ranks the pages by keywords only (the browser adds meaning) and saves each case's sentences and per-sentence prompts.
+  - The page runs each sentence as its own call. The scorer reads every reply as the viewer does and reports **recall** (expected rules drafted), rules lost by the ranking before the model saw them, other rules and failed calls. It also confirms every drafted rule and prints the misses that result on the board.
 - **Expected answers** come from rules over each packet's facts (`pcb_core::assistant::eval::expect_drc`, `expect_airwire`, `expect_part`), written from what each Explain is for and kept apart from the template code. Each holds the buttons a first pick should be among, the buttons that help, the buttons that are wrong (rip-ups or refills for a clearance, for example) and the names a good answer mentions. Hand corrections go in `labels.json` by case ID and replace the rules for that case; each carries a `note` saying why. Highlighting a net only looks, so the rules count it as neither good nor wrong, except for a part's own unrouted nets.
 - **Scores** run 0–1 per feature (`drc`, `airwire`, `part`, and `drc_kicad` for the DRC cases KiCad reports too):
   - **action:** half for a first pick among the best, half for the share of picks that help, less half for each wrong pick. The decision is checked again as the viewer checks it, so an unreadable one scores 0.
@@ -869,6 +887,7 @@ Build in four waves (14.11), each with its own acceptance gate.
 3. **Part requirement tables:** 14.8a.
    - From the RP2350 and 74LVC16373 datasheets, the drafts include the per-pin decoupling rules with correct quotes and pages.
    - Once confirmed, U201's missing caps on the A500 board are reported as `PartRule` misses.
+   - Met with Qwen 2.5 1.5B (2026-12-08): recall 1.00 on 4 expected rules (VCC p. 13 on the 74LVC16373A; DVDD p. 401, USB_OTP_VDD and ADC_AVDD p. 402 on the RP2350). In the viewer, confirming the VCC rule reports U201's pins 7, 18, 31 and 42, with their nearest caps 11–20 mm away.
 4. **Placement proposals:** 14.9.
    - Find worst returns up to five parts with suggestions that have no placement issues.
    - Every suggestion lowers the placement score.

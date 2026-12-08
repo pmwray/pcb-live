@@ -123,6 +123,126 @@ pub struct Suite {
     /// The models that plan one query (intent-first, 14.8).
     #[serde(default)]
     pub small_models: Vec<String>,
+    /// Part-table drafting from datasheets (14.8a).
+    #[serde(default)]
+    pub drafts: Vec<DraftCase>,
+}
+
+/// A rule a draft must hold (`drafting.json`): its kind (as the draft
+/// names it: `caps_per_pin`, `bulk_cap`, ...), its rail or pin, and the
+/// PDF page of its sentence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExpectedRule {
+    pub kind: String,
+    pub rail: String,
+    pub page: u32,
+}
+
+/// A hand-checked datasheet case: the expected rules come from reading
+/// the datasheet, not from the drafting code.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DraftSpec {
+    pub id: String,
+    /// The PDF, in `assist-evals/datasheets/`.
+    pub file: String,
+    /// The part on the board the datasheet is for.
+    pub reference: String,
+    pub expect: Vec<ExpectedRule>,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// A drafting case: the spec, the sentences code picked and a prompt for
+/// each (one request per sentence; the reply to sentence `n` is saved as
+/// `<id>#<n>`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DraftCase {
+    #[serde(flatten)]
+    pub spec: DraftSpec,
+    pub sentences: Vec<crate::assist::datasheet::Sentence>,
+    /// Whether the expected rules' sentences were among those picked: a
+    /// miss here is the ranking's, not the model's.
+    pub sources_shown: Vec<bool>,
+    /// What a drafted rule may name on the part (`draft::part_names`).
+    #[serde(default)]
+    pub names: Vec<String>,
+    pub calls: Vec<Vec<super::ChatMessage>>,
+    pub schema: serde_json::Value,
+}
+
+impl DraftCase {
+    /// The reply ID of sentence `n`.
+    pub fn call_id(&self, n: usize) -> String {
+        format!("{}#{n}", self.spec.id)
+    }
+
+    /// The rules the replies drafted, merged as the viewer merges them;
+    /// `None` when no sentence has a reply.
+    pub fn drafted(&self, replies: &BTreeMap<String, Result<String, String>>) -> Option<Vec<crate::part_rules::PartRule>> {
+        let mut any = false;
+        let mut rules = Vec::new();
+        for s in &self.sentences {
+            if let Some(Ok(text)) = replies.get(&self.call_id(s.n)) {
+                any = true;
+                super::draft::merge(&mut rules, super::draft::read_sentence(text, s, &self.names).unwrap_or_default());
+            }
+        }
+        any.then_some(rules)
+    }
+}
+
+/// How drafting did: over all expected rules, the share drafted with the
+/// right kind, rail and page.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DraftScore {
+    pub cases: usize,
+    pub expected: usize,
+    pub found: usize,
+    pub recall: f64,
+    /// Rules drafted in all, and those matching no expected rule (not
+    /// wrong: the expected lists hold the per-pin rules only).
+    pub rules: usize,
+    pub others: usize,
+    /// Expected rules whose sentence the ranking didn't pick.
+    pub not_shown: usize,
+    /// Cases with no reply at all.
+    pub failed: usize,
+}
+
+fn kind_tag(k: &crate::part_rules::PartRuleKind) -> (&'static str, &str) {
+    use crate::part_rules::PartRuleKind::*;
+    match k {
+        CapsPerRailPin { rail_glob, .. } => ("caps_per_pin", rail_glob),
+        BulkCap { rail_glob, .. } => ("bulk_cap", rail_glob),
+        StrapPin { pad, .. } => ("strap_pin", pad),
+        RailVoltage { rail_glob, .. } => ("rail_voltage", rail_glob),
+    }
+}
+
+/// Whether a drafted rule is the expected one: same kind and page, and a
+/// rail that names the expected one (either way round, as globs).
+pub fn rule_matches(r: &crate::part_rules::PartRule, e: &ExpectedRule) -> bool {
+    use crate::part_rules::glob_match;
+    let (kind, rail) = kind_tag(&r.kind);
+    kind == e.kind && r.page == e.page && (glob_match(rail, &e.rail) || glob_match(&e.rail, rail))
+}
+
+/// Score each model's drafts.
+pub fn score_drafts(cases: &[DraftCase], replies: &BTreeMap<String, Result<String, String>>) -> DraftScore {
+    let mut s = DraftScore { cases: cases.len(), ..Default::default() };
+    for c in cases {
+        s.expected += c.spec.expect.len();
+        s.not_shown += c.sources_shown.iter().filter(|x| !**x).count();
+        let Some(rules) = c.drafted(replies) else {
+            s.failed += 1;
+            continue;
+        };
+        s.rules += rules.len();
+        s.found += c.spec.expect.iter().filter(|e| rules.iter().any(|r| rule_matches(r, e))).count();
+        s.others += rules.iter().filter(|r| !c.spec.expect.iter().any(|e| rule_matches(r, e))).count();
+    }
+    s.recall = if s.expected == 0 { 0.0 } else { s.found as f64 / s.expected as f64 };
+    s
 }
 
 fn short(net: &str) -> String {
@@ -168,7 +288,7 @@ pub fn expect_drc(f: &DrcFacts) -> Expect {
             let best = if menu.contains(&"refill") { vec!["refill".to_string()] } else { ids(menu.iter().copied(), |id| id == "select_a") };
             (best, ids(menu.iter().copied(), |id| id == "refill" || looking(id)), ids(menu.iter().copied(), |id| id.starts_with("ripup:")))
         }
-        DrcKind::Decoupling => {
+        DrcKind::Decoupling | DrcKind::PartRule => {
             names.extend(f.detail.iter().flat_map(|d| crate::assist::reference_words(d)));
             (
                 ids(menu.iter().copied(), |id| id == "select_a" || id == "centre"),
@@ -350,6 +470,9 @@ pub struct ModelScores {
     /// Ask the board's questions (14.8), if the run had them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub questions: Option<QuestionScore>,
+    /// Part-table drafting (14.8a), if the run had it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drafts: Option<DraftScore>,
 }
 
 /// `assistant-evals.json` (14.1, 14.10).
@@ -408,6 +531,7 @@ pub fn score_suite(board: &BoardSnapshot, suite: &Suite, model: &str, replies: &
         unconstrained: mode("free"),
         code_picked: mode("code"),
         questions: None,
+        drafts: None,
         model: model.to_string(),
         features,
         load_ms: None,
@@ -601,7 +725,7 @@ mod tests {
         c2.id = "part-1".into();
         c2.feature = Feature::Part;
         c2.kicad = None;
-        let suite = Suite { board: "demo".into(), board_as_of: "today".into(), models: Vec::new(), cases: vec![c, c2], questions: Vec::new(), small_models: Vec::new() };
+        let suite = Suite { board: "demo".into(), board_as_of: "today".into(), models: Vec::new(), cases: vec![c, c2], questions: Vec::new(), small_models: Vec::new(), drafts: Vec::new() };
         let t = score_suite(&b, &suite, "templates", &template_replies(&suite));
         assert_eq!(t.features["drc"].action, 1.0);
         assert_eq!(t.features["drc_kicad"].cases, 1);
@@ -620,7 +744,7 @@ mod tests {
         let ratsnest = crate::ratsnest::compute_ratsnest(&board);
         let ctx = AssistContext { net_classes: crate::NetClass::defaults(), default_clearance_mm: 0.2, kicad_linked: false };
         let cfg = crate::placement::DecouplingConfig::default();
-        let input = QueryInput { board: &board, ctx: &ctx, ratsnest: &ratsnest, drc: &[], decoupling: &cfg, blockers: None };
+        let input = QueryInput { board: &board, ctx: &ctx, ratsnest: &ratsnest, drc: &[], decoupling: &cfg, part_rules: &[], blockers: None };
         let r = board.footprints.keys().next().unwrap().clone();
         let q = |id: &str, single, queries: &[&str], names: &[&str]| {
             QuestionCase::new(Question { id: id.into(), question: "?".into(), single_intent: single, queries: s(queries), names: s(names), note: String::new() })
@@ -642,5 +766,37 @@ mod tests {
         let sc = score_questions(&input, &qs, &replies, 4);
         assert_eq!(sc.coverage, 1.0);
         assert!((sc.valid - 2.0 / 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn drafts_score_by_kind_rail_and_page() {
+        use crate::assist::datasheet::Sentence;
+        let sentences = vec![
+            Sentence { n: 1, page: 401, text: "The two DVDD pins should be decoupled with a 100nF capacitor.".into() },
+            Sentence { n: 2, page: 402, text: "ADC_AVDD should be decoupled with a 100nF capacitor.".into() },
+        ];
+        let spec = DraftSpec {
+            id: "draft:x".into(),
+            file: "x.pdf".into(),
+            reference: "U1".into(),
+            expect: vec![
+                ExpectedRule { kind: "caps_per_pin".into(), rail: "DVDD".into(), page: 401 },
+                ExpectedRule { kind: "caps_per_pin".into(), rail: "ADC_AVDD".into(), page: 402 },
+            ],
+            note: String::new(),
+        };
+        let case = DraftCase { spec, sentences, sources_shown: vec![true, true], names: vec![], calls: vec![], schema: serde_json::json!({}) };
+        let mut replies = BTreeMap::new();
+        // The model put ADC_AVDD's rule on the DVDD sentence: the wrong page.
+        replies.insert(
+            "draft:x#1".to_string(),
+            Ok(r#"{"rules":[{"kind":"caps_per_pin","rail":"DVDD","count":1},{"kind":"caps_per_pin","rail":"ADC_AVDD","count":1}]}"#.to_string()),
+        );
+        replies.insert("draft:x#2".to_string(), Ok(r#"{"rules":[]}"#.to_string()));
+        let s = score_drafts(std::slice::from_ref(&case), &replies);
+        assert_eq!((s.expected, s.found, s.rules, s.others, s.failed), (2, 1, 2, 1, 0));
+        assert_eq!(s.recall, 0.5);
+        let s = score_drafts(&[case], &BTreeMap::new());
+        assert_eq!((s.found, s.failed), (0, 1));
     }
 }

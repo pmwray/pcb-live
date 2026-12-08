@@ -71,6 +71,8 @@ pub struct QueryInput<'a> {
     pub ratsnest: &'a BTreeMap<NetId, Vec<Airwire>>,
     pub drc: &'a [DrcMarker],
     pub decoupling: &'a DecouplingConfig,
+    /// Part requirement tables (14.8a); their misses are in `drc`.
+    pub part_rules: &'a [crate::part_rules::PartRules],
     /// The router's blocker report (pcb-core can't call the router).
     pub blockers: Option<&'a BlockersFn<'a>>,
 }
@@ -123,10 +125,8 @@ pub fn run(q: &QueryInput, call: &QueryCall) -> Result<Value, String> {
             Ok(decoupling(q, part.as_deref()))
         }
         "part_rule_misses" => {
-            if let Some(r) = names.first() {
-                resolve_part(b, r)?;
-            }
-            Ok(json!({ "misses": [], "note": "No part requirement tables are confirmed yet, so there is nothing to check against." }))
+            let part = names.first().map(|r| resolve_part(b, r)).transpose()?;
+            Ok(part_rule_misses(q, part.as_deref()))
         }
         "placement_score" => {
             let s = ScoreIndex::build(b).score;
@@ -562,6 +562,7 @@ fn drc_kind(name: &str) -> Option<DrcKind> {
         "edge" | "edges" | "edge clearance" => Some(DrcKind::Edge),
         "unconnected" | "unconnected pads" => Some(DrcKind::Unconnected),
         "decoupling" => Some(DrcKind::Decoupling),
+        "part rule" | "part_rule" | "part rules" | "partrule" => Some(DrcKind::PartRule),
         _ => None,
     }
 }
@@ -628,6 +629,30 @@ fn decoupling(q: &QueryInput, part: Option<&str>) -> Value {
     v
 }
 
+fn part_rule_misses(q: &QueryInput, part: Option<&str>) -> Value {
+    let b = q.board;
+    let applies = |t: &crate::part_rules::PartRules| {
+        b.footprints.values().any(|f| part.is_none_or(|r| f.reference == r) && t.applies_to(f))
+    };
+    let confirmed: usize = q.part_rules.iter().filter(|t| applies(t)).map(|t| t.rules.iter().filter(|r| r.confirmed).count()).sum();
+    if confirmed == 0 {
+        let what = part.map_or("the board".to_string(), |p| p.to_string());
+        return json!({ "misses": [], "note": format!("No confirmed part-table rules apply to {what}, so there is nothing to check against.") });
+    }
+    let misses: Vec<String> = q
+        .drc
+        .iter()
+        .filter(|m| m.kind == DrcKind::PartRule)
+        .filter_map(|m| m.detail.clone())
+        .filter(|d| part.is_none_or(|r| d.starts_with(&format!("{r}.")) || d.starts_with(&format!("{r}:"))))
+        .collect();
+    let n = misses.len();
+    let mut v = capped("misses", misses);
+    v["miss_count"] = json!(n);
+    v["confirmed_rules"] = json!(confirmed);
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -638,7 +663,7 @@ mod tests {
         let ratsnest = crate::ratsnest::compute_ratsnest(&board);
         let ctx = AssistContext { net_classes: NetClass::defaults(), default_clearance_mm: 0.2, kicad_linked: false };
         let cfg = DecouplingConfig::default();
-        f(&QueryInput { board: &board, ctx: &ctx, ratsnest: &ratsnest, drc: &[], decoupling: &cfg, blockers: None })
+        f(&QueryInput { board: &board, ctx: &ctx, ratsnest: &ratsnest, drc: &[], decoupling: &cfg, part_rules: &[], blockers: None })
     }
 
     fn call(query: &str, names: &[&str]) -> QueryCall {

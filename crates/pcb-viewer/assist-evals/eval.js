@@ -122,6 +122,63 @@ async function runQuestion(engine, q, small) {
   return r;
 }
 
+// One sentence of a drafting case (SPEC 14.8a): the model's rules for it.
+// The scorer reads them as the viewer does.
+async function runDraft(engine, id, messages, schema) {
+  const r = { id, decision: "", text: "", decide_ms: 0, write_ms: 0, tokens: 0 };
+  try {
+    const t = performance.now();
+    // As the viewer's shim: 48 tokens per rule, two rules a sentence.
+    const out = await decide(engine, messages, schema, 48 * 2);
+    r.decision = out.json;
+    r.decide_mode = out.mode;
+    r.decide_ms = performance.now() - t;
+  } catch (e) {
+    r.error = String((e && e.message) || e);
+  }
+  return r;
+}
+
+// `?extract`: read each drafting case's PDF with the viewer's own reader
+// (datasheet.js and pdf.js) and save its pages for `assist-evals build`.
+async function extract() {
+  await new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/web/datasheet.js";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("no datasheet.js"));
+    document.head.appendChild(s);
+  });
+  const waiting = new Map();
+  globalThis.pcbDatasheet.listen((text) => {
+    const m = JSON.parse(text);
+    const w = waiting.get(m.payload.request_id);
+    if (!w) return;
+    if (m.type === "Progress") log(`   ${m.payload.text}`);
+    else if (m.type === "Pages") w.resolve(m.payload.pages);
+    else if (m.type === "Error") w.reject(new Error(m.payload.message));
+  });
+  const specs = await (await fetch("drafting.json")).json();
+  let id = 0;
+  for (const spec of specs) {
+    log(`== ${spec.file}`);
+    const res = await fetch(`datasheets/${spec.file}`);
+    if (!res.ok) {
+      log(`ERROR datasheets/${spec.file} is missing`);
+      continue;
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const n = ++id;
+    const pages = await new Promise((resolve, reject) => {
+      waiting.set(n, { resolve, reject });
+      globalThis.pcbDatasheet.read(n, spec.file, spec.file, bytes);
+    });
+    await fetch(`/pages?file=${encodeURIComponent(spec.file)}`, { method: "POST", body: JSON.stringify(pages) });
+    log(`   ${pages.length} pages saved`);
+  }
+  await fetch("/done", { method: "POST", body: "ok" });
+}
+
 // `?delete=ID`: remove one model from this browser's cache, and stop.
 async function deleteModel(id) {
   await webllm.deleteModelAllInfoInCache(id);
@@ -132,6 +189,7 @@ async function deleteModel(id) {
 
 async function main() {
   if (params.get("delete")) return deleteModel(params.get("delete"));
+  if (params.has("extract")) return extract();
   if (!("gpu" in navigator) || !(await navigator.gpu.requestAdapter())) {
     log("ERROR no WebGPU adapter in this browser");
     await fetch("/done", { method: "POST", body: "no webgpu" });
@@ -142,11 +200,13 @@ async function main() {
   const picked = (c) => !only || only.split(",").some((p) => c.id.startsWith(p));
   let cases = suite.cases.filter(picked);
   let questions = (suite.questions || []).filter(picked);
+  let drafts = (suite.drafts || []).filter(picked);
   if (limit) {
     cases = cases.slice(0, limit);
     questions = questions.slice(0, limit);
+    drafts = drafts.slice(0, limit);
   }
-  log(`${cases.length} cases, ${questions.length} questions, models: ${models.join(", ")}`);
+  log(`${cases.length} cases, ${questions.length} questions, ${drafts.length} datasheets, models: ${models.join(", ")}`);
   for (const model of models) {
     log(`== ${model}: loading`);
     let engine;
@@ -212,6 +272,23 @@ async function main() {
       }
       await save([r]);
       log(`   q ${i + 1}/${questions.length} ${q.id} ${r.error ? "ERROR " + r.error : `${r.decision} ${(r.decide_ms / 1000).toFixed(1)} s`}`);
+    }
+    for (const d of drafts) {
+      for (const [k, messages] of d.calls.entries()) {
+        const id = `${d.id}#${d.sentences[k].n}`;
+        if (done.has(id)) continue;
+        let r = await runDraft(engine, id, messages, d.schema);
+        if (r.error && broken(r.error)) {
+          log(`   the engine broke (${r.error}); starting a fresh one and trying again`);
+          try {
+            await engine.unload();
+          } catch {}
+          engine = await webllm.CreateMLCEngine(model);
+          r = await runDraft(engine, id, messages, d.schema);
+        }
+        await save([r]);
+        log(`   ${id} ${r.error ? "ERROR " + r.error : `${r.decision} ${(r.decide_ms / 1000).toFixed(1)} s`}`);
+      }
     }
     await engine.unload();
   }

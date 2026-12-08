@@ -4,6 +4,7 @@
 // WebGPU on, and saves what the page posts back.
 //
 //   cargo run --release -p pcb-bridge --bin assist-evals -- build
+//   node crates/pcb-viewer/assist-evals/run.mjs --extract   (once: datasheet text for the drafting cases)
 //   node crates/pcb-viewer/assist-evals/run.mjs [--models ID,ID] [--only PREFIX,..] [--limit N] [--resume] [--decide-model] [--headed] [--browser PATH]
 //   cargo run --release -p pcb-bridge --bin assist-evals -- score
 //
@@ -16,7 +17,7 @@ import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname, join, extname, normalize } from "node:path";
+import { basename, dirname, join, extname, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -45,7 +46,7 @@ if (!existsSync(join(here, "cases.json"))) {
   process.exit(2);
 }
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".pdf": "application/pdf" };
 const slug = (s) => s.replace(/[^A-Za-z0-9.-]/g, "_");
 let child;
 let finished;
@@ -77,11 +78,20 @@ const server = createServer(async (req, res) => {
       }
       await writeFile(file, JSON.stringify(run, null, 2));
       console.log(`saved ${file}`);
+    } else if (req.method === "POST" && url.pathname === "/pages") {
+      // --extract: a datasheet's pages, as pdf.js read them in the page.
+      const file = basename(url.searchParams.get("file") || "");
+      if (!file.endsWith(".pdf")) throw new Error("not a datasheet");
+      const out = join(here, "datasheets", file + ".pages.json");
+      await writeFile(out, await body(req));
+      console.log(`saved ${out}`);
     } else if (req.method === "POST" && url.pathname === "/done") {
       finished(await body(req));
     } else {
-      const path = normalize(join(here, url.pathname === "/" ? "eval.html" : url.pathname));
-      if (!path.startsWith(here) || path.includes(".browser")) throw new Error("not served");
+      // The viewer's own datasheet reader, so the evals read PDFs as it does.
+      const web = url.pathname.startsWith("/web/") ? join(here, "..", "web", basename(url.pathname)) : null;
+      const path = web ?? normalize(join(here, url.pathname === "/" ? "eval.html" : url.pathname));
+      if ((!web && !path.startsWith(here)) || path.includes(".browser")) throw new Error("not served");
       res.setHeader("content-type", TYPES[extname(path)] ?? "application/octet-stream");
       res.end(await readFile(path));
       return;
@@ -101,6 +111,7 @@ server.listen(Number(opt("--port") ?? 8093), "127.0.0.1", () => {
   if (opt("--only")) q.set("only", opt("--only"));
   if (opt("--delete")) q.set("delete", opt("--delete"));
   if (args.includes("--resume")) q.set("resume", "1");
+  if (args.includes("--extract")) q.set("extract", "1");
   if (args.includes("--decide-model")) q.set("decide", "model");
   const page = `http://127.0.0.1:${port}/eval.html?${q}`;
   const flags = [

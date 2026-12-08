@@ -7,6 +7,8 @@
 
 mod app;
 mod ask;
+mod rules;
+mod rules_panel;
 mod assist;
 mod assistant;
 mod canvas;

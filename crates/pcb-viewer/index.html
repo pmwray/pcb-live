@@ -11,7 +11,11 @@
          be loaded before the wasm starts, so it is a plain script. -->
     <link data-trunk rel="copy-file" href="web/assistant.js" />
     <link data-trunk rel="copy-file" href="web/assistant-worker.js" />
+    <!-- Datasheet reading and the embedding worker for part tables (SPEC 14.8a). -->
+    <link data-trunk rel="copy-file" href="web/datasheet.js" />
+    <link data-trunk rel="copy-file" href="web/embed-worker.js" />
     <script src="assistant.js"></script>
+    <script src="datasheet.js"></script>
     <style>
         html, body { margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden; background: #1b1b1f; }
         #pcb_viewer_canvas { display: block; width: 100%; height: 100%; }

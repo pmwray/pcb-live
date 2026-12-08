@@ -71,7 +71,7 @@
           "failed": 0
         }
       },
-      "load_ms": 2086.2999999523163,
+      "load_ms": 1794.8999999761581,
       "answer_ms": 13608.797727281397,
       "tokens_per_s": 5.723241923453441,
       "unconstrained": 0,
@@ -83,6 +83,16 @@
         "intent": 0.90625,
         "single": 16,
         "coverage": 0.8125,
+        "failed": 0
+      },
+      "drafts": {
+        "cases": 2,
+        "expected": 4,
+        "found": 4,
+        "recall": 1.0,
+        "rules": 12,
+        "others": 5,
+        "not_shown": 0,
         "failed": 0
       }
     }

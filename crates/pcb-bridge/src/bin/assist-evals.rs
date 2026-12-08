@@ -161,7 +161,7 @@ fn build(board_path: &str, as_of: &str, dir: &Path, kicad: bool) -> Res<()> {
     let mut parts = spread(&with_issues, PARTS / 2);
     parts.extend(spread(&others, PARTS - parts.len()));
     for r in parts {
-        let Some(f) = assist::part_facts(&board, &ctx, &cfg.decoupling, &r, &[]) else { continue };
+        let Some(f) = assist::part_facts(&board, &ctx, &cfg.decoupling, &cfg.part_rules, &r, &[]) else { continue };
         let t = assist::explain_part(&f);
         let expect = eval::expect_part(&f);
         let what = format!("Review part {r}: what needs attention, most important first.");
@@ -200,22 +200,74 @@ fn build(board_path: &str, as_of: &str, dir: &Path, kicad: bool) -> Res<()> {
         }
     }
 
+    let drafts = draft_cases(&board, dir)?;
+
     let models = pcb_core::assistant::MODELS.iter().map(|m| m.id.to_string()).collect();
     let small_models = pcb_core::assistant::MODELS.iter().filter(|m| m.small).map(|m| m.id.to_string()).collect();
-    let suite = Suite { board: board_path.replace('\\', "/"), board_as_of: as_of.into(), models, cases, questions, small_models };
+    let suite = Suite { board: board_path.replace('\\', "/"), board_as_of: as_of.into(), models, cases, questions, small_models, drafts };
     std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join("cases.json"), serde_json::to_string_pretty(&suite)?)?;
     let count = |f: Feature| suite.cases.iter().filter(|c| c.feature == f).count();
     eprintln!(
-        "{} cases: {} DRC ({} also reported by KiCad), {} airwires, {} parts; {} questions",
+        "{} cases: {} DRC ({} also reported by KiCad), {} airwires, {} parts; {} questions; {} datasheets",
         suite.cases.len(),
         count(Feature::Drc),
         suite.cases.iter().filter(|c| c.kicad == Some(KicadCheck::Reported)).count(),
         count(Feature::Airwire),
         count(Feature::Part),
-        suite.questions.len()
+        suite.questions.len(),
+        suite.drafts.len()
     );
     Ok(())
+}
+
+/// Drafting cases (14.8a): each hand-checked datasheet in `drafting.json`
+/// whose text `run.mjs --extract` has saved (`datasheets/<file>.pages.json`,
+/// from pdf.js as the viewer reads it). Sections are ranked by keywords
+/// only: the viewer's ranking by meaning needs the browser.
+fn draft_cases(board: &pcb_core::BoardSnapshot, dir: &Path) -> Res<Vec<eval::DraftCase>> {
+    use pcb_core::assist::datasheet::{self, Page};
+    use pcb_core::assistant::draft;
+    let path = dir.join("drafting.json");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let specs: Vec<eval::DraftSpec> = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+    let mut out = Vec::new();
+    for spec in specs {
+        let pages_path = dir.join("datasheets").join(format!("{}.pages.json", spec.file));
+        if !pages_path.exists() {
+            eprintln!("{}: no {} (run run.mjs --extract first); skipped", spec.id, pages_path.display());
+            continue;
+        }
+        let fp = board.footprints.get(&spec.reference).ok_or_else(|| format!("drafting.json: {}: {} is not on the board", spec.id, spec.reference))?;
+        let pages: Vec<Page> = serde_json::from_str(&std::fs::read_to_string(&pages_path)?)?;
+        let sections = datasheet::split_sections(&pages);
+        let mut ranked = datasheet::rank_by_keywords(&sections);
+        ranked.truncate(datasheet::EMBED_CANDIDATES);
+        let sentences = datasheet::draft_sentences(&sections, &ranked);
+        let sources_shown: Vec<bool> = spec
+            .expect
+            .iter()
+            .map(|e| sentences.iter().any(|s| s.page == e.page && s.text.to_uppercase().contains(&e.rail.to_uppercase())))
+            .collect();
+        let value = if fp.value.trim().is_empty() { spec.reference.clone() } else { fp.value.trim().to_string() };
+        let supply = draft::supply_pins(board, fp);
+        let calls = sentences.iter().map(|s| draft::sentence_messages(&format!("{value} ({})", spec.reference), &supply, s)).collect();
+        let schema = draft::sentence_schema();
+        eprintln!(
+            "{}: {} pages, {} sections, {} sentences; expected sources shown {}/{}",
+            spec.id,
+            pages.len(),
+            sections.len(),
+            sentences.len(),
+            sources_shown.iter().filter(|x| **x).count(),
+            sources_shown.len()
+        );
+        let names = draft::part_names(board, fp);
+        out.push(eval::DraftCase { spec, sentences, sources_shown, names, calls, schema });
+    }
+    Ok(out)
 }
 
 /// Where KiCad's DRC finds problems, in mm.
@@ -296,7 +348,7 @@ fn score(dir: &Path) -> Res<()> {
     let ctx = context(&cfg);
     let ratsnest = compute_ratsnest(&board);
     let drc = pcb_router::drc::check_board(&board, &cfg);
-    let input = assist::query::QueryInput { board: &board, ctx: &ctx, ratsnest: &ratsnest, drc: &drc, decoupling: &cfg.decoupling, blockers: None };
+    let input = assist::query::QueryInput { board: &board, ctx: &ctx, ratsnest: &ratsnest, drc: &drc, decoupling: &cfg.decoupling, part_rules: &cfg.part_rules, blockers: None };
     let results = dir.join("results");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&results)
         .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect())
@@ -308,6 +360,12 @@ fn score(dir: &Path) -> Res<()> {
             .replies
             .iter()
             .filter(|r| suite.questions.iter().any(|q| q.question.id == r.id))
+            .map(|r| (r.id.clone(), r.error.clone().map_or_else(|| Ok(r.decision.clone()), Err)))
+            .collect();
+        let drafts: BTreeMap<String, Result<String, String>> = run
+            .replies
+            .iter()
+            .filter(|r| suite.drafts.iter().any(|d| r.id.starts_with(&format!("{}#", d.spec.id))))
             .map(|r| (r.id.clone(), r.error.clone().map_or_else(|| Ok(r.decision.clone()), Err)))
             .collect();
         let replies: BTreeMap<String, Reply> = run
@@ -327,11 +385,38 @@ fn score(dir: &Path) -> Res<()> {
             let calls = if suite.small_models.contains(&run.model) { 1 } else { assist::query::CALLS_MAX };
             s.questions = Some(eval::score_questions(&input, &suite.questions, &questions, calls));
         }
+        if !drafts.is_empty() {
+            s.drafts = Some(eval::score_drafts(&suite.drafts, &drafts));
+            confirmed_misses(&board, &cfg, &suite.drafts, &drafts, &run.model);
+        }
         report.models.push(s);
     }
     std::fs::write(dir.join("assistant-evals.json"), serde_json::to_string_pretty(&report)?)?;
     print_report(&report);
     Ok(())
+}
+
+/// The 14.11 check: each case's drafted rules, all confirmed, against its
+/// part on the board; the misses the DRC would report.
+fn confirmed_misses(
+    board: &pcb_core::BoardSnapshot,
+    cfg: &RouteConfig,
+    cases: &[eval::DraftCase],
+    replies: &BTreeMap<String, Result<String, String>>,
+    model: &str,
+) {
+    for c in cases {
+        let Some(mut rules) = c.drafted(replies) else { continue };
+        for r in &mut rules {
+            r.confirmed = true;
+        }
+        let table = pcb_core::part_rules::PartRules { reference_or_value: c.spec.reference.clone(), rules, source: Some(c.spec.file.clone()) };
+        let misses = pcb_router::drc::part_rule_markers(board, &[table], &cfg.decoupling);
+        eprintln!("{model} {}: {} PartRule misses once confirmed", c.spec.id, misses.len());
+        for m in misses.iter().take(8) {
+            eprintln!("    {}", m.detail.as_deref().unwrap_or("?"));
+        }
+    }
 }
 
 fn print_report(r: &EvalReport) {
@@ -348,6 +433,12 @@ fn print_report(r: &EvalReport) {
             eprintln!(
                 "  questions  n={:<3} valid {:.2}  intent {:.2} (n={})  coverage {:.2}  failed {}  ({} call(s) a question)",
                 q.cases, q.valid, q.intent, q.single, q.coverage, q.failed, q.calls_max
+            );
+        }
+        if let Some(d) = &m.drafts {
+            eprintln!(
+                "  drafts     n={:<3} recall {:.2} ({}/{} expected rules; {} not shown by the ranking)  {} rules drafted, {} others  failed {}",
+                d.cases, d.recall, d.found, d.expected, d.not_shown, d.rules, d.others, d.failed
             );
         }
         if m.code_picked > 0 {

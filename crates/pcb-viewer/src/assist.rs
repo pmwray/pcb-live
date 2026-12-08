@@ -156,7 +156,7 @@ impl ViewerState {
                     .and_then(|g| b.footprints.get(r).map(|fp| pcb_core::placement::swap_group_pads(fp, &g.pads)))
                     .unwrap_or_default();
                 let what = format!("Review part {r}: what needs attention, most important first.");
-                match assist::part_facts(b, &ctx, &self.router.decoupling(), r, &swaps) {
+                match assist::part_facts(b, &ctx, &self.router.decoupling(), self.part_rules(), r, &swaps) {
                     Some(f) => {
                         let t = assist::explain_part(&f);
                         Facts { what, packet: packet(serde_json::to_value(&f)), menu: f.actions, text: t.text, ids: t.action_ids }
@@ -218,13 +218,15 @@ impl ViewerState {
                     self.explain(t);
                 }
                 self.run_pending_ask();
+                self.run_pending_draft();
                 continue;
             }
             if matches!(self.assistant.state, crate::assistant::ModelState::Unavailable(_) | crate::assistant::ModelState::Failed(_)) {
                 self.assistant.pending = None;
                 self.drop_pending_ask();
+                self.drop_pending_draft();
             }
-            if self.assistant.on_test_response(&r, time) || self.on_ask_response(&r) {
+            if self.assistant.on_test_response(&r, time) || self.on_ask_response(&r) || self.on_draft_response(&r) {
                 continue;
             }
             self.on_answer_response(r);

@@ -151,7 +151,30 @@ pub fn clearance_violations(board: &BoardSnapshot, clearance: f64, only: Option<
 pub fn check_board(board: &BoardSnapshot, cfg: &RouteConfig) -> Vec<DrcMarker> {
     let mut out = check_copper(board, cfg);
     out.extend(decoupling_markers(board, &cfg.decoupling));
+    out.extend(part_rule_markers(board, &cfg.part_rules, &cfg.decoupling));
     out
+}
+
+/// One `PartRule` marker per miss of a confirmed part-table rule (SPEC
+/// 14.8a), at the pad it names or the part's first pad.
+pub fn part_rule_markers(board: &BoardSnapshot, tables: &[pcb_core::part_rules::PartRules], cfg: &DecouplingConfig) -> Vec<DrcMarker> {
+    pcb_core::part_rules::check_part_rules(board, tables, cfg)
+        .into_iter()
+        .filter_map(|m| {
+            let fp = board.footprints.get(&m.reference)?;
+            let pad = m.pad.as_ref().and_then(|n| fp.pads.iter().find(|p| &p.pad_number == n)).or(fp.pads.first())?;
+            Some(DrcMarker {
+                kind: DrcKind::PartRule,
+                a: pad.id,
+                b: None,
+                layer: pad.copper_layers().next().unwrap_or(LayerId::FCu),
+                at: pad.position,
+                gap_mm: m.gap_mm,
+                required_mm: m.required_mm,
+                detail: Some(m.text),
+            })
+        })
+        .collect()
 }
 
 /// Markers that count as violations (warnings left out).

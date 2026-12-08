@@ -550,6 +550,8 @@ pub struct ViewerState {
     pub answer: Option<crate::assist::Answer>,
     /// Ask the board (14.8).
     pub ask: crate::ask::Ask,
+    /// Part requirement tables and datasheet drafts (SPEC 14.8a).
+    pub tables: crate::rules::PartTables,
     /// A board-changing action button waiting for Apply (SPEC 14.4).
     pub preview: Option<crate::assist::Preview>,
     /// The assistant model (SPEC 14.1).
@@ -573,6 +575,9 @@ pub struct Persisted {
     /// The chosen assistant model (SPEC 14.1).
     #[serde(default)]
     pub assistant_model: Option<String>,
+    /// Part requirement tables per board name (SPEC 14.8a).
+    #[serde(default)]
+    pub part_rules: Option<std::collections::BTreeMap<String, Vec<pcb_core::part_rules::PartRules>>>,
 }
 
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:9420";
@@ -665,6 +670,7 @@ impl ViewerState {
             measure: None,
             answer: None,
             ask: Default::default(),
+            tables: crate::rules::PartTables::new(p.part_rules.clone().unwrap_or_default(), crate::rules::link(ctx.clone())),
             preview: None,
             assistant: crate::assistant::Assistant::new(crate::assistant::link(ctx.clone()), p.assistant_model.clone()),
         };
@@ -683,6 +689,7 @@ impl ViewerState {
             swap_groups: Some(self.swap_groups.iter().filter(|g| !g.pads.trim().is_empty()).cloned().collect()),
             length_groups: Some(self.length_groups.clone()),
             assistant_model: Some(self.assistant.model_id.clone()),
+            part_rules: Some(self.tables.by_board.iter().filter(|(_, t)| !t.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()),
         }
     }
 
@@ -788,6 +795,7 @@ impl ViewerState {
         self.pump_load(time);
         self.pump_preview();
         self.pump_assistant(time);
+        self.pump_rules(time);
         match self.mode {
             SourceMode::Embedded => {
                 self.pump_router(time, dt);
@@ -1721,7 +1729,8 @@ impl ViewerState {
             }
             SourceMode::Embedded => {
                 let board = self.history.head().board.clone();
-                let cfg = self.router.route_config();
+                let mut cfg = self.router.route_config();
+                cfg.part_rules = self.part_rules().to_vec();
                 self.drc_job = Some(crate::jobs::drc(board, cfg, self.egui_ctx.clone()));
                 self.notice(time, "DRC started", false);
             }
