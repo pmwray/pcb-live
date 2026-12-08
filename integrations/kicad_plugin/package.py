@@ -222,7 +222,7 @@ def kicad_plugins_dir(kicad: str) -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--version", default="0.2.0")
+    ap.add_argument("--version", default="0.2.1")
     ap.add_argument("--skip-build", action="store_true", help="use the release binaries already built")
     ap.add_argument("--install", action="store_true", help="copy the plugin into KiCad's plugin folder")
     ap.add_argument("--kicad", default="10.0", help="KiCad settings version folder (default 10.0)")
