@@ -342,6 +342,7 @@ pub fn place_section(ui: &mut egui::Ui, st: &mut ViewerState) {
     let (stage, status, read_by, outcomes) = (p.stage, p.status.clone(), p.read_by.clone(), p.outcomes.clone());
     let pending: std::collections::BTreeMap<String, String> =
         st.pending_suggestions().into_iter().map(|s| (s.id, s.reason)).collect();
+    let shown = st.shown_suggestion().map(|s| s.id);
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             if stage == PlaceStage::Working {
@@ -385,7 +386,10 @@ pub fn place_section(ui: &mut egui::Ui, st: &mut ViewerState) {
                 }
             });
             for id in o.suggestions.iter().filter(|id| pending.contains_key(*id)) {
-                ui.label(RichText::new(format!("  • {}", pending[id])).small());
+                let on = shown.as_deref() == Some(id.as_str());
+                if ui.selectable_label(on, RichText::new(format!("  • {}", pending[id])).small()).on_hover_text("Show it on the board").clicked() {
+                    st.show_suggestion(id);
+                }
             }
         }
         ui.horizontal(|ui| {

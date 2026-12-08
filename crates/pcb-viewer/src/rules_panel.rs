@@ -195,7 +195,7 @@ pub fn part_rules_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                 if let Some(s) = &t.source {
                     ui.label(RichText::new(format!("from {s}")).small().weak());
                 }
-                if ui.small_button("✕").on_hover_text("Delete this table").clicked() {
+                if ui.small_button("×").on_hover_text("Delete this table").clicked() {
                     change = Some(Change::DeleteTable(*ti));
                 }
             });

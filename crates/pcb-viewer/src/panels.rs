@@ -348,7 +348,7 @@ fn net_classes(ui: &mut Ui, classes: &mut Vec<NetClass>) {
                 ui.add_enabled(on, egui::DragValue::new(&mut gap).speed(0.005).range(0.05..=5.0).max_decimals(3));
                 c.diff_pair_gap_mm = on.then_some(gap);
             });
-            if ui.small_button("✕").on_hover_text("Remove this class").clicked() {
+            if ui.small_button("×").on_hover_text("Remove this class").clicked() {
                 remove = Some(i);
             }
             ui.end_row();
@@ -543,11 +543,14 @@ fn suggestions_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                 st.resolve_all(time, false);
             }
         });
+        ui.label(RichText::new("Pick one to see it on the board.").small().weak());
+        let shown = st.shown_suggestion().map(|s| s.id);
         for s in pending {
             ui.horizontal_wrapped(|ui| {
                 let text = format!("{} → {:.2}, {:.2} {:.0}° {}", s.reference, s.x_mm, s.y_mm, s.rotation_deg, s.layer.kicad_name().unwrap_or("?"));
-                if ui.selectable_label(false, RichText::new(text).monospace().size(11.0)).on_hover_text(&s.reason).clicked() {
-                    st.focus = Some(Focus { lo: [s.x_mm - 2.0, s.y_mm - 2.0], hi: [s.x_mm + 2.0, s.y_mm + 2.0], keep_zoom: true });
+                let on = shown.as_deref() == Some(s.id.as_str());
+                if ui.selectable_label(on, RichText::new(text).monospace().size(11.0)).on_hover_text(&s.reason).clicked() {
+                    st.show_suggestion(&s.id);
                 }
                 if ui.add_enabled(can, egui::Button::new("Accept").small()).clicked() {
                     st.resolve_suggestion(time, &s.id, true);
@@ -753,7 +756,7 @@ fn ask_ui(ui: &mut Ui, st: &mut ViewerState) {
             ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
                 .on_hover_text("The board has changed since this was written");
         }
-        if ui.small_button("✕").on_hover_text("Clear the answer and this board's earlier answers").clicked() {
+        if ui.small_button("×").on_hover_text("Clear the answer and this board's earlier answers").clicked() {
             st.clear_ask();
         }
     });
@@ -808,16 +811,24 @@ fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f6
         return;
     };
     let stale = st.answer_out_of_date(&answer);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui.small_button("Explain again").clicked() {
             st.explain(target.clone());
         }
         ui.label(RichText::new(format!("by {}", answer.by)).small().weak());
+        // A template answer can still be written by the model, after Not now
+        // or a change of model.
+        if answer.by == "templates" && answer.job.is_none() && st.assistant.can_load() && !st.assistant.asking {
+            let name = st.assistant.info().name;
+            if ui.small_button(format!("Write with {name}")).on_hover_text(format!("Load {} and have it write this answer", st.assistant.info().describe())).clicked() {
+                st.write_with_model();
+            }
+        }
         if stale {
             ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
                 .on_hover_text("The board has changed since this was written");
         }
-        if ui.small_button("✕").on_hover_text("Close the answer").clicked() {
+        if ui.small_button("×").on_hover_text("Close the answer").clicked() {
             st.close_answer();
         }
     });
@@ -1021,7 +1032,7 @@ pub fn lengths(ui: &mut Ui, st: &mut ViewerState) {
                     let text = RichText::new(format!("{hi:.2} mm (skew {skew:.2})"));
                     ui.label(if over { text.color(Color32::from_rgb(240, 90, 90)) } else { text });
                 }
-                if ui.small_button("✕").clicked() {
+                if ui.small_button("×").clicked() {
                     remove = Some(i);
                 }
                 ui.end_row();
@@ -1332,9 +1343,16 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
             ModelState::NotLoaded => "No model loaded: Explain answers from templates.".to_string(),
             ModelState::Unavailable(why) => format!("No model here ({why}): Explain answers from templates."),
             ModelState::Loading { text, .. } => format!("Loading… {text}"),
-            ModelState::Ready { model_id, load_ms } => {
+            ModelState::Ready { model_id, load_ms } if *model_id == st.assistant.model_id => {
                 let name = pcb_core::assistant::model(model_id).map_or(model_id.as_str(), |m| m.name);
                 format!("{name} is loaded ({:.1} s): it writes Explain answers.", load_ms / 1000.0)
+            }
+            ModelState::Ready { model_id, .. } => {
+                let name = pcb_core::assistant::model(model_id).map_or(model_id.as_str(), |m| m.name);
+                format!(
+                    "{name} is loaded, but {} is chosen: load it to have it write answers. Until then, Explain answers from templates.",
+                    st.assistant.info().name
+                )
             }
             ModelState::Failed(e) => format!("The model failed to load: {e}"),
         };

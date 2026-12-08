@@ -554,7 +554,7 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 ### 11.10 Placement suggestions from Claude Code
 - New MCP tool `pcb_suggest_placement { id, reference, x_mm, y_mm, rotation_deg, layer?, reason }` (layer `F.Cu`/`B.Cu`, default the part's current side) emits `PlacementSuggested { id, reference, x_mm, y_mm, rotation_deg, layer, reason }`. A second suggestion with the same `id` replaces the first. The tool returns the suggestion's placement issues and its score change.
 - New event `PlacementSuggestionResolved { id, accepted: bool }`. `StateMeta` gains `#[serde(default)] suggestions: BTreeMap<String, SuggestionState { ..the suggestion.., seq, status: Pending | Accepted | Rejected }>`. A `BoardLoaded` clears them.
-- Viewer: pending suggestions are drawn as violet dashed ghosts (pads and courtyard) with an arrow from the part's current origin and a badge with the reason. The Inspector's **Suggestions** section lists pending ones with **Accept**, **Reject**, and **Accept all**/**Reject all**. Accept is a viewer move (with placement checks, reroute and an undo entry) followed by `PlacementSuggestionResolved { accepted: true }`; Reject publishes `accepted: false`.
+- Viewer: **one pending suggestion is drawn at a time**, so many don't cover the board: the one picked in a list (the Inspector's Suggestions, or a placement run's list in the Assistant tab), or else the first one for the selected part. It is a violet dashed ghost (pads and courtyard) with an arrow from the part's current origin and a badge with the reason. Picking a suggestion brings it and its part into view; picking it again hides it; accepting or rejecting the shown one shows the next. The Inspector's **Suggestions** section lists pending ones with **Accept**, **Reject**, and **Accept all**/**Reject all**. Accept is a viewer move (with placement checks, reroute and an undo entry) followed by `PlacementSuggestionResolved { accepted: true }`; Reject publishes `accepted: false`.
 - `pcb_get_board_summary` gains `suggestions` (each with its status), `placement_score` and `overlaps` (pairs of footprints whose courtyards overlap). This is Section 6.2's tool list plus `pcb_suggest_placement`: seven tools.
 
 ### 11.11 Find, and net highlight on hover
@@ -569,6 +569,7 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 - The Inspector shows **Rotate 90°**, **Flip**, **Undo** and **Redo** buttons for the selected part(s), so every keyboard action has a button.
 - On the web, the default WebSocket URL is `ws://<page host>:9420` (the host the page was served from) when that host is on a local network or VPN: `localhost`, an IP address, a one-word name, or a `.local`, `.lan`, `.home.arpa`, `.internal`, `.localhost` or `.ts.net` name. From a public site (GitHub Pages, Cloudflare Pages) it is `ws://127.0.0.1:9420`, the user's own computer.
 - `pcb-bridge --host 0.0.0.0` listens on every interface. The bridge has no authentication: only use it on a trusted network or a VPN such as Tailscale. The web viewer is served with `trunk serve --address 0.0.0.0` from `crates/pcb-viewer`.
+- The menu bar shows the viewer's version at its right (`pcb-live 0.2.1`), so it's plain which release is running.
 - Below 700 px of window width, the viewer starts with the side panels closed (they open from the View menu).
   - On the web the width is the browser window's (`innerWidth`): the first frame can come before the canvas is sized, at the browser's default 300 px.
   - The board-only start is for that visit only. Until a panel is opened, the saved layout stays the one from before, so a phone visit never leaves a wide window with no panels. A saved board-only layout (from 0.1.0) is replaced by the default on a wide window.
@@ -718,6 +719,9 @@ Build in four waves (14.11), each with its own acceptance gate.
   - Each entry shows its size and its eval-suite score per feature (14.10). The scores ship as `assistant-evals.json`.
   - **Test on this device** loads the selected model and times its load and its answer speed on a fixed request.
   - Every answer notes which model wrote it.
+  - Explain uses the model only when the **chosen** model is loaded. When another model is loaded, or none, Explain answers from templates and offers to load the chosen one (unless the user chose **Not now**); an Explain made while a model loads waits for it. When a model finishes loading, a template answer that is showing is written again by the model.
+  - A template answer has **Write with <model>** while the chosen model can load, so the model can still be brought in after **Not now** or a change of model.
+  - The Assistant tab says when the loaded model isn't the chosen one.
 - **The download.** The model downloads on first use, after asking. The first Explain or question shows the model's name and size, with **Download** and **Not now**. A progress bar shows in the Assistant tab, and the pending request runs when the model is loaded. WebLLM's browser cache keeps the model afterwards.
 - **No WebGPU, or no model yet.** Explain (14.5–14.7) answers from templates (14.3), with the same action buttons. Ask the board and datasheet drafting show "needs the assistant model" and an explanation. Placement proposals still work, ranked by score; only a typed goal needs the model.
 
@@ -734,7 +738,7 @@ Build in four waves (14.11), each with its own acceptance gate.
   - The key is the board name plus the outline's bounding box, so two boards with the same name but different outlines keep apart.
   - Each answer is stamped with a fingerprint of the board it was written for: a hash of the footprint poses, tracks and vias. The answer is marked **out of date** when the board as drawn (head or scrubbed cursor) has a different fingerprint. Reloading the same board keeps the answers current.
   - Up to 20 answers are kept per board, oldest dropped first. They are listed newest first under **Earlier on this board**, each with its question, model and out-of-date mark.
-  - **Forget these answers**, or the ✕ beside an answer, clears this board's history.
+  - **Forget these answers**, or the × beside an answer, clears this board's history.
 
 ### 14.3 Facts packets and templates
 - `pcb_core::assist` builds the facts packets (serde types, also unit-tested natively):
