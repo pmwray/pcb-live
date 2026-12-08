@@ -727,7 +727,11 @@ Build in four waves (14.11), each with its own acceptance gate.
   The answer streams into the Inspector under the button.
 - **The Assistant tab** in the bottom dock, beside Timeline and Lengths, holds Ask the board (14.8), placement goals (14.9), part tables (14.8a) and the model download progress.
 - **Checked links.** In every answer, code finds part references, `ref.pad` pins and net names that exist on the board, and turns them into links that select and centre the item, as Find does (11.11). A name that looks like a reference or net but isn't on the board is struck through.
-- **History.** The Assistant tab keeps its conversation per board, in browser storage, keyed by board name and outline. Each answer is stamped with the head seq it was written at, and marked **out of date** once the board has changed since then.
+- **History.** Ask the board keeps its answers per board, saved with the viewer settings (browser storage on the web):
+  - The key is the board name plus the outline's bounding box, so two boards with the same name but different outlines keep apart.
+  - Each answer is stamped with a fingerprint of the board it was written for: a hash of the footprint poses, tracks and vias. The answer is marked **out of date** when the board as drawn (head or scrubbed cursor) has a different fingerprint. Reloading the same board keeps the answers current.
+  - Up to 20 answers are kept per board, oldest dropped first. They are listed newest first under **Earlier on this board**, each with its question, model and out-of-date mark.
+  - **Forget these answers**, or the ✕ beside an answer, clears this board's history.
 
 ### 14.3 Facts packets and templates
 - `pcb_core::assist` builds the facts packets (serde types, also unit-tested natively):

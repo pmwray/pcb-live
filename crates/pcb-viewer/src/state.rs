@@ -580,6 +580,9 @@ pub struct Persisted {
     /// Part requirement tables per board name (SPEC 14.8a).
     #[serde(default)]
     pub part_rules: Option<std::collections::BTreeMap<String, Vec<pcb_core::part_rules::PartRules>>>,
+    /// Ask the board's answers per board (SPEC 14.2).
+    #[serde(default)]
+    pub ask_history: Option<std::collections::BTreeMap<String, Vec<crate::ask::AskRecord>>>,
 }
 
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:9420";
@@ -671,7 +674,7 @@ impl ViewerState {
             lengths_filter: String::new(),
             measure: None,
             answer: None,
-            ask: Default::default(),
+            ask: crate::ask::Ask::new(p.ask_history.clone().unwrap_or_default()),
             tables: crate::rules::PartTables::new(p.part_rules.clone().unwrap_or_default(), crate::rules::link(ctx.clone())),
             preview: None,
             assistant: crate::assistant::Assistant::new(crate::assistant::link(ctx.clone()), p.assistant_model.clone()),
@@ -693,6 +696,7 @@ impl ViewerState {
             length_groups: Some(self.length_groups.clone()),
             assistant_model: Some(self.assistant.model_id.clone()),
             part_rules: Some(self.tables.by_board.iter().filter(|(_, t)| !t.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()),
+            ask_history: Some(self.ask.history.iter().filter(|(_, h)| !h.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()),
         }
     }
 

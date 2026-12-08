@@ -6,22 +6,79 @@
 //! (`Write`). Small models plan one query (intent-first); larger ones up
 //! to four, and see the last two turns for follow-ups. With no model the
 //! question waits for the download, or says it needs the model.
+//!
+//! Answers are kept per board (SPEC 14.2), keyed by the board's name and
+//! outline and saved with the viewer's settings. Each is stamped with a
+//! fingerprint of the board it was asked about, and shows as out of date
+//! once the board as drawn differs.
 
 use pcb_core::assist::query::{self, QueryInput, QueryOutcome, CALLS_MAX};
 use pcb_core::assistant::ask::{self, Turn};
 use pcb_core::assistant::{ModelRequest, ModelResponse, RequestId};
 
+use std::collections::BTreeMap;
+
+use pcb_core::BoardSnapshot;
+use serde::{Deserialize, Serialize};
+
 use crate::state::ViewerState;
+
+/// Answers kept per board.
+pub const HISTORY_MAX: usize = 20;
+/// Earlier answers the model sees for a follow-up.
+const TURNS_MAX: usize = 8;
+
+/// One kept answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AskRecord {
+    pub question: String,
+    pub answer: String,
+    /// The model that wrote it.
+    pub by: String,
+    /// [`board_digest`] of the board it was asked about.
+    pub digest: u64,
+}
 
 /// The Ask box and its answers.
 #[derive(Default)]
 pub struct Ask {
     pub input: String,
-    /// Earlier answers, oldest first.
-    pub turns: Vec<Turn>,
+    /// Answers per board ([`ViewerState::ask_board`]), oldest first.
+    pub history: BTreeMap<String, Vec<AskRecord>>,
     pub current: Option<AskAnswer>,
     /// A question waiting for the model to load.
     pub pending: Option<String>,
+    /// The board as drawn's digest, by (latest seq, cursor seq).
+    digest_cache: std::cell::Cell<Option<((u64, u64), u64)>>,
+}
+
+impl Ask {
+    pub fn new(history: BTreeMap<String, Vec<AskRecord>>) -> Self {
+        Self { history, ..Default::default() }
+    }
+}
+
+/// A fingerprint of what the queries read: every part's pose and every
+/// track and via. FNV-1a, so it is the same in every build.
+pub fn board_digest(b: &BoardSnapshot) -> u64 {
+    let poses: Vec<(&str, [f64; 2], f64, pcb_core::LayerId)> =
+        b.footprints.values().map(|f| (f.reference.as_str(), f.position, f.rotation_deg, f.layer)).collect();
+    let bytes = serde_json::to_vec(&(&b.board_name, poses, &b.segments, &b.vias)).unwrap_or_default();
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, x| (h ^ u64::from(*x)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// A board's key for its answers: its name and the box round its outline.
+pub fn board_key(b: &BoardSnapshot) -> String {
+    let name = if b.board_name.trim().is_empty() { "untitled" } else { b.board_name.trim() };
+    if b.outline.is_empty() {
+        return name.to_string();
+    }
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in &b.outline {
+        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+    }
+    format!("{name} [{:.1},{:.1} {:.1}x{:.1}]", lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1])
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +89,9 @@ pub enum AskStage {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AskAnswer {
+    /// The board it was asked about ([`board_key`]) and its digest.
+    pub board: String,
+    pub digest: u64,
     pub question: String,
     /// The queries code ran, and what each returned.
     pub outcomes: Vec<QueryOutcome>,
@@ -51,6 +111,40 @@ pub const NEEDS_MODEL: &str = "Ask the board needs the assistant model: it reads
 Download it below, or use Explain on a marker, airwire or part, which answers from templates without it.";
 
 impl ViewerState {
+    /// The key of the board as drawn, for its answers.
+    pub fn ask_board(&self) -> String {
+        board_key(&self.history.state().board)
+    }
+
+    /// The digest of the board as drawn, cached per seq.
+    pub fn ask_digest(&self) -> u64 {
+        let key = (self.history.latest_seq(), self.history.state().meta.seq);
+        if let Some((k, d)) = self.ask.digest_cache.get() {
+            if k == key {
+                return d;
+            }
+        }
+        let d = board_digest(&self.history.state().board);
+        self.ask.digest_cache.set(Some((key, d)));
+        d
+    }
+
+    /// This board's kept answers, oldest first.
+    pub fn ask_history(&self) -> &[AskRecord] {
+        self.ask.history.get(&self.ask_board()).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether the board as drawn has changed since `digest` was taken.
+    pub fn ask_out_of_date(&self, digest: u64) -> bool {
+        digest != self.ask_digest()
+    }
+
+    /// The last answers on this board, for a follow-up.
+    fn ask_turns(&self) -> Vec<Turn> {
+        let h = self.ask_history();
+        h[h.len().saturating_sub(TURNS_MAX)..].iter().map(|r| Turn { question: r.question.clone(), answer: r.answer.clone() }).collect()
+    }
+
     /// How many queries the chosen model may plan: one for small models
     /// (intent-first), else up to four.
     fn ask_calls(&self) -> usize {
@@ -77,19 +171,28 @@ impl ViewerState {
             } else {
                 NEEDS_MODEL.to_string()
             };
-            self.ask.current = Some(AskAnswer { question, outcomes: Vec::new(), text, by: String::new(), stage: None });
+            let (board, digest) = (self.ask_board(), self.ask_digest());
+            self.ask.current = Some(AskAnswer { board, digest, question, outcomes: Vec::new(), text, by: String::new(), stage: None });
             return;
         };
         let calls = self.ask_calls();
         let id = self.assistant.id();
         self.assistant.send(ModelRequest::Decide {
             request_id: id,
-            messages: ask::plan_messages(&question, &self.ask.turns, calls),
+            messages: ask::plan_messages(&question, &self.ask_turns(), calls),
             schema: ask::plan_schema(calls),
             max: calls,
         });
-        self.ask.current =
-            Some(AskAnswer { question, outcomes: Vec::new(), text: String::new(), by: name.into(), stage: Some(AskStage::Planning(id)) });
+        let (board, digest) = (self.ask_board(), self.ask_digest());
+        self.ask.current = Some(AskAnswer {
+            board,
+            digest,
+            question,
+            outcomes: Vec::new(),
+            text: String::new(),
+            by: name.into(),
+            stage: Some(AskStage::Planning(id)),
+        });
     }
 
     fn cancel_ask(&mut self) {
@@ -98,10 +201,17 @@ impl ViewerState {
         }
     }
 
+    /// Close the answer and forget this board's answers.
     pub fn clear_ask(&mut self) {
         self.cancel_ask();
         self.ask.current = None;
-        self.ask.turns.clear();
+        let b = self.ask_board();
+        self.ask.history.remove(&b);
+    }
+
+    /// The showing answer, if it is about the board as drawn.
+    pub fn ask_current(&self) -> Option<&AskAnswer> {
+        self.ask.current.as_ref().filter(|a| a.board == self.ask_board())
     }
 
     /// The model won't come (declined, unavailable or failed): the waiting
@@ -148,8 +258,12 @@ impl ViewerState {
                 }
                 let outcomes = self.run_queries(&calls);
                 let next = self.assistant.id();
+                let turns = self.ask_turns();
+                let digest = self.ask_digest();
                 let a = self.ask.current.as_mut().unwrap();
-                let messages = ask::answer_messages(&a.question, &self.ask.turns, &outcomes, follow_ups);
+                // Stamped with the board the queries read.
+                a.digest = digest;
+                let messages = ask::answer_messages(&a.question, &turns, &outcomes, follow_ups);
                 a.outcomes = outcomes;
                 a.stage = Some(AskStage::Writing(next));
                 self.assistant.send(ModelRequest::Write { request_id: next, messages });
@@ -164,10 +278,11 @@ impl ViewerState {
                     a.text = ask::plain_answer(&a.outcomes);
                 }
                 a.stage = None;
-                let turn = Turn { question: a.question.clone(), answer: a.text.clone() };
-                self.ask.turns.push(turn);
-                if self.ask.turns.len() > 8 {
-                    self.ask.turns.remove(0);
+                let record = AskRecord { question: a.question.clone(), answer: a.text.clone(), by: a.by.clone(), digest: a.digest };
+                let kept = self.ask.history.entry(a.board.clone()).or_default();
+                kept.push(record);
+                if kept.len() > HISTORY_MAX {
+                    kept.remove(0);
                 }
             }
             (ModelResponse::Error { request_id: Some(rid), message }, AskStage::Planning(id) | AskStage::Writing(id)) if *rid == id => {
@@ -222,7 +337,58 @@ mod tests {
         let a = st.ask.current.clone().unwrap();
         assert_eq!(a.text, format!("{r} is a part."));
         assert!(!a.working());
-        assert_eq!(st.ask.turns.len(), 1);
+        assert_eq!(st.ask_history().len(), 1);
+    }
+
+    /// Answer `q` with `text` (one query, then the words).
+    fn answer(st: &mut ViewerState, script: &std::rc::Rc<std::cell::RefCell<crate::assistant::fake::Script>>, q: &str, text: &str) {
+        let r = st.history.state().board.footprints.keys().next().unwrap().clone();
+        st.ask(q);
+        let plan = last_id(script);
+        reply(script, ModelResponse::Decision { request_id: plan, json: format!(r#"{{"query":"part_info","names":["{r}"]}}"#), probabilities: None });
+        st.pump_assistant(1.0);
+        let write = last_id(script);
+        reply(script, ModelResponse::Token { request_id: write, text: text.into() });
+        reply(script, ModelResponse::Done { request_id: write });
+        st.pump_assistant(2.0);
+    }
+
+    #[test]
+    fn answers_are_kept_per_board_and_go_out_of_date() {
+        let (mut st, script) = loaded();
+        answer(&mut st, &script, "first?", "One.");
+        answer(&mut st, &script, "second?", "Two.");
+        let h = st.ask_history().to_vec();
+        assert_eq!(h.iter().map(|r| r.answer.as_str()).collect::<Vec<_>>(), ["One.", "Two."]);
+        assert!(h.iter().all(|r| !st.ask_out_of_date(r.digest)));
+        // Follow-ups (on larger models) see this board's earlier answers.
+        assert_eq!(st.ask_turns().last().map(|t| t.answer.as_str()), Some("Two."));
+
+        // Saved with the settings, and back on a new viewer.
+        let saved = st.persisted();
+        let kept = saved.ask_history.clone().unwrap();
+        assert_eq!(kept.get(&st.ask_board()).map(Vec::len), Some(2));
+        let back = ViewerState::new(saved, None);
+        assert_eq!(back.ask_history().len(), 2);
+        assert!(!back.ask_out_of_date(back.ask_history()[0].digest), "the same board is not out of date after a reload");
+
+        // Moving a part makes them out of date.
+        st.stop_router();
+        st.allow_overlaps = true;
+        let fp = st.history.head().board.footprints.values().find(|f| !f.locked).unwrap().clone();
+        let to = crate::state::Pose { position: [fp.position[0] + 1.0, fp.position[1]], ..crate::state::Pose::of(&fp) };
+        assert!(st.move_parts(3.0, vec![(fp.reference.clone(), to)]));
+        st.stop_router();
+        assert!(st.ask_out_of_date(h[0].digest));
+
+        // Another board has its own (empty) history.
+        let mut other = st.history.head().board.clone();
+        other.board_name = "other".into();
+        assert_ne!(board_key(&other), st.ask_board());
+        assert!(!st.ask.history.contains_key(&board_key(&other)));
+
+        st.clear_ask();
+        assert!(st.ask_history().is_empty());
     }
 
     #[test]

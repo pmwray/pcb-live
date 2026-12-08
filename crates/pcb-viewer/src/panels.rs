@@ -714,13 +714,46 @@ fn ask_ui(ui: &mut Ui, st: &mut ViewerState) {
             });
         });
     }
-    let Some(a) = st.ask.current.clone() else { return };
+    // This board's earlier answers (14.2); the showing one is the last kept.
+    let current = st.ask_current().cloned();
+    let mut earlier = st.ask_history().to_vec();
+    if let (Some(a), Some(last)) = (&current, earlier.last()) {
+        if !a.working() && last.question == a.question && last.answer == a.text {
+            earlier.pop();
+        }
+    }
+    if !earlier.is_empty() {
+        egui::CollapsingHeader::new(RichText::new(format!("Earlier on this board ({})", earlier.len())).small())
+            .id_salt("ask-earlier")
+            .show(ui, |ui| {
+                for r in earlier.iter().rev() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(&r.question).italics());
+                        ui.label(RichText::new(format!("by {}", r.by)).small().weak());
+                        if st.ask_out_of_date(r.digest) {
+                            ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
+                                .on_hover_text("The board has changed since this was written");
+                        }
+                    });
+                    linked_text(ui, st, &r.answer);
+                    ui.add_space(4.0);
+                }
+                if current.is_none() && ui.small_button("Forget these answers").clicked() {
+                    st.clear_ask();
+                }
+            });
+    }
+    let Some(a) = current else { return };
     ui.horizontal(|ui| {
         ui.label(RichText::new(&a.question).italics());
         if !a.by.is_empty() {
             ui.label(RichText::new(format!("by {}", a.by)).small().weak());
         }
-        if ui.small_button("✕").on_hover_text("Clear the answer and the conversation").clicked() {
+        if !a.working() && !a.by.is_empty() && st.ask_out_of_date(a.digest) {
+            ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
+                .on_hover_text("The board has changed since this was written");
+        }
+        if ui.small_button("✕").on_hover_text("Clear the answer and this board's earlier answers").clicked() {
             st.clear_ask();
         }
     });
