@@ -815,7 +815,7 @@ Build in four waves (14.11), each with its own acceptance gate.
 - Geometry queries (items near a point, gaps, distances) are not included. The Measure tool (12.9) covers them.
 
 ### 14.8a Part requirement tables (wave 3)
-- **Storage.** Tables live in the sidecar file `<board>.pcblive.json`, saved in browser storage and exportable and importable as a file. A table is `PartRules { reference_or_value, rules: Vec<PartRule> }`. Each `PartRule` has:
+- **Storage.** Tables live in the sidecar file `<board>.pcblive.json`, saved in browser storage and exportable and importable as a file. A table is `PartRules { reference_or_value, rules: Vec<PartRule>, source, pins: Option<PinMap> }`; `pins` holds pin names from the datasheet's pinout table (pad number to name, and where they came from). Each `PartRule` has:
   - a `kind`, one of:
     - `CapsPerRailPin { rail_glob, min_count, value, max_mm }`;
     - `BulkCap { rail_glob, min_uf, max_mm }`;
@@ -826,18 +826,29 @@ Build in four waves (14.11), each with its own acceptance gate.
   - `value` may list alternatives (`10n/22n`); `max_mm` left empty uses Section 13's distances; `via` names the pull resistor's value.
   - A table applies to a part by reference, or when the part's value contains its key (3 characters or more).
 - **The check.** Code checks confirmed rules only (`pcb_core::part_rules::check_part_rules`).
-  - A rail glob matches a pad's pin name (its `_<pad>` suffix dropped) or its net name, full or leaf. Pin names win when any pad matches by name, so a feedback pin on the same net isn't taken for a supply pin.
+  - A rail glob matches a pad's pin name (its `_<pad>` suffix dropped) or its net name, full or leaf. A pad the board gives no pin name takes the table's `pins` name, if any; a name the board gives wins. Pin names win when any pad matches by name, so a feedback pin on the same net isn't taken for a supply pin.
   - `CapsPerRailPin` and `BulkCap` use Section 13's distances. Caps go to pins nearest first, each counted once; values match within 20 %.
   - `StrapPin` checks the pad's net and its pull resistor's other net.
   - `RailVoltage` reads the voltage from the net name (`+3V3` is 3.3 V).
   - A miss is a `DrcKind::PartRule` marker, which counts as a warning. It names the pad, the rule and its page, for example `U201.7 (+3V3): 0 of 1 100nF caps per VCC pin within 5 mm; nearest at 18.3 mm (p. 13)`.
 - **Reading a datasheet.**
   1. Drop a PDF on a selected part. pdf.js extracts its text with page numbers, in the browser.
-  2. Code splits the text into sections by headings and pages.
+  2. Code splits the text into sections by headings and pages. Supply names whose subscript the PDF set apart are joined up: `V DD /V SS` reads `VDD /VSS`, and `V DDIOx` reads `VDDIOx`. After a number, a lone `V` joins only a supply's subscript (`15 V SS` in a pinout row), so `3.3 V DC` stays.
   3. Sections are ranked by keywords (VDD, decoupling, bypass, 100 nF, recommended operating, strapping, boot, layout), and by meaning with a small embedding model run with Transformers.js (`embed`, downloaded on first use, about 25–100 MB).
   4. The extracted text and its index are kept in browser storage per part number.
+  4a. **Pinout table** (`pcb_core::assist::pinout`). On pages that mention pin definitions, functions, descriptions, assignments, configuration or a pinout:
+     - The package columns are the longest run of lines holding only package names (`LQFP64` / `LQFP48` / `LQFP32` / `TSSOP20`); a table with none has one column (TI's `7 VCC — Power Pin`).
+     - A row starts with exactly one number (or `-`) per column, at least one a number, then the pin name on the same line or, with two columns or more, the next. A pin name has a capital and at most one small letter (`VDDIOx`, `nRST`, `1Q1`), so headings (`1 Pin Functions`) and contents lines (`....`) are not rows. ST's variant rows (`18 (4) - - - PF4` beside `18 (5) - - - VSS`) have fewer cells and are left out. A number named twice in a column keeps its first name.
+     - The column for the part: none whose numbers include one with no pad, or that covers under half the part's numbered pads. Of the rest, the best score wins: a pad the board names the same scores 2 (another name loses 1); a supply pin on a rail or a ground pin on ground scores 1, the other way round loses 2; up to 3 for the share of pads covered. A best score under 0 gives no names.
+     - The pin names go to drafting (step 5) and are kept in the table's `pins` when the draft ends; the Inspector's table says how many pads were named and from which column and page.
   5. From the top sections, up to 12 sentences that read like rules (a value with a unit near a supply or strap word) go to the model, **one short request per sentence**. Pages are the PDF's own page numbers.
      - Long prompts back to back reset some GPUs, and the small model drafts one sentence far better than a page.
+     - **The board's names.** Before the model reads a sentence, each supply name in it is written the way the part names it on the board (`draft::for_part`):
+       - a pin with that name, spelt as the board spells it;
+       - for a placeholder (`VDDIOx`), the pins it stands for (`VDDIO2`), or `VDDIO1/VDDIO2` when there are several; numbered pins (`VDD_1`, `VDD2` for `VDD`) likewise;
+       - with no such pin, a supply net with that name or with it as a word (`+3V3_VDDA` for `VDDA`).
+
+       The prompt lists the part's supply pins, or its supply nets when its pins have no names. When drafting ends, the status says which names were read as which. The rule's quote stays the datasheet's own sentence.
   6. The model gives up to two rules per sentence, and code checks each before it is kept:
      - the rail must be a pin or net name on the part, and not ground;
      - every capacitance must appear in the sentence (a unit slip such as 4.7 nF for 4.7 µF takes the sentence's value);

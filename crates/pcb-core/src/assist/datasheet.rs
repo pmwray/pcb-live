@@ -114,7 +114,7 @@ pub fn split_sections(pages: &[Page]) -> Vec<Section> {
 }
 
 /// Lines joined with spaces, hyphenated breaks joined up, runs of spaces
-/// made one.
+/// made one, split supply names joined ([`join_split_names`]).
 fn squash(text: &str) -> String {
     let mut s = String::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -125,7 +125,47 @@ fn squash(text: &str) -> String {
         }
         s.push_str(line);
     }
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    join_split_names(&s.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// The subscripts of supply names (`V DD`, `V SSA`, `V REF+`).
+const SUBSCRIPTS: [&str; 10] = ["DD", "SS", "CC", "EE", "REF", "BAT", "CORE", "BUS", "CAP", "IN"];
+
+/// Supply names whose subscript the PDF set apart: `V DD /V SS` reads
+/// `VDD /VSS`, `V DDIOx` reads `VDDIOx`, `V REF+` reads `VREF+`. A lone
+/// `V` joins the capitals after it (two or more, then perhaps a digit or
+/// an `x` placeholder). After a number it joins only a supply's subscript
+/// ([`SUBSCRIPTS`]): `15 V SS` in a pinout row joins, `3.3 V DC` stays.
+pub fn join_split_names(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < c.len() {
+        out.push(c[i]);
+        let lone_v = c[i] == 'V' && (i == 0 || !c[i - 1].is_alphanumeric()) && c.get(i + 1) == Some(&' ');
+        let after_number = c[..i].iter().rev().find(|ch| **ch != ' ').is_some_and(|ch| ch.is_ascii_digit());
+        if lone_v {
+            let mut j = i + 2;
+            while j < c.len() && (c[j].is_ascii_uppercase() || (j > i + 2 && c[j].is_ascii_digit())) {
+                j += 1;
+            }
+            let capitals = j - (i + 2);
+            if c.get(j) == Some(&'x') {
+                j += 1;
+            }
+            // After a number (`15 V SS` in a pinout row), only a supply's
+            // subscript joins, so `3.3 V DC` stays.
+            let run: String = c[i + 2..i + 2 + capitals].iter().collect();
+            let subscript = SUBSCRIPTS.iter().any(|s| run.starts_with(s));
+            if capitals >= 2 && c.get(j).is_none_or(|ch| !ch.is_alphanumeric()) && (!after_number || subscript) {
+                // Drop the space: the next turn pushes the name.
+                i += 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 fn chunks(text: &str, max: usize) -> Vec<String> {
@@ -362,5 +402,21 @@ mod tests {
         let r = rank_by_meaning(&sections, &cands, &v);
         assert_eq!(r[0], cands[n - 1]);
         assert_eq!(rank_by_meaning(&sections, &cands, &v[..2]), cands, "a short answer keeps the keyword order");
+    }
+
+    #[test]
+    fn split_supply_names_are_joined() {
+        // STM32F030 (DS9773) text as pdf.js gives it.
+        assert_eq!(
+            join_split_names("Each power supply pair (V DD /V SS , V DDA /V SSA etc.) must be decoupled"),
+            "Each power supply pair (VDD /VSS , VDDA /VSSA etc.) must be decoupled"
+        );
+        assert_eq!(join_split_names("higher than V DDIOx + 0.3 V, the pull-ups"), "higher than VDDIOx + 0.3 V, the pull-ups");
+        assert_eq!(join_split_names("V REF+ and V DD2 pins"), "VREF+ and VDD2 pins");
+        // Units and single letters stay.
+        assert_eq!(join_split_names("at 3.3 V DC, V A and V 1"), "at 3.3 V DC, V A and V 1");
+        assert_eq!(join_split_names("63 47 32 15 V SS S - - Ground"), "63 47 32 15 VSS S - - Ground");
+        let s = split_sections(&[Page { page: 42, text: "Caution: Each pair (V DD /V SS ) must be decoupled.".into() }]);
+        assert!(s[0].text.contains("(VDD /VSS )"), "{s:?}");
     }
 }

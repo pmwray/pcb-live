@@ -15,9 +15,11 @@
 use std::collections::BTreeMap;
 
 use pcb_core::assist::datasheet::{self, Page, Section, Sentence};
+use pcb_core::assist::pinout;
 use pcb_core::assistant::draft::{self, SENTENCE_RULES_MAX};
 use pcb_core::assistant::{ModelRequest, ModelResponse, RequestId};
-use pcb_core::part_rules::{PartRule, PartRules, Sidecar};
+use pcb_core::model::Footprint;
+use pcb_core::part_rules::{with_pin_names, PartRule, PartRules, PinMap, Sidecar};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -100,6 +102,12 @@ pub struct Draft {
     pub drafted: Vec<PartRule>,
     /// Sentences the model failed on.
     pub errors: usize,
+    /// Datasheet supply names the model read as the board names them
+    /// (`VDDIOx` as `VDDIO2`).
+    pub renamed: Vec<(String, String)>,
+    /// Pin names from the datasheet's pinout table, when the part fits
+    /// one of its columns.
+    pub pins: Option<PinMap>,
     pub added: usize,
     pub by: String,
 }
@@ -220,7 +228,7 @@ impl ViewerState {
         let i = match tables.iter().position(|t| t.reference_or_value.eq_ignore_ascii_case(key)) {
             Some(i) => i,
             None => {
-                tables.push(PartRules { reference_or_value: key.to_string(), rules: Vec::new(), source: None });
+                tables.push(PartRules { reference_or_value: key.to_string(), rules: Vec::new(), source: None, pins: None });
                 tables.len() - 1
             }
         };
@@ -290,6 +298,8 @@ impl ViewerState {
             next: 0,
             drafted: Vec::new(),
             errors: 0,
+            renamed: Vec::new(),
+            pins: None,
             added: 0,
             by: String::new(),
         });
@@ -380,6 +390,14 @@ impl ViewerState {
     /// Split and rank by keywords; then by meaning, from the kept index or
     /// the embedding model.
     fn rank_datasheet(&mut self, pages: &[Page]) {
+        let pins = {
+            let board = &self.history.head().board;
+            let fp = self.tables.draft.as_ref().and_then(|d| board.footprints.get(&d.reference));
+            fp.zip(pinout::read_pinout(pages)).and_then(|(fp, t)| pinout::pin_map(board, fp, &t))
+        };
+        if let Some(d) = self.tables.draft.as_mut() {
+            d.pins = pins;
+        }
         let sections = datasheet::split_sections(pages);
         let mut candidates = datasheet::rank_by_keywords(&sections);
         candidates.truncate(datasheet::EMBED_CANDIDATES);
@@ -442,12 +460,23 @@ impl ViewerState {
             return;
         }
         let board = &self.history.head().board;
-        let Some(fp) = board.footprints.get(&d.reference) else {
+        let Some(fp) = self.draft_part() else {
             self.fail_draft("The part is no longer on the board.");
             return;
         };
-        let messages = draft::sentence_messages(&format!("{} ({})", d.key, d.reference), &draft::supply_pins(board, fp), &d.sentences[d.next]);
+        let fp = &fp;
+        let (supply, nets) = (draft::supply_pins(board, fp), draft::supply_nets(board, fp));
+        let messages = draft::sentence_messages(&format!("{} ({})", d.key, d.reference), &supply, &nets, &d.sentences[d.next]);
+        let pins: Vec<String> = supply.into_iter().map(|(p, _)| p).collect();
+        let (_, renamed) = draft::for_part(&d.sentences[d.next].text, &pins, &nets);
         let (k, n) = (d.next + 1, d.sentences.len());
+        if let Some(d) = self.tables.draft.as_mut() {
+            for r in renamed {
+                if !d.renamed.contains(&r) {
+                    d.renamed.push(r);
+                }
+            }
+        }
         let Some(name) = self.assistant.ready_name() else {
             if self.assistant.loading() || self.assistant.should_ask() {
                 self.assistant.asking = !self.assistant.loading();
@@ -469,19 +498,40 @@ impl ViewerState {
         }
     }
 
+    /// The draft's part, its unnamed pads named from the datasheet's
+    /// pinout table, or else from the pin names its table keeps.
+    fn draft_part(&self) -> Option<Footprint> {
+        let d = self.tables.draft.as_ref()?;
+        let fp = self.history.head().board.footprints.get(&d.reference)?;
+        let kept = self.part_rules().iter().filter(|t| t.applies_to(fp)).find_map(|t| t.pins.as_ref());
+        Some(with_pin_names(fp, d.pins.as_ref().or(kept)).into_owned())
+    }
+
     /// Every sentence is read: the rules go into the table, unconfirmed.
     fn finish_draft(&mut self) {
         let Some(d) = self.tables.draft.clone() else { return };
         let n = d.drafted.len();
         let added = self.merge_rules(&d.key, Some(d.file.clone()), d.drafted);
-        let failed = if d.errors > 0 { format!(" The model failed on {} sentence(s).", d.errors) } else { String::new() };
+        if let Some(pins) = d.pins.clone() {
+            if let Some(t) = self.part_rules_mut().iter_mut().find(|t| t.reference_or_value.eq_ignore_ascii_case(&d.key)) {
+                t.pins = Some(pins);
+            }
+        }
+        let mut notes = if d.errors > 0 { format!(" The model failed on {} sentence(s).", d.errors) } else { String::new() };
+        if let Some(p) = &d.pins {
+            notes.push_str(&format!(" Pin names for {} pads from {}.", p.names.len(), p.from));
+        }
+        if !d.renamed.is_empty() {
+            let pairs: Vec<String> = d.renamed.iter().map(|(from, to)| format!("{from} as {to}")).collect();
+            notes.push_str(&format!(" Read the datasheet's {}.", pairs.join(", ")));
+        }
         if let Some(d) = self.tables.draft.as_mut() {
             d.stage = DraftStage::Done;
             d.added = added;
             d.status = match (n, added) {
-                (0, _) => format!("The model found no rule in the {} sentences.{failed}", d.sentences.len()),
-                (n, a) if a < n => format!("{a} rule(s) drafted ({} already in the table). Check each against its quote, then confirm it.{failed}", n - a),
-                (_, a) => format!("{a} rule(s) drafted. Check each against its quote, then confirm it.{failed}"),
+                (0, _) => format!("The model found no rule in the {} sentences.{notes}", d.sentences.len()),
+                (n, a) if a < n => format!("{a} rule(s) drafted ({} already in the table). Check each against its quote, then confirm it.{notes}", n - a),
+                (_, a) => format!("{a} rule(s) drafted. Check each against its quote, then confirm it.{notes}"),
             };
         }
     }
@@ -512,7 +562,7 @@ impl ViewerState {
                 self.ranked(Vec::new(), format!("keywords only (the embedding model failed: {message})"));
             }
             (ModelResponse::Decision { request_id, json, .. }, DraftStage::Drafting(id)) if *request_id == id => {
-                let names = self.tables.draft.as_ref().and_then(|d| self.history.head().board.footprints.get(&d.reference).map(|fp| draft::part_names(&self.history.head().board, fp))).unwrap_or_default();
+                let names = self.draft_part().map(|fp| draft::part_names(&self.history.head().board, &fp)).unwrap_or_default();
                 if let Some(d) = self.tables.draft.as_mut() {
                     // An unreadable reply drafts nothing from that sentence.
                     let rules = draft::read_sentence(json, &d.sentences[d.next], &names).unwrap_or_default();
@@ -741,6 +791,43 @@ Each VDD pin should have a 100 nF bypass capacitor placed close to the pin. A 10
         // The same draft again adds nothing.
         let rules = t.rules.clone();
         assert_eq!(st.merge_rules(&t.reference_or_value.clone(), None, rules), 0);
+    }
+
+    #[test]
+    fn a_pinout_table_names_the_parts_pads_and_the_table_keeps_it() {
+        let (mut st, _model, sheets, r) = setup();
+        // A one-column pinout for the part: its own pin names, else VDD on
+        // a rail, GND on ground, IOn otherwise.
+        let table: String = {
+            let b = &st.history.head().board;
+            let rails = pcb_core::placement::rail_nets(b);
+            b.footprints[&r]
+                .pads
+                .iter()
+                .map(|p| {
+                    let name = match pcb_core::part_rules::pin_name(p) {
+                        n if !n.is_empty() => n.to_string(),
+                        _ if rails.contains(&p.net_id) => "VDD".into(),
+                        _ if b.net_name(p.net_id).is_some_and(pcb_core::model::is_ground_net_name) => "GND".into(),
+                        _ => format!("IO{}", p.pad_number),
+                    };
+                    format!("{} {name} I/O Pin\n", p.pad_number)
+                })
+                .collect()
+        };
+        st.read_datasheet(&r, "chip.pdf", b"%PDF");
+        let (id, key, _) = sheets.borrow().reads[0].clone();
+        let mut p = pages();
+        p.insert(1, Page { page: 4, text: format!("Pin Functions\nPIN\nNO. NAME\n{table}") });
+        sheets.borrow_mut().replies.push(DatasheetMsg::Pages { request_id: id, key, name: "chip.pdf".into(), pages: p, index: None });
+        st.pump_rules(0.0);
+        let pins = st.tables.draft.as_ref().unwrap().pins.clone().expect("the part fits the table");
+        assert_eq!(pins.from, "the pinout table, p. 4");
+        assert_eq!(pins.names.len(), st.history.head().board.footprints[&r].pads.len());
+        // Kept with the table when the draft ends, and said so.
+        st.finish_draft();
+        assert!(st.tables.draft.as_ref().unwrap().status.contains("Pin names for"), "{}", st.tables.draft.as_ref().unwrap().status);
+        assert_eq!(st.part_rules()[0].pins.as_ref(), Some(&pins));
     }
 
     #[test]

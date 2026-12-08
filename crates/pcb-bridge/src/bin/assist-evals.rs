@@ -310,7 +310,8 @@ fn draft_cases(board: &pcb_core::BoardSnapshot, dir: &Path) -> Res<Vec<eval::Dra
             .collect();
         let value = if fp.value.trim().is_empty() { spec.reference.clone() } else { fp.value.trim().to_string() };
         let supply = draft::supply_pins(board, fp);
-        let calls = sentences.iter().map(|s| draft::sentence_messages(&format!("{value} ({})", spec.reference), &supply, s)).collect();
+        let nets = draft::supply_nets(board, fp);
+        let calls = sentences.iter().map(|s| draft::sentence_messages(&format!("{value} ({})", spec.reference), &supply, &nets, s)).collect();
         let schema = draft::sentence_schema();
         eprintln!(
             "{}: {} pages, {} sections, {} sentences; expected sources shown {}/{}",
@@ -511,7 +512,7 @@ fn confirmed_misses(
         for r in &mut rules {
             r.confirmed = true;
         }
-        let table = pcb_core::part_rules::PartRules { reference_or_value: c.spec.reference.clone(), rules, source: Some(c.spec.file.clone()) };
+        let table = pcb_core::part_rules::PartRules { reference_or_value: c.spec.reference.clone(), rules, source: Some(c.spec.file.clone()), pins: None };
         let misses = pcb_router::drc::part_rule_markers(board, &[table], &cfg.decoupling);
         eprintln!("{model} {}: {} PartRule misses once confirmed", c.spec.id, misses.len());
         for m in misses.iter().take(8) {
