@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::state::{Persisted, ViewerState};
 use crate::{canvas, panels};
 
-const DOCK_KEY: &str = "dock_layout";
+/// Change the suffix whenever `PanelId` gains a panel: a layout saved before
+/// would never show it (0.1.0 saved layouts without the Assistant).
+const DOCK_KEY: &str = "dock_layout_v2";
 const VIEWER_KEY: &str = "viewer";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -82,11 +84,30 @@ fn board_only() -> Layout<PanelId> {
     Layout { root: Some(*tabs(PanelId::Canvas)), floating: Vec::new() }
 }
 
+/// Whether `layout` shows the board and nothing else.
+fn is_board_only(layout: &Layout<PanelId>) -> bool {
+    PanelId::ALL.iter().all(|p| layout.contains(p) == (*p == PanelId::Canvas))
+}
+
+/// The window's width at start-up. On the web the first frame can run before
+/// the canvas is sized to the page (it starts at the browser's default 300 px),
+/// so the browser window's own width is used there.
+fn start_width(ui: &egui::Ui) -> f32 {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(w) = web_sys::window().and_then(|w| w.inner_width().ok()).and_then(|w| w.as_f64()) {
+        return w as f32;
+    }
+    ui.max_rect().width()
+}
+
 pub struct PcbLiveApp {
     dock: Layout<PanelId>,
     view: ViewerState,
     /// Whether the first frame has checked the window width.
     sized: bool,
+    /// The layout to save while a narrow start shows the board alone, so a
+    /// phone visit never leaves a wide window with no panels.
+    wide: Option<Layout<PanelId>>,
 }
 
 impl PcbLiveApp {
@@ -118,7 +139,7 @@ impl PcbLiveApp {
             ),
             None => (default_layout(), Persisted::default()),
         };
-        Self { dock, view: ViewerState::new(persisted, Some(cc.egui_ctx.clone())), sized: false }
+        Self { dock, view: ViewerState::new(persisted, Some(cc.egui_ctx.clone())), sized: false, wide: None }
     }
 
     fn menu(&mut self, ui: &mut egui::Ui) {
@@ -160,8 +181,12 @@ impl eframe::App for PcbLiveApp {
         let time = ui.input(|i| i.time);
         if !self.sized {
             self.sized = true;
-            if ui.max_rect().width() < NARROW_PX {
-                self.dock = board_only();
+            if start_width(ui) < NARROW_PX {
+                self.wide = Some(std::mem::replace(&mut self.dock, board_only()));
+            } else if is_board_only(&self.dock) {
+                // Saved by an older version after a narrow start: a wide
+                // window gets its panels back.
+                self.dock = default_layout();
             }
         }
         // A .kicad_pcb dropped on the window (SPEC 11.14): the first one.
@@ -209,7 +234,29 @@ impl eframe::App for PcbLiveApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        eframe::set_value(storage, DOCK_KEY, &self.dock);
+        // The narrow start's board-only layout is for this visit only; once a
+        // panel is opened, the layout is the user's own and is saved.
+        match &self.wide {
+            Some(wide) if is_board_only(&self.dock) => eframe::set_value(storage, DOCK_KEY, wide),
+            _ => {
+                self.wide = None;
+                eframe::set_value(storage, DOCK_KEY, &self.dock);
+            }
+        }
         eframe::set_value(storage, VIEWER_KEY, &self.view.persisted());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn board_only_is_told_apart_from_the_default() {
+        assert!(is_board_only(&board_only()));
+        assert!(!is_board_only(&default_layout()));
+        for p in PanelId::ALL {
+            assert!(default_layout().contains(&p), "{p:?} missing from the default layout");
+        }
     }
 }

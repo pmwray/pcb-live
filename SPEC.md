@@ -570,6 +570,9 @@ These build on Section 10. Every frame and snapshot that was valid before still 
 - On the web, the default WebSocket URL is `ws://<page host>:9420` (the host the page was served from) when that host is on a local network or VPN: `localhost`, an IP address, a one-word name, or a `.local`, `.lan`, `.home.arpa`, `.internal`, `.localhost` or `.ts.net` name. From a public site (GitHub Pages, Cloudflare Pages) it is `ws://127.0.0.1:9420`, the user's own computer.
 - `pcb-bridge --host 0.0.0.0` listens on every interface. The bridge has no authentication: only use it on a trusted network or a VPN such as Tailscale. The web viewer is served with `trunk serve --address 0.0.0.0` from `crates/pcb-viewer`.
 - Below 700 px of window width, the viewer starts with the side panels closed (they open from the View menu).
+  - On the web the width is the browser window's (`innerWidth`): the first frame can come before the canvas is sized, at the browser's default 300 px.
+  - The board-only start is for that visit only. Until a panel is opened, the saved layout stays the one from before, so a phone visit never leaves a wide window with no panels. A saved board-only layout (from 0.1.0) is replaced by the default on a wide window.
+  - The layout is saved under a versioned key (`dock_layout_v2`), changed whenever a panel is added, so a layout saved before can't hide the new panel.
 
 ### 11.14 Opening a board file
 - When the viewer is not connected to a bridge (the desktop viewer started on its own, or the web viewer), it can open a `.kicad_pcb` file: **Open…** in the toolbar, a file dropped on the window, or (desktop) `pcb-viewer board.kicad_pcb`. On a bridge the board comes from KiCad, so **Open…** is hidden.
