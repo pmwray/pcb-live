@@ -199,6 +199,10 @@ pub fn part_rules_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                     change = Some(Change::DeleteTable(*ti));
                 }
             });
+            if let Some(p) = &t.pins {
+                ui.label(RichText::new(format!("Pin names for {} pads from {}", p.names.len(), p.from)).small().weak())
+                    .on_hover_text("Pads the board gives no pin name are named from the datasheet's pinout table, for drafting and for the check.");
+            }
             for (ri, rule) in t.rules.iter().enumerate() {
                 if st.tables.editing.as_ref().is_some_and(|e| e.table == *ti && e.rule == ri) {
                     let mut e = st.tables.editing.clone().expect("editing");
@@ -302,7 +306,9 @@ fn apply(st: &mut ViewerState, c: Change, reference: &str, time: f64) {
             let board = &st.history.head().board;
             let Some(fp) = board.footprints.get(reference) else { return };
             let key = if fp.value.trim().is_empty() { reference.to_string() } else { fp.value.trim().to_string() };
-            let rail = pcb_core::assistant::draft::supply_pins(board, fp).first().map_or("VDD".to_string(), |(n, _)| n.clone());
+            let kept = st.part_rules().iter().filter(|t| t.applies_to(fp)).find_map(|t| t.pins.as_ref());
+            let fp = pcb_core::part_rules::with_pin_names(fp, kept);
+            let rail = pcb_core::assistant::draft::supply_pins(board, &fp).first().map_or("VDD".to_string(), |(n, _)| n.clone());
             let rule = PartRule {
                 kind: PartRuleKind::CapsPerRailPin { rail_glob: rail, min_count: 1, value: Some("100n".into()), max_mm: None },
                 quote: String::new(),
@@ -313,7 +319,7 @@ fn apply(st: &mut ViewerState, c: Change, reference: &str, time: f64) {
             let ti = match tables.iter().position(|t| t.reference_or_value.eq_ignore_ascii_case(&key)) {
                 Some(i) => i,
                 None => {
-                    tables.push(PartRules { reference_or_value: key, rules: Vec::new(), source: None });
+                    tables.push(PartRules { reference_or_value: key, rules: Vec::new(), source: None, pins: None });
                     tables.len() - 1
                 }
             };

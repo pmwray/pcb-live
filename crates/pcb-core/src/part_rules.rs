@@ -6,6 +6,7 @@
 //! start unconfirmed; code checks confirmed rows only. Tables live in the
 //! board's sidecar file, `<board>.pcblive.json` ([`Sidecar`]).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,34 @@ pub struct PartRules {
     /// Where the rules came from, such as the datasheet's file name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Pin names from the datasheet's pinout table, for pads the board
+    /// gives no pin name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pins: Option<PinMap>,
+}
+
+/// A part's pin names from a datasheet's pinout table: pad number to pin
+/// name, and where they came from.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PinMap {
+    /// `the LQFP48 column of the pinout table, p. 28`.
+    pub from: String,
+    pub names: BTreeMap<String, String>,
+}
+
+/// `fp` with each pad the board gives no pin name named from `pins`; `fp`
+/// itself when there is nothing to name.
+pub fn with_pin_names<'a>(fp: &'a Footprint, pins: Option<&PinMap>) -> Cow<'a, Footprint> {
+    let Some(pins) = pins.filter(|m| fp.pads.iter().any(|p| p.pin_function.trim().is_empty() && m.names.contains_key(&p.pad_number))) else {
+        return Cow::Borrowed(fp);
+    };
+    let mut named = fp.clone();
+    for p in named.pads.iter_mut().filter(|p| p.pin_function.trim().is_empty()) {
+        if let Some(n) = pins.names.get(&p.pad_number) {
+            p.pin_function = n.clone();
+        }
+    }
+    Cow::Owned(named)
 }
 
 impl PartRules {
@@ -380,6 +409,8 @@ pub fn check_part_rules(board: &BoardSnapshot, tables: &[PartRules], cfg: &Decou
     let mut out = Vec::new();
     for fp in board.footprints.values() {
         for t in tables_for(tables, fp) {
+            let fp = with_pin_names(fp, t.pins.as_ref());
+            let fp = fp.as_ref();
             for (i, r) in t.rules.iter().enumerate().filter(|(_, r)| r.confirmed) {
                 let page = if r.page > 0 { format!(" (p. {})", r.page) } else { String::new() };
                 let mut miss = |pad: Option<&Pad>, what: String, gap_mm: f64, required_mm: f64| {
@@ -636,6 +667,7 @@ mod tests {
             reference_or_value: "74LVC16373".into(),
             rules: vec![PartRule { kind, quote: "q".into(), page: 9, confirmed }],
             source: None,
+            pins: None,
         }
     }
 
@@ -710,12 +742,36 @@ mod tests {
         let b = board();
         let u1 = &b.footprints["U1"];
         assert!(table(caps(None), true).applies_to(u1));
-        let by_ref = PartRules { reference_or_value: "u1".into(), rules: vec![], source: None };
+        let by_ref = PartRules { reference_or_value: "u1".into(), rules: vec![], source: None, pins: None };
         assert!(by_ref.applies_to(u1) && !by_ref.applies_to(&b.footprints["U2"]));
         let s = Sidecar { part_rules: vec![table(caps(Some("100n")), true)], ..Default::default() };
         let text = serde_json::to_string_pretty(&s).unwrap();
         assert_eq!(serde_json::from_str::<Sidecar>(&text).unwrap(), s);
         assert_eq!(serde_json::from_str::<Sidecar>("{}").unwrap(), Sidecar::default());
         assert_eq!(sidecar_name("A500-ARClone.kicad_pcb"), "A500-ARClone.pcblive.json");
+        // A pin map round-trips; a table without one reads as before.
+        let mut t = table(caps(None), true);
+        t.pins = Some(PinMap { from: "p. 28".into(), names: [("3".to_string(), "VDD".to_string())].into() });
+        let s = Sidecar { part_rules: vec![t], ..Default::default() };
+        assert_eq!(serde_json::from_str::<Sidecar>(&serde_json::to_string(&s).unwrap()).unwrap(), s);
+    }
+
+    #[test]
+    fn a_pin_map_names_pads_the_board_leaves_unnamed() {
+        let b = board();
+        let cfg = DecouplingConfig::default();
+        // U2's pads have no pin names: a VDD rule finds no pin.
+        let rule = PartRule { kind: PartRuleKind::CapsPerRailPin { rail_glob: "VDD".into(), min_count: 1, value: None, max_mm: None }, quote: String::new(), page: 42, confirmed: true };
+        let mut t = PartRules { reference_or_value: "U2".into(), rules: vec![rule], source: None, pins: None };
+        assert!(check_part_rules(&b, std::slice::from_ref(&t), &cfg).is_empty());
+        // The datasheet's pinout names pad 3 VDD: its missing cap is found.
+        t.pins = Some(PinMap { from: "the pinout table, p. 3".into(), names: [("3".to_string(), "VDD".to_string()), ("2".to_string(), "VSS".to_string())].into() });
+        let miss = check_part_rules(&b, std::slice::from_ref(&t), &cfg);
+        assert_eq!(miss.iter().map(|m| m.pad.as_deref()).collect::<Vec<_>>(), vec![Some("3")], "{miss:?}");
+        // A name the board gives wins over the pinout's: U1's pad 11 is VREF.
+        let other = PinMap { from: String::new(), names: [("11".to_string(), "VDD".to_string())].into() };
+        assert!(matches!(with_pin_names(&b.footprints["U1"], Some(&other)), Cow::Borrowed(_)));
+        let u2 = with_pin_names(&b.footprints["U2"], t.pins.as_ref());
+        assert_eq!(u2.pads.iter().map(|p| p.pin_function.as_str()).collect::<Vec<_>>(), vec!["", "VSS", "VDD"]);
     }
 }

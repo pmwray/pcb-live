@@ -512,7 +512,7 @@ fn confirmed_misses(
         for r in &mut rules {
             r.confirmed = true;
         }
-        let table = pcb_core::part_rules::PartRules { reference_or_value: c.spec.reference.clone(), rules, source: Some(c.spec.file.clone()) };
+        let table = pcb_core::part_rules::PartRules { reference_or_value: c.spec.reference.clone(), rules, source: Some(c.spec.file.clone()), pins: None };
         let misses = pcb_router::drc::part_rule_markers(board, &[table], &cfg.decoupling);
         eprintln!("{model} {}: {} PartRule misses once confirmed", c.spec.id, misses.len());
         for m in misses.iter().take(8) {

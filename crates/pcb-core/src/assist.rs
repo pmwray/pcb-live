@@ -29,6 +29,7 @@ use crate::model::{is_power_net_name, BoardSnapshot, Footprint, ItemId, LayerId,
 use crate::rules::{DrcKind, DrcMarker, NetClass};
 
 pub mod datasheet;
+pub mod pinout;
 pub mod query;
 
 /// Parts and nets this close to a marker are its neighbours (14.3).
