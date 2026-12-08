@@ -189,9 +189,14 @@ impl DraftCase {
         let mut any = false;
         let mut rules = Vec::new();
         for s in &self.sentences {
-            if let Some(Ok(text)) = replies.get(&self.call_id(s.n)) {
+            if let Some(reply) = replies.get(&self.call_id(s.n)) {
                 any = true;
-                super::draft::merge(&mut rules, super::draft::read_sentence(text, s, &self.names, &self.supply).unwrap_or_default());
+                // As the viewer: code's rules, then the model's.
+                let mut new = super::draft::text_rules(s, &self.names, &self.supply);
+                if let Ok(text) = reply {
+                    new.extend(super::draft::read_sentence(text, s, &self.names, &self.supply).unwrap_or_default());
+                }
+                super::draft::merge(&mut rules, new);
             }
         }
         any.then_some(rules)

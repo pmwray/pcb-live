@@ -827,7 +827,7 @@ Build in four waves (14.11), each with its own acceptance gate.
   - A table applies to a part by reference, or when the part's value contains its key (3 characters or more).
 - **The check.** Code checks confirmed rules only (`pcb_core::part_rules::check_part_rules`).
   - A rail glob matches a pad's pin name (its `_<pad>` suffix dropped) or its net name, full or leaf. A pad the board gives no pin name takes the table's `pins` name, if any; a name the board gives wins. Pin names win when any pad matches by name, so a feedback pin on the same net isn't taken for a supply pin.
-  - `CapsPerRailPin` and `BulkCap` use Section 13's distances. Caps go to pins nearest first, each counted once; values match within 20 %.
+  - `CapsPerRailPin` and `BulkCap` use Section 13's distances. The caps counted are every two-pad `C<digit>` part with one pad on ground, so a cap on a signal pin (NRST's 100 nF) counts though Section 13 doesn't take it for decoupling. Caps go to pins nearest first, each counted once; values match within 20 %.
   - `StrapPin` checks the pad's net and its pull resistor's other net.
   - `RailVoltage` reads the voltage from the net name (`+3V3` is 3.3 V).
   - A miss is a `DrcKind::PartRule` marker, which counts as a warning. It names the pad, the rule and its page, for example `U201.7 (+3V3): 0 of 1 100nF caps per VCC pin within 5 mm; nearest at 18.3 mm (p. 13)`.
@@ -850,11 +850,13 @@ Build in four waves (14.11), each with its own acceptance gate.
 
        The prompt lists the part's supply pins (supply pin names only), or its supply nets when its pins have no names. When drafting ends, the status says which names were read as which. The rule's quote stays the datasheet's own sentence.
   6. The model gives up to two rules per sentence, and code checks each before it is kept:
-     - a cap or voltage rule's rail must be one of the part's supply names: a pin with a supply pin name (`VDD`, `VDDA`, `VBAT`…), or a supply net it is on (a power-named net, or one that meets such a pin). A signal net with a cap to ground counts as a rail for Section 13 (a filtered input, NRST) but is not a supply here, so a cap per `PA7` pin is dropped. A strap may name any pin or net on the part. Nothing is ground;
+     - a cap or voltage rule's rail must be one of the part's supply names (a pin with a supply pin name, `VDD`, `VDDA`, `VBAT`…, or a supply net it is on: a power-named net, or one that meets such a pin), or a pin or net of the part that the sentence itself names (`NRST`). So a pin the model made up (`PA7`, offered by nothing in the sentence) is dropped. A strap may name any pin or net on the part. Nothing is ground;
      - every capacitance must appear in the sentence (a unit slip such as 4.7 nF for 4.7 µF takes the sentence's value);
      - the unit decides the kind: under 1 µF is a cap per pin, 1 µF or more a bulk cap;
      - a voltage range must use numbers the sentence states;
      - the quote and page are the sentence's own, never the model's.
+  6a. **Code's rules.** A sentence about capacitors (decoupling, a capacitor, a bypass cap) also gives, without the model, a cap per pin for each pin or net of the part it names, supply or signal (up to four; ground left out; supply names read as the board names them): "Each power supply pair (VDD/VSS, VDDA/VSSA) must be decoupled" gives VDD and VDDA, "Recommended NRST pin protection … the external capacitor" gives NRST. The value is the sentence's when it names one pin and one capacitance (1 µF or more: a bulk cap), else none.
+  6b. **Merging.** A rule that an earlier one covers (the same kind on the same rail, its details unset or the same) is left out; one that covers earlier unconfirmed rules replaces them, so a 10 nF cap per VDDA pin replaces a bare cap per VDDA pin and brings its own quote. Confirmed rows stay. The same merge adds drafted rules to a table.
   7. Every drafted row shows its quote and page and starts unconfirmed. The Inspector's **Part rules** table confirms, edits or deletes each row, and shows each confirmed row's misses under it.
 - There is no OCR. A PDF with no text layer says so.
 
