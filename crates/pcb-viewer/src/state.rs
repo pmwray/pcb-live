@@ -57,6 +57,8 @@ pub struct RouterParams {
     /// Viewer moves keep each net's copper that is still good and route
     /// only what broke (SPEC 11.8).
     pub keep_valid_copper: bool,
+    /// A rail pin needs a decoupling cap within this distance (SPEC 13.3).
+    pub decap_max_mm: f64,
 }
 
 impl RouterParams {
@@ -74,6 +76,7 @@ impl RouterParams {
             net_classes: Some(self.net_classes.clone()),
             keep_valid_copper: None,
             vacated_pads: None,
+            decap_max_mm: Some(self.decap_max_mm),
         }
     }
 
@@ -88,8 +91,13 @@ impl RouterParams {
             skip_power_nets: !self.route_power_nets,
             excluded_layers: self.excluded_layers.iter().filter_map(|n| LayerId::from_kicad_name(n)).collect(),
             net_classes: self.net_classes.clone(),
+            decoupling: self.decoupling(),
             ..Default::default()
         }
+    }
+
+    pub fn decoupling(&self) -> placement::DecouplingConfig {
+        placement::DecouplingConfig { decap_max_mm: self.decap_max_mm, ..Default::default() }
     }
 
     pub fn layer_allowed(&self, l: LayerId) -> bool {
@@ -119,6 +127,7 @@ impl Default for RouterParams {
             excluded_layers: vec!["In1.Cu".into()],
             net_classes: NetClass::defaults(),
             keep_valid_copper: true,
+            decap_max_mm: 5.0,
         }
     }
 }
@@ -199,6 +208,18 @@ pub struct Pose {
     pub layer: LayerId,
 }
 
+impl From<Pose> for placement::PartPose {
+    fn from(p: Pose) -> Self {
+        Self { position: p.position, rotation_deg: p.rotation_deg, layer: p.layer }
+    }
+}
+
+impl From<placement::PartPose> for Pose {
+    fn from(p: placement::PartPose) -> Self {
+        Self { position: p.position, rotation_deg: p.rotation_deg, layer: p.layer }
+    }
+}
+
 impl Pose {
     pub fn of(fp: &Footprint) -> Self {
         Self { position: fp.position, rotation_deg: fp.rotation_deg, layer: fp.layer }
@@ -244,6 +265,8 @@ pub struct GroupDrag {
     pub offset: [f64; 2],
     pub turns: u8,
     pub flipped: bool,
+    /// Locked companions that stay where they are (SPEC 13.2).
+    pub stayed: Vec<String>,
 }
 
 impl GroupDrag {
@@ -490,6 +513,10 @@ pub struct ViewerState {
     undo_loaded: Option<u64>,
     /// Let moves with placement issues through, with a warning.
     pub allow_overlaps: bool,
+    /// Viewer moves take a part's companions and group members along
+    /// (SPEC 13.2).
+    pub move_companions: bool,
+    companion_cache: Option<(u64, placement::CompanionMap)>,
     #[allow(clippy::type_complexity)]
     score_cache: Option<((Option<u64>, Option<u64>), ScoreIndex)>,
     report_cache: Option<((u64, u64), RerouteReport)>,
@@ -519,6 +546,18 @@ pub struct ViewerState {
     pub lengths_filter: String,
     /// The measure tool, while on (SPEC 12.9).
     pub measure: Option<crate::finish::Measure>,
+    /// The Explain answer showing in the Inspector (SPEC 14.2).
+    pub answer: Option<crate::assist::Answer>,
+    /// Ask the board (14.8).
+    pub ask: crate::ask::Ask,
+    /// Part requirement tables and datasheet drafts (SPEC 14.8a).
+    pub tables: crate::rules::PartTables,
+    /// A board-changing action button waiting for Apply (SPEC 14.4).
+    pub preview: Option<crate::assist::Preview>,
+    /// The assistant model (SPEC 14.1).
+    pub assistant: crate::assistant::Assistant,
+    /// Placement proposals (SPEC 14.9).
+    pub place: crate::place::PlaceState,
 }
 
 /// Persisted part of the viewer state.
@@ -530,9 +569,20 @@ pub struct Persisted {
     pub grid_snap: Option<bool>,
     pub allow_overlaps: Option<bool>,
     #[serde(default)]
+    pub move_companions: Option<bool>,
+    #[serde(default)]
     pub swap_groups: Option<Vec<crate::finish::SwapGroup>>,
     #[serde(default)]
     pub length_groups: Option<Vec<crate::finish::LengthGroup>>,
+    /// The chosen assistant model (SPEC 14.1).
+    #[serde(default)]
+    pub assistant_model: Option<String>,
+    /// Part requirement tables per board name (SPEC 14.8a).
+    #[serde(default)]
+    pub part_rules: Option<std::collections::BTreeMap<String, Vec<pcb_core::part_rules::PartRules>>>,
+    /// Ask the board's answers per board (SPEC 14.2).
+    #[serde(default)]
+    pub ask_history: Option<std::collections::BTreeMap<String, Vec<crate::ask::AskRecord>>>,
 }
 
 pub const DEFAULT_WS_URL: &str = "ws://127.0.0.1:9420";
@@ -588,7 +638,7 @@ impl ViewerState {
             route_status: RouteStatus::default(),
             bridge_router: RouterStatus::default(),
             sent_wavefront_interval: None,
-            egui_ctx: ctx,
+            egui_ctx: ctx.clone(),
             route_runs: 0,
             link: None,
             notices: Vec::new(),
@@ -604,6 +654,8 @@ impl ViewerState {
             redo: Vec::new(),
             undo_loaded: None,
             allow_overlaps: p.allow_overlaps.unwrap_or(false),
+            move_companions: p.move_companions.unwrap_or(true),
+            companion_cache: None,
             score_cache: None,
             report_cache: None,
             drc_job: None,
@@ -621,6 +673,12 @@ impl ViewerState {
             length_groups: p.length_groups.unwrap_or_default(),
             lengths_filter: String::new(),
             measure: None,
+            answer: None,
+            ask: crate::ask::Ask::new(p.ask_history.clone().unwrap_or_default()),
+            tables: crate::rules::PartTables::new(p.part_rules.clone().unwrap_or_default(), crate::rules::link(ctx.clone())),
+            preview: None,
+            assistant: crate::assistant::Assistant::new(crate::assistant::link(ctx.clone()), p.assistant_model.clone()),
+            place: Default::default(),
         };
         s.start_demo(0.0);
         s
@@ -633,8 +691,12 @@ impl ViewerState {
             router: Some(self.router.clone()),
             grid_snap: Some(self.grid_snap),
             allow_overlaps: Some(self.allow_overlaps),
+            move_companions: Some(self.move_companions),
             swap_groups: Some(self.swap_groups.iter().filter(|g| !g.pads.trim().is_empty()).cloned().collect()),
             length_groups: Some(self.length_groups.clone()),
+            assistant_model: Some(self.assistant.model_id.clone()),
+            part_rules: Some(self.tables.by_board.iter().filter(|(_, t)| !t.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()),
+            ask_history: Some(self.ask.history.iter().filter(|(_, h)| !h.is_empty()).map(|(k, v)| (k.clone(), v.clone())).collect()),
         }
     }
 
@@ -738,6 +800,10 @@ impl ViewerState {
         let dt = self.last_time.map_or(0.0, |t| (time - t).clamp(0.0, 0.5));
         self.last_time = Some(time);
         self.pump_load(time);
+        self.pump_preview();
+        self.pump_assistant(time);
+        self.pump_rules(time);
+        self.pump_place(time);
         match self.mode {
             SourceMode::Embedded => {
                 self.pump_router(time, dt);
@@ -1238,7 +1304,11 @@ impl ViewerState {
     /// Start a gesture on the selected parts (or on `grabbed` alone when it
     /// is not one of them), grabbed at board point `press`. `grid` snaps the
     /// group's pivot. Locked parts other than the grabbed one stay put.
-    pub fn begin_drag(&mut self, grabbed: &str, press: [f64; 2], grid: Option<f64>) -> bool {
+    ///
+    /// With **Move companions** on and `alone` false, the parts' companions
+    /// and group members join the gesture (SPEC 13.2); locked ones stay.
+    pub fn begin_drag(&mut self, grabbed: &str, press: [f64; 2], grid: Option<f64>, alone: bool) -> bool {
+        let map = (self.move_companions && !alone).then(|| self.companion_map().clone());
         let board = &self.history.head().board;
         let Some(g) = board.footprints.get(grabbed) else { return false };
         let mut refs = self.selected_parts();
@@ -1266,6 +1336,18 @@ impl ViewerState {
                 _ => c,
             }
         };
+        let mut start = start;
+        let mut stayed = Vec::new();
+        if let Some(map) = map {
+            let refs: BTreeSet<String> = start.iter().map(|(r, _)| r.clone()).collect();
+            for r in placement::followers(board, &map, &refs) {
+                match board.footprints.get(&r) {
+                    Some(f) if f.locked => stayed.push(r),
+                    Some(f) => start.push((r, Pose::of(f))),
+                    None => {}
+                }
+            }
+        }
         self.drag = Some(GroupDrag {
             start,
             grabbed: grabbed.to_string(),
@@ -1274,8 +1356,58 @@ impl ViewerState {
             offset: [0.0, 0.0],
             turns: 0,
             flipped: false,
+            stayed,
         });
         true
+    }
+
+    /// Companions of the head board, cached per head seq (SPEC 13.1).
+    pub fn companion_map(&mut self) -> &placement::CompanionMap {
+        let seq = self.history.latest_seq();
+        let cfg = self.router.decoupling();
+        if self.companion_cache.as_ref().is_none_or(|(k, _)| *k != seq) {
+            let map = placement::companions(&self.history.head().board, &cfg);
+            self.companion_cache = Some((seq, map));
+        }
+        &self.companion_cache.as_ref().expect("just filled").1
+    }
+
+    /// Moved decoupling caps that end up too far from their pins: `(cap,
+    /// owner, distance)`. A warning, never a refusal (SPEC 13.3).
+    pub fn decoupling_warnings(&self, moved: &[Footprint]) -> Vec<(String, String, f64)> {
+        let Some((_, map)) = self.companion_cache.as_ref() else { return Vec::new() };
+        placement::decoupling_far(&self.history.head().board, map, &self.router.decoupling(), moved)
+    }
+
+    /// `moves` plus the companions and group members of the moved parts,
+    /// each given its part's rigid transform, and the locked ones that stay.
+    pub fn with_followers(&mut self, moves: Vec<(String, Pose)>) -> (Vec<(String, Pose)>, Vec<String>) {
+        if !self.move_companions {
+            return (moves, Vec::new());
+        }
+        let map = self.companion_map().clone();
+        let board = &self.history.head().board;
+        let refs: BTreeSet<String> = moves.iter().map(|(r, _)| r.clone()).collect();
+        let mut out = moves.clone();
+        let mut stayed = Vec::new();
+        for r in placement::followers(board, &map, &refs) {
+            let Some(f) = board.footprints.get(&r) else { continue };
+            if f.locked {
+                stayed.push(r);
+                continue;
+            }
+            // Follow the owner when it moved, else the first moved group member.
+            let lead = map
+                .owner_of
+                .get(&r)
+                .and_then(|o| moves.iter().find(|(m, _)| m == o))
+                .or_else(|| moves.iter().find(|(m, _)| board.footprints.get(m).is_some_and(|mf| mf.group.is_some() && mf.group == f.group)));
+            let Some((lead_ref, to)) = lead else { continue };
+            let Some(lf) = board.footprints.get(lead_ref) else { continue };
+            let p = placement::follow_pose(placement::PartPose::of(lf), (*to).into(), placement::PartPose::of(f));
+            out.push((r, p.into()));
+        }
+        (out, stayed)
     }
 
     /// The dragged parts where they would land, for the preview.
@@ -1316,15 +1448,23 @@ impl ViewerState {
     /// Publish the gesture's end poses (if they changed) and reroute.
     pub fn finish_drag(&mut self, time: f64) {
         let Some(d) = self.drag.take() else { return };
-        self.move_parts(time, d.poses());
+        if self.move_parts(time, d.poses()) {
+            self.notice_stayed(time, &d.stayed);
+        }
+    }
+
+    fn notice_stayed(&mut self, time: f64, stayed: &[String]) {
+        for r in stayed {
+            self.notice(time, format!("{r} is locked and stayed"), false);
+        }
     }
 
     /// Rotate (R) or flip (F) the selected parts in place.
-    pub fn turn_selected(&mut self, time: f64, flip: bool, grid: Option<f64>) {
+    pub fn turn_selected(&mut self, time: f64, flip: bool, grid: Option<f64>, alone: bool) {
         let parts = self.selected_parts();
         let Some(r) = self.selection.footprint.clone().or_else(|| parts.iter().next().cloned()) else { return };
         let Some(at) = self.history.head().board.footprints.get(&r).map(|f| f.position) else { return };
-        if !self.can_move_parts() || !self.begin_drag(&r, at, grid) {
+        if !self.can_move_parts() || !self.begin_drag(&r, at, grid, alone) {
             return;
         }
         if flip { self.flip_drag() } else { self.rotate_drag() }
@@ -1332,8 +1472,19 @@ impl ViewerState {
     }
 
     /// Move one part, checked and undoable like a drag.
+    /// Its companions go with it while **Move companions** is on.
     pub fn move_footprint(&mut self, time: f64, reference: &str, position: [f64; 2], rotation_deg: f64, layer: LayerId) {
-        self.move_parts(time, vec![(reference.to_string(), Pose { position, rotation_deg, layer })]);
+        self.move_with_followers(time, vec![(reference.to_string(), Pose { position, rotation_deg, layer })]);
+    }
+
+    /// A move of these parts and their followers (SPEC 13.2).
+    pub fn move_with_followers(&mut self, time: f64, moves: Vec<(String, Pose)>) -> bool {
+        let (moves, stayed) = self.with_followers(moves);
+        let ok = self.move_parts(time, moves);
+        if ok {
+            self.notice_stayed(time, &stayed);
+        }
+        ok
     }
 
     /// A viewer move: checked, published, rerouted and put on the undo
@@ -1586,7 +1737,8 @@ impl ViewerState {
             }
             SourceMode::Embedded => {
                 let board = self.history.head().board.clone();
-                let cfg = self.router.route_config();
+                let mut cfg = self.router.route_config();
+                cfg.part_rules = self.part_rules().to_vec();
                 self.drc_job = Some(crate::jobs::drc(board, cfg, self.egui_ctx.clone()));
                 self.notice(time, "DRC started", false);
             }
@@ -1648,7 +1800,7 @@ impl ViewerState {
         if accept {
             let pose = Pose { position: [s.x_mm, s.y_mm], rotation_deg: s.rotation_deg, layer: s.layer };
             let moved = self.history.head().board.footprints.get(&s.reference).is_some_and(|f| !Pose::of(f).same(&pose));
-            if moved && !self.move_parts(time, vec![(s.reference.clone(), pose)]) {
+            if moved && !self.move_with_followers(time, vec![(s.reference.clone(), pose)]) {
                 return;
             }
         }
@@ -1995,7 +2147,7 @@ mod tests {
         let target = [fp.position[0] + 1.0, fp.position[1] - 2.0];
 
         st.allow_overlaps = true;
-        assert!(st.begin_drag(&reference, fp.position, None));
+        assert!(st.begin_drag(&reference, fp.position, None, true));
         st.rotate_drag();
         st.drag.as_mut().unwrap().drag_to(target);
         let ghost = st.drag_preview();
@@ -2090,6 +2242,7 @@ mod tests {
             offset: [0.0, 0.0],
             turns: 0,
             flipped: false,
+            stayed: vec![],
         };
         d.rotate();
         let a = d.pose(&d.start[0].1);
@@ -2141,6 +2294,114 @@ mod tests {
         // A new board clears the stacks.
         st.publish(5.0, EventSource::DemoGenerator, DemoPlayer::board_event());
         assert!(st.undo.is_empty() && st.redo.is_empty());
+    }
+
+    /// U1 (four pads, one on +3V3) at (10, 10) on F.Cu, and its cap C1 on
+    /// B.Cu under its +3V3 pin.
+    fn companion_board() -> pcb_core::BoardSnapshot {
+        use pcb_core::{Footprint, Pad, PadShape};
+        let pad = |r: &str, n: &str, net: NetId, at: [f64; 2], layer: LayerId| Pad {
+            id: pcb_core::ids::fnv1a64(&format!("{r}.{n}")),
+            footprint_ref: r.into(),
+            pad_number: n.into(),
+            net_id: net,
+            local_position: at,
+            local_rotation_deg: 0.0,
+            position: [0.0; 2],
+            size_mm: [0.5, 0.5],
+            rotation_deg: 0.0,
+            shape: PadShape::Rect,
+            layers: vec![layer],
+            pin_function: String::new(),
+        };
+        let fp = |r: &str, at: [f64; 2], layer: LayerId, pads: Vec<Pad>| {
+            let mut f = Footprint {
+                reference: r.into(),
+                kicad_uuid: None,
+                value: "x".into(),
+                position: at,
+                rotation_deg: 0.0,
+                layer,
+                pads,
+                graphics: vec![],
+                locked: false,
+                group: None,
+            };
+            f.recompute_pads();
+            f
+        };
+        let mut b = pcb_core::BoardSnapshot { board_name: "companions".into(), ..Default::default() };
+        for (id, n) in [(1, "GND"), (2, "+3V3"), (3, "/A"), (4, "/B")] {
+            b.nets.insert(id, n.into());
+        }
+        let f = LayerId::FCu;
+        let u1 = fp("U1", [10.0, 10.0], f, vec![pad("U1", "1", 2, [-1.0, 0.0], f), pad("U1", "2", 1, [1.0, 0.0], f), pad("U1", "3", 3, [0.0, 1.0], f), pad("U1", "4", 4, [0.0, -1.0], f)]);
+        let k = LayerId::BCu;
+        let c1 = fp("C1", [9.0, 11.5], k, vec![pad("C1", "1", 2, [0.0, -0.5], k), pad("C1", "2", 1, [0.0, 0.5], k)]);
+        b.footprints.insert("U1".into(), u1);
+        b.footprints.insert("C1".into(), c1);
+        b
+    }
+
+    fn companion_state() -> ViewerState {
+        let mut st = quiet();
+        st.publish(1.0, EventSource::DemoGenerator, BoardEvent::BoardLoaded(companion_board()));
+        st.allow_overlaps = true;
+        st
+    }
+
+    fn pin_distance(st: &ViewerState) -> f64 {
+        let b = &st.history.head().board;
+        pcb_core::geometry::dist(b.footprints["U1"].pads[0].position, b.footprints["C1"].pads[0].position)
+    }
+
+    #[test]
+    fn dragging_a_part_takes_its_companions() {
+        let mut st = companion_state();
+        let d0 = pin_distance(&st);
+        assert!(st.begin_drag("U1", [10.0, 10.0], None, false));
+        st.drag.as_mut().unwrap().drag_to([30.0, 20.0]);
+        assert_eq!(st.drag_preview().len(), 2, "the cap is a ghost too");
+        st.finish_drag(2.0);
+        st.stop_router();
+        let b = &st.history.head().board;
+        assert_eq!(b.footprints["U1"].position, [30.0, 20.0]);
+        assert_eq!(b.footprints["C1"].position, [29.0, 21.5]);
+        assert_eq!(b.footprints["C1"].layer, LayerId::BCu);
+        assert!((pin_distance(&st) - d0).abs() < 1e-9);
+        // One undo entry puts both back.
+        st.undo(3.0);
+        st.stop_router();
+        assert_eq!(st.history.head().board.footprints["C1"].position, [9.0, 11.5]);
+    }
+
+    #[test]
+    fn alt_moves_the_part_alone_and_locked_companions_stay() {
+        let mut st = companion_state();
+        assert!(st.begin_drag("U1", [10.0, 10.0], None, true));
+        assert_eq!(st.drag_preview().len(), 1);
+        st.drag = None;
+
+        st.select_part("C1");
+        st.set_locked(2.0, true);
+        st.select_part("U1");
+        st.move_footprint(3.0, "U1", [20.0, 10.0], 0.0, LayerId::FCu);
+        st.stop_router();
+        assert_eq!(st.history.head().board.footprints["C1"].position, [9.0, 11.5]);
+        assert!(st.notices.iter().any(|n| n.text == "C1 is locked and stayed"));
+    }
+
+    #[test]
+    fn flipping_a_part_brings_its_bottom_cap_to_the_top() {
+        let mut st = companion_state();
+        let d0 = pin_distance(&st);
+        st.select_part("U1");
+        st.turn_selected(2.0, true, None, false);
+        st.stop_router();
+        let b = &st.history.head().board;
+        assert_eq!(b.footprints["U1"].layer, LayerId::BCu);
+        assert_eq!(b.footprints["C1"].layer, LayerId::FCu);
+        assert!((pin_distance(&st) - d0).abs() < 1e-9);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use egui::{vec2, Align2, Color32, CornerRadius, FontId, RichText, Sense, Stroke, Ui};
 use pcb_core::{BoardEvent, DrcKind, ItemId, LayerId, NetClass, NetId, SpatialItem};
 
+use crate::assist::ExplainTarget;
 use crate::state::{Focus, NetStatus, RouteMetrics, SourceMode, ViewerState};
 use crate::theme;
 
@@ -128,6 +129,14 @@ fn badge(ui: &mut Ui, text: &str, color: Color32) {
 // Router & Inspector
 
 pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
+    // Explain answers can run long: the panel scrolls.
+    egui::ScrollArea::vertical()
+        .id_salt("router-inspector")
+        .auto_shrink([false, false])
+        .show(ui, |ui| router_and_inspector_body(ui, st));
+}
+
+fn router_and_inspector_body(ui: &mut Ui, st: &mut ViewerState) {
     let time = ui.input(|i| i.time);
     ui.heading("Router");
     let embedded = st.mode == SourceMode::Embedded;
@@ -379,10 +388,12 @@ fn actions(ui: &mut Ui, st: &mut ViewerState, time: f64) {
     ui.horizontal_wrapped(|ui| {
         let has = !parts.is_empty() && can_move;
         if ui.add_enabled(has, egui::Button::new("Rotate 90°")).on_hover_text("R").clicked() {
-            st.turn_selected(time, false, st.grid_snap.then_some(0.05));
+            let alone = ui.input(|i| i.modifiers.alt);
+            st.turn_selected(time, false, st.grid_snap.then_some(0.05), alone);
         }
         if ui.add_enabled(has, egui::Button::new("Flip")).on_hover_text("F").clicked() {
-            st.turn_selected(time, true, st.grid_snap.then_some(0.05));
+            let alone = ui.input(|i| i.modifiers.alt);
+            st.turn_selected(time, true, st.grid_snap.then_some(0.05), alone);
         }
         if ui.add_enabled(st.can_undo(), egui::Button::new("Undo")).on_hover_text("Ctrl+Z").clicked() {
             st.undo(time);
@@ -410,7 +421,12 @@ fn actions(ui: &mut Ui, st: &mut ViewerState, time: f64) {
 /// DRC markers at the cursor, and the Run DRC button (SPEC 11.9).
 fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
     let markers = st.drc_markers().to_vec();
-    let title = if st.history.state().meta.drc.is_some() { format!("DRC ({})", markers.len()) } else { "DRC".to_string() };
+    let warnings = markers.iter().filter(|m| m.kind.is_warning()).count();
+    let title = match (st.history.state().meta.drc.is_some(), warnings) {
+        (false, _) => "DRC".to_string(),
+        (true, 0) => format!("DRC ({})", markers.len()),
+        (true, w) => format!("DRC ({}, {w} warning{})", markers.len() - w, if w == 1 { "" } else { "s" }),
+    };
     egui::CollapsingHeader::new(title).id_salt("drc-section").default_open(!markers.is_empty()).show(ui, |ui| {
         let running = st.drc_running();
         let can = st.mode == SourceMode::Embedded || st.bridge_connected();
@@ -438,6 +454,12 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
         let rows: Vec<String> = markers
             .iter()
             .map(|m| {
+                if m.kind == DrcKind::Decoupling {
+                    return format!("Decoupling {}", m.detail.as_deref().unwrap_or("?"));
+                }
+                if m.kind == DrcKind::PartRule {
+                    return format!("Part rule {}", m.detail.as_deref().unwrap_or("?"));
+                }
                 if m.kind == DrcKind::Unconnected {
                     let pad = b.pads().find(|p| p.id == m.a).map_or("?".to_string(), |p| format!("{}.{}", p.footprint_ref, p.pad_number));
                     return format!("Unconnected {} {pad} (plane)", net_of(m.a));
@@ -446,6 +468,8 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                     DrcKind::Clearance => "Clearance",
                     DrcKind::Edge => "Edge",
                     DrcKind::Unconnected => "Unconnected",
+                    DrcKind::Decoupling => "Decoupling",
+                    DrcKind::PartRule => "Part rule",
                 };
                 let other = m.b.map_or_else(|| "edge".to_string(), net_of);
                 format!(
@@ -458,16 +482,32 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
             })
             .collect();
         let mut clicked = None;
+        let mut explain = None;
         let picked = st.selected_drc.as_ref().map(|(m, _)| m.clone());
-        egui::ScrollArea::vertical().id_salt("drc-list").max_height(160.0).show_rows(ui, 16.0, rows.len(), |ui, range| {
+        egui::ScrollArea::vertical().id_salt("drc-list").max_height(160.0).show_rows(ui, 18.0, rows.len(), |ui, range| {
             for i in range {
                 let on = picked.as_ref() == Some(&markers[i]);
-                if ui.selectable_label(on, RichText::new(&rows[i]).monospace().size(11.0)).clicked() {
-                    clicked = Some(i);
-                }
+                ui.horizontal(|ui| {
+                    // Each row explains itself (SPEC 14.2).
+                    if ui.small_button("?").on_hover_text("Explain this marker").clicked() {
+                        explain = Some(i);
+                    }
+                    if ui.selectable_label(on, RichText::new(&rows[i]).monospace().size(11.0)).clicked() {
+                        clicked = Some(i);
+                    }
+                });
             }
         });
-        if let Some(i) = clicked {
+        if let Some(i) = explain {
+            let m = markers[i].clone();
+            if picked.as_ref() != Some(&m) {
+                let item = item_of(st, m.a);
+                st.select_item(item);
+                st.focus = Some(Focus { lo: [m.at[0] - 1.0, m.at[1] - 1.0], hi: [m.at[0] + 1.0, m.at[1] + 1.0], keep_zoom: true });
+                st.selected_drc = Some((m.clone(), time));
+            }
+            st.explain(ExplainTarget::Drc(m));
+        } else if let Some(i) = clicked {
             let m = &markers[i];
             if picked.as_ref() == Some(m) {
                 // A second click lets it go.
@@ -478,6 +518,11 @@ fn drc_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
                 st.focus = Some(Focus { lo: [m.at[0] - 1.0, m.at[1] - 1.0], hi: [m.at[0] + 1.0, m.at[1] + 1.0], keep_zoom: true });
                 st.selected_drc = Some((m.clone(), time));
             }
+        }
+        if let Some((m, _)) = st.selected_drc.clone() {
+            explain_ui(ui, st, ExplainTarget::Drc(m), time);
+        } else {
+            ui.label(RichText::new("Pick a marker to explain it.").small().weak());
         }
     });
 }
@@ -521,6 +566,11 @@ fn inspector(ui: &mut Ui, st: &mut ViewerState) {
     actions(ui, st, time);
     airwire_section(ui, st, time);
     inspector_grid(ui, st);
+    if let Some(r) = st.selection.footprint.clone().filter(|r| st.history.head().board.footprints.contains_key(r)) {
+        explain_ui(ui, st, ExplainTarget::Part(r), time);
+    }
+    decoupling_section(ui, st);
+    crate::rules_panel::part_rules_section(ui, st, time);
     pin_swaps_section(ui, st, time);
     suggestions_section(ui, st, time);
     drc_section(ui, st, time);
@@ -542,6 +592,336 @@ fn airwire_section(ui: &mut Ui, st: &mut ViewerState, time: f64) {
     if ui.add_enabled(can, egui::Button::new("Route this connection")).on_hover_text("X; undo removes it again").clicked() {
         st.route_connection(time);
     }
+    if st.net_route_failed(net) {
+        ui.label(RichText::new("The last route left this net unrouted.").small().color(Color32::from_rgb(230, 150, 70)));
+        explain_ui(ui, st, ExplainTarget::Airwire { net, from: a, to: b }, time);
+    }
+}
+
+/// The first Explain offers the model download (SPEC 14.1); while it
+/// loads, a progress bar.
+fn download_prompt(ui: &mut Ui, st: &mut ViewerState, target: &ExplainTarget) {
+    use crate::assistant::ModelState;
+    if let ModelState::Loading { progress, .. } = &st.assistant.state {
+        ui.add(egui::ProgressBar::new(*progress as f32).show_percentage().text(format!("Loading {}", st.assistant.info().name)));
+        return;
+    }
+    if !st.assistant.asking || st.assistant.pending.as_ref() != Some(target) {
+        return;
+    }
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.label(format!(
+            "An assistant model can write this answer: {}. It downloads once and runs in this browser, \
+             and it only gets the facts code works out for each request.",
+            st.assistant.info().describe()
+        ));
+        ui.horizontal(|ui| {
+            if ui.button("Download").clicked() {
+                st.assistant.load();
+            }
+            if ui.button("Not now").on_hover_text("Answers stay fixed text; the Assistant tab can load it later").clicked() {
+                st.assistant.not_now();
+                st.drop_pending_ask();
+            }
+        });
+    });
+}
+
+/// An answer's text in a frame, its part, pad and net names links that
+/// select or highlight them; names not on the board are struck through
+/// (SPEC 14.2).
+fn linked_text(ui: &mut Ui, st: &mut ViewerState, text: &str) {
+    use pcb_core::assist::{link_spans, ActionCommand, Link};
+    let spans = link_spans(&st.history.head().board, text);
+    let mut look: Option<ActionCommand> = None;
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (text, link) in &spans {
+                match link {
+                    Link::Text => {
+                        ui.label(text);
+                    }
+                    Link::Unknown => {
+                        ui.label(RichText::new(text).strikethrough().weak()).on_hover_text("No such part on this board");
+                    }
+                    Link::Part(r) => {
+                        if ui.link(text).clicked() {
+                            look = Some(ActionCommand::SelectPart { reference: r.clone() });
+                        }
+                    }
+                    Link::Pad(r, n) => {
+                        if ui.link(text).clicked() {
+                            let b = &st.history.head().board;
+                            look = b
+                                .pads()
+                                .find(|p| p.footprint_ref == *r && p.pad_number == *n)
+                                .map(|p| ActionCommand::SelectItem { item: p.id });
+                        }
+                    }
+                    Link::Net(n) => {
+                        if ui.link(text).clicked() {
+                            look = Some(ActionCommand::HighlightNet { net_name: n.clone() });
+                        }
+                    }
+                }
+            }
+        });
+    });
+    if let Some(c) = look {
+        st.look(&c);
+    }
+}
+
+/// Ask the board (SPEC 14.8): the question box, the download offer while
+/// a question waits, and the answer with the queries code ran.
+fn ask_ui(ui: &mut Ui, st: &mut ViewerState) {
+    ui.label(RichText::new("Ask the board").strong());
+    let working = st.ask.current.as_ref().is_some_and(|a| a.working());
+    let mut go = false;
+    ui.horizontal(|ui| {
+        let edit = ui.add(
+            egui::TextEdit::singleline(&mut st.ask.input)
+                .hint_text("What is still unrouted on U205?")
+                .desired_width((ui.available_width() - 60.0).max(120.0)),
+        );
+        go |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        go |= ui.add_enabled(!working && !st.ask.input.trim().is_empty(), egui::Button::new("Ask")).clicked();
+    });
+    if go && !working {
+        let q = std::mem::take(&mut st.ask.input);
+        st.ask(&q);
+    }
+    if st.assistant.info().small {
+        ui.label(
+            RichText::new("This model runs one query per question; a larger model can combine queries and take follow-ups.").small().weak(),
+        );
+    }
+    if st.ask.pending.is_some() && st.assistant.asking {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.label(format!(
+                "Ask the board needs an assistant model: {}. It downloads once and runs in this browser.",
+                st.assistant.info().describe()
+            ));
+            ui.horizontal(|ui| {
+                if ui.button("Download").clicked() {
+                    st.assistant.load();
+                }
+                if ui.button("Not now").clicked() {
+                    st.assistant.not_now();
+                    st.drop_pending_ask();
+                }
+            });
+        });
+    }
+    // This board's earlier answers (14.2); the showing one is the last kept.
+    let current = st.ask_current().cloned();
+    let mut earlier = st.ask_history().to_vec();
+    if let (Some(a), Some(last)) = (&current, earlier.last()) {
+        if !a.working() && last.question == a.question && last.answer == a.text {
+            earlier.pop();
+        }
+    }
+    if !earlier.is_empty() {
+        egui::CollapsingHeader::new(RichText::new(format!("Earlier on this board ({})", earlier.len())).small())
+            .id_salt("ask-earlier")
+            .show(ui, |ui| {
+                for r in earlier.iter().rev() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(&r.question).italics());
+                        ui.label(RichText::new(format!("by {}", r.by)).small().weak());
+                        if st.ask_out_of_date(r.digest) {
+                            ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
+                                .on_hover_text("The board has changed since this was written");
+                        }
+                    });
+                    linked_text(ui, st, &r.answer);
+                    ui.add_space(4.0);
+                }
+                if current.is_none() && ui.small_button("Forget these answers").clicked() {
+                    st.clear_ask();
+                }
+            });
+    }
+    let Some(a) = current else { return };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(&a.question).italics());
+        if !a.by.is_empty() {
+            ui.label(RichText::new(format!("by {}", a.by)).small().weak());
+        }
+        if !a.working() && !a.by.is_empty() && st.ask_out_of_date(a.digest) {
+            ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
+                .on_hover_text("The board has changed since this was written");
+        }
+        if ui.small_button("✕").on_hover_text("Clear the answer and this board's earlier answers").clicked() {
+            st.clear_ask();
+        }
+    });
+    if st.ask.current.is_none() {
+        return;
+    }
+    match &a.stage {
+        Some(crate::ask::AskStage::Planning(_)) => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("choosing queries…").small().weak());
+            });
+        }
+        Some(crate::ask::AskStage::Writing(_)) if a.text.is_empty() => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("writing…").small().weak());
+            });
+        }
+        _ => {}
+    }
+    if !a.text.is_empty() {
+        linked_text(ui, st, &a.text);
+    }
+    if !a.outcomes.is_empty() {
+        egui::CollapsingHeader::new(RichText::new(format!("{} quer{} by code", a.outcomes.len(), if a.outcomes.len() == 1 { "y" } else { "ies" })).small())
+            .id_salt("ask-queries")
+            .show(ui, |ui| {
+                for o in &a.outcomes {
+                    let call = if o.call.names.is_empty() { o.call.query.clone() } else { format!("{}({})", o.call.query, o.call.names.join(", ")) };
+                    match (&o.error, &o.result) {
+                        (Some(e), _) => {
+                            ui.label(RichText::new(format!("{call}: {e}")).small().color(Color32::from_rgb(230, 150, 70)));
+                        }
+                        (None, Some(v)) => {
+                            ui.label(RichText::new(call).small().monospace()).on_hover_text(serde_json::to_string_pretty(v).unwrap_or_default());
+                        }
+                        (None, None) => {}
+                    }
+                }
+            });
+    }
+}
+
+/// The Explain button for `target`, its answer with clickable names, its
+/// action buttons and the Apply/Cancel of a previewed change (SPEC 14.2–14.4).
+fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f64) {
+    let Some(answer) = st.answer_for(&target).cloned() else {
+        if ui.button("Explain").on_hover_text("What is going on here, and what could be done").clicked() {
+            st.explain(target);
+        }
+        return;
+    };
+    let stale = st.answer_out_of_date(&answer);
+    ui.horizontal(|ui| {
+        if ui.small_button("Explain again").clicked() {
+            st.explain(target.clone());
+        }
+        ui.label(RichText::new(format!("by {}", answer.by)).small().weak());
+        if stale {
+            ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
+                .on_hover_text("The board has changed since this was written");
+        }
+        if ui.small_button("✕").on_hover_text("Close the answer").clicked() {
+            st.close_answer();
+        }
+    });
+    if st.answer.is_none() {
+        return;
+    }
+    download_prompt(ui, st, &target);
+    if answer.job.is_some() && answer.text.is_empty() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new(format!("{} is thinking…", answer.by)).small().weak());
+        });
+        return;
+    }
+    linked_text(ui, st, &answer.text);
+    if answer.job.is_some() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new("writing…").small().weak());
+        });
+    }
+    let busy = st.preview.as_ref().is_some_and(|p| p.route_running());
+    let mut run = None;
+    ui.horizontal_wrapped(|ui| {
+        for a in &answer.actions {
+            let changes = !a.command.is_looking();
+            let label = if changes { format!("{}…", a.label) } else { a.label.clone() };
+            let tip = if changes { "Shows what would change; Apply makes it" } else { "Looks only; changes nothing" };
+            if ui.add_enabled(!stale || !changes, egui::Button::new(label)).on_hover_text(tip).clicked() && !busy {
+                run = Some(a.clone());
+            }
+        }
+    });
+    if let Some(a) = run {
+        st.run_action(time, &a);
+    }
+    let Some(pv) = st.preview.as_ref().filter(|p| answer.actions.iter().any(|a| a.id == p.action.id)) else { return };
+    let summary = pv.summary();
+    let running = pv.route_running();
+    ui.label(RichText::new(summary).color(Color32::from_rgb(180, 120, 255)));
+    ui.horizontal(|ui| {
+        if ui.add_enabled(!running, egui::Button::new("Apply")).on_hover_text("Make the change; undo takes it back").clicked() {
+            st.apply_preview(time);
+        }
+        if ui.button("Cancel").clicked() {
+            st.cancel_preview();
+        }
+    });
+}
+
+/// The selected part's rail pads and their nearest caps, then its
+/// companions; for a cap, its owner, pin and distance (SPEC 13.3).
+fn decoupling_section(ui: &mut Ui, st: &mut ViewerState) {
+    use pcb_core::placement;
+    let Some(r) = st.selection.footprint.clone() else { return };
+    let map = st.companion_map().clone();
+    let limit = st.router.decap_max_mm;
+    let b = &st.history.state().board;
+    let Some(fp) = b.footprints.get(&r) else { return };
+    let caps = placement::decoupling_caps(b);
+    let is_cap = caps.iter().any(|(c, _)| c.reference == r);
+    let rails = placement::rail_nets(b);
+    let rail_pads: Vec<_> = fp.pads.iter().filter(|p| rails.contains(&p.net_id)).collect();
+    if !is_cap && (fp.pads.len() < 3 || rail_pads.is_empty()) {
+        return;
+    }
+    let net = |n: NetId| b.net_name(n).map_or("?".to_string(), |s| s.rsplit('/').next().unwrap_or(s).to_string());
+    let mut lines: Vec<(String, bool)> = Vec::new();
+    if let Some(l) = is_cap.then(|| map.link(&r)).flatten() {
+        lines.push(match (&l.owner, &l.pin, l.distance_mm) {
+            (Some(o), Some(p), Some(d)) => (format!("{} for {o}.{p} at {d:.1} mm", net(l.rail)), d > limit),
+            (Some(o), _, _) => (format!("{} for {o}", net(l.rail)), false),
+            _ => (format!("{}: no owner", net(l.rail)), true),
+        });
+    } else {
+        for p in &rail_pads {
+            let near = caps
+                .iter()
+                .filter(|(_, cp)| cp.net_id == p.net_id)
+                .map(|(c, cp)| (c.reference.as_str(), pcb_core::geometry::dist(cp.position, p.position)))
+                .min_by(|x, y| x.1.total_cmp(&y.1));
+            lines.push(match near {
+                Some((c, d)) => (format!("pad {} {}: {c} at {d:.1} mm", p.pad_number, net(p.net_id)), d > limit),
+                None => (format!("pad {} {}: no cap", p.pad_number, net(p.net_id)), true),
+            });
+        }
+        if let Some(cs) = map.of_owner.get(&r) {
+            lines.push((format!("Companions: {}", cs.join(", ")), false));
+        }
+    }
+    let title = if is_cap { "Decoupling (cap)" } else { "Decoupling" };
+    let mut limit_edit = limit;
+    egui::CollapsingHeader::new(title).id_salt("decoupling").default_open(false).show(ui, |ui| {
+        for (text, far) in &lines {
+            let t = RichText::new(text).monospace().size(11.0);
+            ui.label(if *far { t.color(Color32::from_rgb(230, 80, 70)) } else { t });
+        }
+        ui.horizontal(|ui| {
+            ui.label("Cap within");
+            ui.add(egui::DragValue::new(&mut limit_edit).range(0.5..=50.0).speed(0.1).suffix(" mm"))
+                .on_hover_text("A rail pin needs a decoupling cap this close; DRC flags the rest");
+        });
+    });
+    st.router.decap_max_mm = limit_edit;
 }
 
 /// The selected part's pin swap group and suggestions (SPEC 12.3).
@@ -931,4 +1311,133 @@ fn scrubber(ui: &mut Ui, st: &mut ViewerState, first: u64, latest: u64) {
         }
     }
     resp.on_hover_text("Drag to scrub. Green: stage start, red: stage end, amber: footprint moves.");
+}
+
+// ---------------------------------------------------------------------------
+// Assistant (SPEC 14.1, 14.2)
+
+/// The model list, its download and the device test.
+pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
+    use crate::assistant::ModelState;
+    use pcb_core::assistant::MODELS;
+    let time = ui.input(|i| i.time);
+    egui::ScrollArea::vertical().id_salt("assistant").show(ui, |ui| {
+        ask_ui(ui, st);
+        ui.separator();
+        crate::place::place_section(ui, st);
+        ui.separator();
+        crate::rules_panel::tables_section(ui, st);
+        ui.separator();
+        let status = match &st.assistant.state {
+            ModelState::NotLoaded => "No model loaded: Explain answers from templates.".to_string(),
+            ModelState::Unavailable(why) => format!("No model here ({why}): Explain answers from templates."),
+            ModelState::Loading { text, .. } => format!("Loading… {text}"),
+            ModelState::Ready { model_id, load_ms } => {
+                let name = pcb_core::assistant::model(model_id).map_or(model_id.as_str(), |m| m.name);
+                format!("{name} is loaded ({:.1} s): it writes Explain answers.", load_ms / 1000.0)
+            }
+            ModelState::Failed(e) => format!("The model failed to load: {e}"),
+        };
+        ui.label(status);
+        if let ModelState::Loading { progress, .. } = &st.assistant.state {
+            ui.add(egui::ProgressBar::new(*progress as f32).show_percentage());
+        }
+        let loading = st.assistant.loading();
+        let unavailable = matches!(st.assistant.state, ModelState::Unavailable(_));
+        ui.add_space(4.0);
+        egui::Grid::new("assistant-models").num_columns(3).striped(true).show(ui, |ui| {
+            ui.label(RichText::new("Model").strong());
+            ui.label(RichText::new("Download").strong());
+            ui.label(RichText::new("Names right").strong());
+            ui.end_row();
+            for m in MODELS {
+                let on = st.assistant.model_id == m.id;
+                if ui.add_enabled(!loading, egui::RadioButton::new(on, m.name)).on_hover_text(m.note).clicked() {
+                    st.assistant.choose(m.id);
+                }
+                ui.label(format!("{:.1} GB", f64::from(m.size_mb) / 1000.0));
+                // From the eval suite (14.10): the share of the expected
+                // names each answer mentions, per feature (code picks the
+                // buttons); hover for the rest and speed.
+                match crate::assistant::eval_report().and_then(|r| r.model(m.id)) {
+                    Some(sc) => {
+                        let detail: Vec<String> = sc
+                            .features
+                            .iter()
+                            .map(|(k, f)| format!("{k}: buttons {:.0}%, names {:.0}%, {:.1} made-up names per answer, {} failed", f.action * 100.0, f.names * 100.0, f.invented, f.failed))
+                            .chain((sc.code_picked > 0).then(|| "Buttons picked by code, as in the viewer".to_string()))
+                            .chain(sc.questions.as_ref().map(|q| {
+                                format!(
+                                    "Ask the board: {} questions, {:.0}% valid plans, right query {:.0}% ({} call(s) a question)",
+                                    q.cases,
+                                    q.valid * 100.0,
+                                    q.intent * 100.0,
+                                    q.calls_max
+                                )
+                            }))
+                            .chain(sc.drafts.as_ref().map(|d| {
+                                format!(
+                                    "Part tables: {} datasheets, {:.0}% of the expected rules drafted ({} of {})",
+                                    d.cases,
+                                    d.recall * 100.0,
+                                    d.found,
+                                    d.expected
+                                )
+                            }))
+                            .chain(sc.places.as_ref().map(|p| {
+                                format!(
+                                    "Placement goals: {} goals, {:.0}% read right; the goal's spot first in {:.0}% (by score alone {:.0}%)",
+                                    p.cases,
+                                    p.intent * 100.0,
+                                    p.hit_rate * 100.0,
+                                    p.baseline_rate * 100.0
+                                )
+                            }))
+                            .chain(sc.answer_ms.map(|ms| format!("{:.1} s per answer on the eval machine", ms / 1000.0)))
+                            .collect();
+                        ui.label(crate::assistant::score_line(sc)).on_hover_text(detail.join("
+"));
+                    }
+                    None => {
+                        ui.label(RichText::new("not measured yet").weak());
+                    }
+                }
+                ui.end_row();
+            }
+            if let Some(r) = crate::assistant::eval_report() {
+                ui.label(RichText::new("Templates").weak());
+                ui.label("");
+                ui.label(RichText::new(crate::assistant::score_line(&r.templates)).weak())
+                    .on_hover_text(format!("{} cases from {} as of {}", r.cases, r.board, r.board_as_of));
+                ui.end_row();
+            }
+        });
+        ui.horizontal(|ui| {
+            let label = if st.assistant.ready() { "Loaded" } else { "Download and load" };
+            if ui.add_enabled(!loading && !unavailable && !st.assistant.ready(), egui::Button::new(label)).clicked() {
+                st.assistant.load();
+            }
+            let testing = st.assistant.test.as_ref().is_some_and(|t| t.answer_s.is_none());
+            if ui
+                .add_enabled(!loading && !unavailable && !testing, egui::Button::new("Test on this device"))
+                .on_hover_text("Loads the chosen model and times a fixed answer")
+                .clicked()
+            {
+                st.assistant.start_test(time);
+            }
+        });
+        if let Some(t) = &st.assistant.test {
+            ui.label(RichText::new(t.describe()).monospace().size(11.0));
+        }
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(
+                "The model only sees the facts code works out for each request, never the board file, \
+                 and it changes nothing: action buttons preview first and wait for Apply.",
+            )
+            .small()
+            .weak(),
+        );
+        ui.label(RichText::new("Ask the board, reading a placement goal and drafting part tables need the assistant model.").small().weak());
+    });
 }

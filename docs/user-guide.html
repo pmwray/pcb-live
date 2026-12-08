@@ -147,6 +147,40 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
 @media(max-width:1000px){.steps{grid-template-columns:minmax(0,1fr)}.route{flex-direction:column;align-items:flex-start}.trace{flex:none;width:4px;height:34px;min-width:0;margin:4px 0 4px 22px}.trace::before{left:50%;top:0}.trace::after{left:50%;top:100%}.trace span{bottom:auto;top:50%;left:16px;transform:translateY(-50%)}}
 @media(max-width:700px){.two,.trouble{grid-template-columns:minmax(0,1fr)}.app{grid-template-columns:minmax(0,1fr);grid-template-areas:"bar" "canvas" "left" "right" "time"}}
 @media(max-width:600px){table{font-size:13.5px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0}.stack td:first-child{white-space:normal}}
+/* assistant */
+.ai{background:#0d1311;color:#dde8e2;position:relative;overflow:hidden}
+.ai::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 60% 70% at 85% 30%,rgba(169,130,239,.16),transparent 70%);pointer-events:none}
+.ai h2{color:#fff}
+.ai .lede{color:#b7cbbf}
+.ai code{background:#16211d;border-color:#26352f;color:#e7efe9}
+.aigrid{position:relative;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,4vw,64px);align-items:center}
+.kicker{font:600 13px "IBM Plex Mono",monospace;letter-spacing:.08em;text-transform:uppercase;color:#c4a8f5;margin-bottom:10px}
+.ai .facts li{border-color:rgba(169,130,239,.6);color:#e4d8fb}
+.chat{background:#121a17;border-radius:12px;box-shadow:0 0 0 1px rgba(169,130,239,.35),0 24px 60px -20px rgba(0,0,0,.7);overflow:hidden;font-size:15px}
+.chat .wbar span:first-child{color:#e7efe9}
+.cbody{padding:16px 18px;display:grid;gap:12px}
+.qbox{display:flex;gap:8px;align-items:center}
+.qbox div{flex:1;background:#0b100e;border:1px solid #2a3a33;border-radius:8px;padding:8px 12px;color:#e7efe9}
+.qbox b{background:#2a3a33;color:#e7efe9;border-radius:7px;padding:7px 12px;font-weight:600}
+.ran{display:flex;flex-wrap:wrap;gap:6px;font:500 12.5px "IBM Plex Mono",monospace;color:#9fb3a9}
+.ran span{border:1px solid #2f4039;border-radius:6px;padding:2px 8px}
+.ans{border-left:3px solid #a982ef;padding:2px 0 2px 14px;line-height:1.55}
+.ans .by{display:block;font-size:12.5px;color:#8ea397;margin-top:6px}
+.ln{color:#8fb4ff;text-decoration:underline;text-decoration-color:rgba(143,180,255,.45);text-underline-offset:2px}
+.ans s{color:#f0645a;text-decoration-thickness:2px}
+.older{border-top:1px solid #22302b;padding-top:10px;font-size:13.5px;color:#9fb3a9;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.stale{background:rgba(227,168,47,.16);color:#f0bd52;border-radius:5px;padding:1px 7px;font-weight:600}
+.honest{--c:var(--sug)}
+.aicards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:22px 0 30px}
+.aicard{border:1px solid var(--line);border-top:4px solid var(--sug);border-radius:12px;padding:18px 20px;background:var(--bg)}
+.aicard h3{font-size:21px}
+.aicard .where{font:500 12.5px "IBM Plex Mono",monospace;color:var(--sug);margin:0 0 8px}
+.aicard p{font-size:15.5px;color:var(--mute);margin:0}
+.aicard p+p{margin-top:8px}
+.aicard em{color:var(--ink);font-style:normal;font-weight:500}
+@media(max-width:1000px){.aicards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){.aigrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.aicards{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -156,9 +190,9 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
  <div class="wrap hgrid">
   <div>
    <h1>pcb-live<span>User guide</span></h1>
-   <p>A live view of a printed circuit board while it is being placed and routed. Use it beside KiCad as you drag parts, on its own with its built-in router, in a browser on any device, or as the board Claude Code works on while you watch.</p>
+   <p>A live view of a printed circuit board while it is being placed and routed. Use it beside KiCad as you drag parts, on its own with its built-in router, in a browser on any device, or as the board Claude Code works on while you watch. In the browser, a board assistant running on your own GPU explains what's wrong, answers questions about the board and proposes better spots for parts.</p>
    <div class="cta"><a class="btn" href="https://pmwray.github.io/pcb-live/app/">Try it in your browser</a><a class="btn ghost" href="#install">Install</a></div>
-   <ul class="facts"><li>Desktop and web</li><li>Two-way KiCad 10 sync</li><li>Built-in autorouter</li><li>Claude Code tools</li></ul>
+   <ul class="facts"><li>Desktop and web</li><li>Two-way KiCad 10 sync</li><li>Built-in autorouter</li><li>Claude Code tools</li><li>On-device AI assistant</li></ul>
   </div>
   <div>
    <div class="window">
@@ -171,7 +205,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
 </header>
 
 <nav class="toc" aria-label="Sections"><div class="scroll">
- <a href="#try">Try it</a><a href="#install">Install</a><a href="#start">Getting started</a><a href="#tour">The viewer</a><a href="#features">What it does</a><a href="#keys">Keys and gestures</a><a href="#claude">Claude Code tools</a><a href="#options">Options</a><a href="#help">Troubleshooting</a>
+ <a href="#try">Try it</a><a href="#install">Install</a><a href="#start">Getting started</a><a href="#tour">The viewer</a><a href="#features">What it does</a><a href="#assistant">Assistant</a><a href="#keys">Keys and gestures</a><a href="#claude">Claude Code tools</a><a href="#options">Options</a><a href="#help">Troubleshooting</a>
 </div></nav>
 
 <main>
@@ -276,11 +310,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
  <h2>The viewer at a glance</h2>
  <p class="lede">Four docked panels around the board. Panels can be rearranged, and below 700 px wide the side panels start closed and open from the View menu.</p>
  <div class="app">
-  <div class="a-bar"><h3>Toolbar</h3><div class="chips"><span>Connection status</span><span>Bridge address and Connect</span><span>Open…</span><span>Follow Live</span><span>Diff vs. stage</span><span>Fit</span><span>Grid snap</span><span>Bottom view</span><span>Measure</span><span>Allow overlaps</span><span>Undo / Redo</span><span>Find part or net</span></div></div>
+  <div class="a-bar"><h3>Toolbar</h3><div class="chips"><span>Connection status</span><span>Bridge address and Connect</span><span>Open…</span><span>Follow Live</span><span>Diff vs. stage</span><span>Fit</span><span>Grid snap</span><span>Bottom view</span><span>Measure</span><span>Allow overlaps</span><span>Move companions</span><span>Undo / Redo</span><span>Find part or net</span></div></div>
   <div class="a-left"><h3>Layers &amp; Nets</h3><ul><li>Show, hide and pick the active layer: copper, Edge.Cuts, Fab, courtyards</li><li>Overlays: ratsnest, plane-net ratsnest, wavefront, annotations, grid, DRC markers, references</li><li>Net list with filter, status (Routed, Partial, Unrouted), routed length and ⇄ for differential pairs</li></ul></div>
   <div class="a-canvas"><h3>Board</h3><ul><li>Zoom at the cursor, pan, select a part, track, via or airwire</li><li>Drag parts with live overlap and off-board checks</li><li>Hover a pad or track to light up its net</li><li>Placement score in the corner: total wire length and crossings, with the change while you drag</li></ul></div>
-  <div class="a-right"><h3>Router &amp; Inspector</h3><ul><li>Start, Pause, Stop, Step Net, Step Wavefront</li><li>Rip up, Route selected net, Refill zones, playback speed</li><li>Routing parameters and net classes</li><li>Last reroute: tracks, vias, unrouted nets and DRC, before and after</li><li>Inspector for the selection, with Lock, Rotate, Flip, Route this connection, DRC list, suggestions and pin swaps</li></ul></div>
-  <div class="a-time"><h3>Timeline &amp; Agent Log · Lengths</h3><ul><li>Scrub back through every event; stage and move markers on the bar</li><li>The log shows who did what: KiCad, the router, Claude Code or you</li><li>Lengths: per-net length, vias and unrouted airwire, with length groups and skew limits</li></ul></div>
+  <div class="a-right"><h3>Router &amp; Inspector</h3><ul><li>Start, Pause, Stop, Step Net, Step Wavefront</li><li>Rip up, Route selected net, Refill zones, playback speed</li><li>Routing parameters and net classes</li><li>Last reroute: tracks, vias, unrouted nets and DRC, before and after</li><li>Inspector for the selection, with Lock, Rotate, Flip, Route this connection, DRC list, suggestions and pin swaps</li><li><b>Explain</b> on a part, a failed airwire or a DRC row (<b>?</b>); Decoupling and Part rules sections</li></ul></div>
+  <div class="a-time"><h3>Timeline &amp; Agent Log · Lengths · Assistant</h3><ul><li>Scrub back through every event; stage and move markers on the bar</li><li>The log shows who did what: KiCad, the router, Claude Code or you</li><li>Lengths: per-net length, vias and unrouted airwire, with length groups and skew limits</li><li>Assistant: Ask the board, placement proposals, part tables and the model list</li></ul></div>
  </div>
 </div></section>
 
@@ -292,7 +326,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
    <dt>Checked drags</dt><dd>The ghost turns red over another part's courtyard or off the board, and the move is refused unless Allow overlaps is on. Locked parts never move.</dd>
    <dt>Groups</dt><dd>Shift-click or box-select several parts, then drag, rotate or flip them together as one move.</dd>
    <dt>Placement score</dt><dd>Total wire length and airwire crossings, updated as you drag, so you can see whether a move helps before you let go.</dd>
-   <dt>Suggestions from Claude</dt><dd>Proposed positions appear as violet ghosts with a reason. Accept or reject each one, or all at once.</dd>
+   <dt>Companion parts</dt><dd>A chip's decoupling caps, or the rest of its KiCad group, move with it: same shift, same turn, same side. Hold <kbd>Alt</kbd> to move the part alone.</dd>
+   <dt>Suggestions</dt><dd>Proposed positions, from Claude Code or the <a href="#assistant">assistant</a>, appear as violet ghosts with a reason. Accept or reject each one, or all at once.</dd>
    <dt>Bottom view and undo</dt><dd>Work from underneath with every gesture intact; undo and redo cover moves and single routed connections.</dd>
   </dl></div>
   <div class="cb2"><h3>Route</h3><dl>
@@ -303,12 +338,72 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
    <dt>Net classes, pairs and locks</dt><dd>Per-class widths and clearances, differential pairs routed side by side, and locked copper that rip-ups never touch.</dd>
   </dl></div>
   <div class="cg"><h3>Review</h3><dl>
-   <dt>DRC markers</dt><dd>Clearance, board-edge and unconnected-plane problems are drawn as rings on the board and listed; click one to jump to it.</dd>
+   <dt>DRC markers</dt><dd>Clearance, board-edge and unconnected-plane problems are drawn as rings on the board and listed; click one to jump to it, or <b>?</b> to have it explained.</dd>
+   <dt>Decoupling check</dt><dd>Yellow warnings for a supply pin with no cap within 5 mm, a cap that drifted from its pin, and a cap with no chip left to serve. The limit is yours to set.</dd>
    <dt>Before and after</dt><dd>Each reroute shows its change in track length, vias, unrouted nets and DRC count.</dd>
    <dt>History and diff</dt><dd>Scrub the timeline to any point and highlight what changed since a chosen stage.</dd>
    <dt>Lengths and measure</dt><dd>Per-net lengths, skew within length groups, and a ruler that snaps to pads and shows the gap between nets.</dd>
    <dt>Pin swaps</dt><dd>For parts whose pins firmware can reassign, suggests swaps that shorten wiring and cut crossings, ready to copy into your schematic notes.</dd>
   </dl></div>
+ </div>
+</div></section>
+
+<section class="ai band" id="assistant"><div class="wrap aigrid">
+ <div>
+  <p class="kicker">Web viewer · on-device AI</p>
+  <h2>A board assistant that runs on your GPU</h2>
+  <p class="lede">Ask why a net won't route, what a DRC marker means, what a datasheet wants beside a chip, or where a part would sit better. The answer streams in seconds, from a language model running in your own browser.</p>
+  <p class="lede">No account, no API key, no server: the model downloads once, after you say yes, and your board never leaves the machine.</p>
+  <ul class="facts"><li>Runs in your browser</li><li>Works offline after one download</li><li>Every name checked</li><li>Nothing changes until you Apply</li></ul>
+ </div>
+ <div class="chat" role="img" aria-label="The Assistant tab: a question about U205, the query that code ran, an answer with linked part and net names, one struck-through name that is not on the board and an earlier answer marked out of date">
+  <div class="wbar"><span>Ask the board</span><span>Qwen 2.5 1.5B · on this device</span></div>
+  <div class="cbody">
+   <div class="qbox"><div>What is unrouted on U205?</div><b>Ask</b></div>
+   <div class="ran"><span>ran: unrouted · U205</span><span>12 connections</span></div>
+   <div class="ans"><span class="ln">U205</span> has 12 unrouted connections. Most are on <span class="ln">+3V3</span>, from <span class="ln">U205.41</span> and <span class="ln">U205.68</span> to <span class="ln">C225</span>, and two <span class="ln">USB_D+</span> ends are boxed in by tracks of <span class="ln">U207</span>. <s>U209</s> is not on this board.<span class="by">by Qwen 2.5 1.5B · links select and centre the item</span></div>
+   <div class="older">Earlier on this board (3) · <i>How long is VUSB?</i> <span class="stale">out of date</span></div>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="assistant-use"><div class="wrap">
+ <h2>Code knows the board, the model talks</h2>
+ <p class="lede">A small model is a good writer and a poor witness, so the assistant is built so it can't make things up where it matters.</p>
+ <div class="lane honest">
+  <div class="route"><div class="node">Code gathers the facts<small>a small packet, never the board file</small></div><div class="trace"><span>facts</span></div><div class="node">The model reads and writes<small>or picks from a list code gives it</small></div><div class="trace"><span>words</span></div><div class="node">Code checks and acts<small>every name, every button</small></div></div>
+  <div class="steps">
+   <p><b>Names are checked.</b> Every part, pin and net in an answer is looked up on the board and turned into a link that selects and centres it. A name that isn't there is struck through, so a slip is plain to see.</p>
+   <p><b>Changes are yours.</b> The model can't invent an action. Code offers the buttons; a looking action (select, centre, highlight) runs on click, and a change previews first, as a ghost, a dashed route or dimmed copper, until you press <b>Apply</b>. It is then a normal move with checks, a reroute and an undo entry.</p>
+  </div>
+ </div>
+
+ <div class="aicards">
+  <div class="aicard"><h3>Explain a DRC marker</h3><p class="where">DRC list → ?</p><p>What is wrong, the likely cause, such as a duplicate segment or a track squeezed past a fine-pitch pad, and up to three fixes.</p></div>
+  <div class="aicard"><h3>Why won't this route?</h3><p class="where">a failed airwire → Explain</p><p>Code probes each end in eight directions and looks for room for a via. You learn whether the pad is <em>boxed in</em>, has <em>no via room</em>, is stuck on an <em>excluded layer</em> or has its <em>path blocked</em>, by which tracks and parts, and the way out: a shove, a pin swap, a move or another layer.</p></div>
+  <div class="aicard"><h3>Review this part</h3><p class="where">a selected part → Explain</p><p>Decoupling first, then unrouted nets, overlaps, pin swaps that would help, and any datasheet rule it breaks.</p></div>
+  <div class="aicard"><h3>Ask the board</h3><p class="where">Assistant tab</p><p>Ask in plain words: <em>“Which nets are unrouted?”</em>, <em>“What's on In1.Cu?”</em>, <em>“How long is VUSB?”</em>, <em>“Any decoupling problems on the ESP32?”</em> The model picks one of eleven read-only queries; code runs it on the board as drawn, even scrubbed back in time.</p><p>Answers are kept per board, 20 of them, and marked <span class="stale">out of date</span> once the board changes.</p></div>
+  <div class="aicard"><h3>Read a datasheet</h3><p class="where">Inspector → Part rules → Add datasheet…</p><p>Drop the part's PDF. It is read in the browser, the layout and power sections are found, and the assistant drafts rules: caps per supply pin, bulk caps, strap pins, rail voltages. Each comes with its quote and page and waits for you to confirm it; confirmed rules are checked like DRC. Tables export as <code>.pcblive.json</code>.</p></div>
+  <div class="aicard"><h3>Place it better</h3><p class="where">Assistant tab → Placement proposals</p><p><b>Find worst</b> names the five parts costing the most wire and crossings; <b>Suggest for selection</b> takes your pick. Code tries a grid of spots and all four turns, with the caps moving along, and keeps only spots that pass every check and lower the score.</p><p>Type a goal, <em>“keep it near J202”</em> or <em>“leave it on the top side”</em>, and the assistant reads it while code ranks the spots and writes the reason with the numbers.</p></div>
+ </div>
+
+ <div class="two">
+  <div>
+   <h3>Getting the model</h3>
+   <p>The first Explain or question offers the download, with the model's name and size. Press <b>Download</b>; a progress bar shows in the Assistant tab, your request runs as soon as it loads, and the browser keeps the model for next time.</p>
+   <div class="scroll"><table class="stack"><thead><tr><th>Model</th><th>Download</th><th>Best for</th></tr></thead><tbody>
+    <tr><td>Qwen 2.5 1.5B <small>(default)</small></td><td>about 1 GB</td><td>Most GPUs, tablets included</td></tr>
+    <tr><td>Qwen 2.5 3B</td><td>about 2 GB</td><td>Desktop GPUs: follow-ups and multi-part questions</td></tr>
+    <tr><td>Phi 3.5 mini</td><td>about 2.2 GB</td><td>An alternative in the same class</td></tr>
+   </tbody></table></div>
+   <p class="small" style="margin-top:10px">Each model shows its score on a suite of cases from a real board. <b>Test on this device</b> times its load and its answer speed on your GPU.</p>
+  </div>
+  <div>
+   <h3>Without the model</h3>
+   <p>Everything that isn't writing still works. Explain answers from templates, with the same buttons. Placement proposals rank by score (choose <b>Rank by score</b> on the download offer). Confirmed part rules are still checked.</p>
+   <p>Ask the board and datasheet drafting need the model. The assistant needs a browser with WebGPU, such as current Chrome or Edge; the desktop app answers from templates.</p>
+   <p class="note" style="--c:var(--sug)">Claude Code is the other AI in pcb-live: through the <a href="#claude">MCP tools</a> it loads, moves and routes the board while you watch. The browser assistant needs none of that setup.</p>
+  </div>
  </div>
 </div></section>
 
@@ -320,6 +415,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
    <tr><td>Scroll wheel</td><td>Zoom about the pointer</td></tr>
    <tr><td>Drag empty board</td><td>Pan; middle-drag or <kbd>Space</kbd>+drag also pan</td></tr>
    <tr><td>Drag a part</td><td>Move it, with placement checks</td></tr>
+   <tr><td><kbd>Alt</kbd>+drag, <kbd>R</kbd> or <kbd>F</kbd></td><td>Move, rotate or flip a part without its companions</td></tr>
    <tr><td><kbd>Shift</kbd>+click / drag</td><td>Add or remove a part; draw a selection box</td></tr>
    <tr><td><kbd>R</kbd> · <kbd>F</kbd></td><td>Rotate the selection 90°; flip it to the other side</td></tr>
    <tr><td><kbd>B</kbd></td><td>Bottom view</td></tr>
@@ -393,6 +489,10 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
   <div><b>Port 9420 is already in use</b><p>The plugin reuses a bridge that is already running. For a second bridge, such as one for Claude Code, use <code>--ws-port 0 --port-file</code>.</p></div>
   <div><b>KiCad says it is busy</b><p>KiCad refuses changes while it refills zones or runs DRC. The sync daemon waits and retries for up to a minute.</p></div>
   <div><b>Zone fills look slightly different</b><p>Away from KiCad, pcb-live fills pours itself as an approximation. When connected to KiCad, KiCad's own fill replaces it after every commit.</p></div>
+  <div><b>The assistant says it needs WebGPU</b><p>Use a browser with WebGPU, such as current Chrome or Edge, on a device with a GPU. Explain still answers from templates without it.</p></div>
+  <div><b>The answers are gibberish</b><p>Some GPUs with small buffer limits can't run Qwen 2.5 3B. Switch back to Qwen 2.5 1.5B, and use <b>Test on this device</b> before downloading a larger one.</p></div>
+  <div><b>An answer says out of date</b><p>The board changed since it was written. Ask again for an answer about the board as it is now; <b>Forget these answers</b> clears the board's history.</p></div>
+  <div><b>A datasheet gives no rules</b><p>There is no OCR: a scanned PDF with no text layer can't be read. A PDF with text but few rules may simply not state them as numbers; add the rule by hand in Part rules.</p></div>
   <div><b>Sharing the bridge on a network</b><p>The bridge has no authentication. Only use <code>--host 0.0.0.0</code> on a network you trust, or over a VPN such as Tailscale.</p></div>
  </div>
 </div></section>

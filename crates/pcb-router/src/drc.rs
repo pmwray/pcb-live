@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use pcb_core::geometry::{dist, point_in_polygon, point_segment_distance, segment_segment_distance};
 use pcb_core::transform::board_to_local;
+use pcb_core::placement::{decoupling_report, DecouplingConfig, DecouplingIssue};
 use pcb_core::{BoardSnapshot, DrcKind, DrcMarker, ItemId, LayerId, NetId, Pad, PadShape};
 
 use crate::config::RouteConfig;
@@ -19,23 +20,23 @@ pub struct Violation {
 }
 
 /// Copper shapes for the check.
-enum Shape<'a> {
+pub(crate) enum Shape<'a> {
     Track { a: [f64; 2], b: [f64; 2], half: f64 },
     Disc { c: [f64; 2], r: f64 },
     Pad(&'a Pad),
 }
 
-struct Item<'a> {
-    id: ItemId,
-    net: NetId,
-    layers: Vec<LayerId>,
-    shape: Shape<'a>,
-    lo: [f64; 2],
-    hi: [f64; 2],
+pub(crate) struct Item<'a> {
+    pub(crate) id: ItemId,
+    pub(crate) net: NetId,
+    pub(crate) layers: Vec<LayerId>,
+    pub(crate) shape: Shape<'a>,
+    pub(crate) lo: [f64; 2],
+    pub(crate) hi: [f64; 2],
 }
 
 /// Copper items of the board, with their bounding boxes.
-fn board_items(board: &BoardSnapshot) -> Vec<Item<'_>> {
+pub(crate) fn board_items(board: &BoardSnapshot) -> Vec<Item<'_>> {
     let mut items: Vec<Item> = Vec::new();
     for s in board.segments.values() {
         let h = s.width_mm / 2.0;
@@ -145,10 +146,81 @@ pub fn clearance_violations(board: &BoardSnapshot, clearance: f64, only: Option<
         .collect()
 }
 
-/// The whole board (SPEC 11.9): copper clearance between nets (the larger
-/// of the two nets' class clearances) and tracks and vias closer than the
-/// edge clearance to the outline.
+/// The whole board: the copper checks, then the decoupling warnings
+/// (SPEC 13.3).
 pub fn check_board(board: &BoardSnapshot, cfg: &RouteConfig) -> Vec<DrcMarker> {
+    let mut out = check_copper(board, cfg);
+    out.extend(decoupling_markers(board, &cfg.decoupling));
+    out.extend(part_rule_markers(board, &cfg.part_rules, &cfg.decoupling));
+    out
+}
+
+/// One `PartRule` marker per miss of a confirmed part-table rule (SPEC
+/// 14.8a), at the pad it names or the part's first pad.
+pub fn part_rule_markers(board: &BoardSnapshot, tables: &[pcb_core::part_rules::PartRules], cfg: &DecouplingConfig) -> Vec<DrcMarker> {
+    pcb_core::part_rules::check_part_rules(board, tables, cfg)
+        .into_iter()
+        .filter_map(|m| {
+            let fp = board.footprints.get(&m.reference)?;
+            let pad = m.pad.as_ref().and_then(|n| fp.pads.iter().find(|p| &p.pad_number == n)).or(fp.pads.first())?;
+            Some(DrcMarker {
+                kind: DrcKind::PartRule,
+                a: pad.id,
+                b: None,
+                layer: pad.copper_layers().next().unwrap_or(LayerId::FCu),
+                at: pad.position,
+                gap_mm: m.gap_mm,
+                required_mm: m.required_mm,
+                detail: Some(m.text),
+            })
+        })
+        .collect()
+}
+
+/// Markers that count as violations (warnings left out).
+pub fn violations(markers: &[DrcMarker]) -> usize {
+    markers.iter().filter(|m| !m.kind.is_warning()).count()
+}
+
+/// One `Decoupling` marker per issue: at the pad for a pin without a cap,
+/// at the cap's rail pad for the others (SPEC 13.3).
+pub fn decoupling_markers(board: &BoardSnapshot, cfg: &DecouplingConfig) -> Vec<DrcMarker> {
+    let pad_of = |r: &str, pred: &dyn Fn(&Pad) -> bool| board.footprints.get(r).and_then(|f| f.pads.iter().find(|p| pred(p)));
+    decoupling_report(board, cfg)
+        .into_iter()
+        .filter_map(|issue| {
+            let (pad, gap_mm) = match &issue {
+                DecouplingIssue::PinWithoutCap { reference, pad, nearest_cap, .. } => {
+                    (pad_of(reference, &|p| &p.pad_number == pad)?, nearest_cap.as_ref().map_or(0.0, |c| c.1))
+                }
+                DecouplingIssue::CapFar { cap, distance_mm, .. } => (pad_of(cap, &|p| p.net_id != 0)?, *distance_mm),
+                DecouplingIssue::CapUnowned { cap, rail } => (pad_of(cap, &|p| p.net_id == *rail)?, 0.0),
+            };
+            let pad = if matches!(issue, DecouplingIssue::CapFar { .. }) {
+                // The cap's rail pad, not its ground pad.
+                let rails = pcb_core::placement::rail_nets(board);
+                pad_of(issue.reference(), &|p| rails.contains(&p.net_id)).unwrap_or(pad)
+            } else {
+                pad
+            };
+            Some(DrcMarker {
+                kind: DrcKind::Decoupling,
+                a: pad.id,
+                b: None,
+                layer: pad.copper_layers().next().unwrap_or(LayerId::FCu),
+                at: pad.position,
+                gap_mm,
+                required_mm: cfg.decap_max_mm,
+                detail: Some(issue.describe(board)),
+            })
+        })
+        .collect()
+}
+
+/// The copper checks (SPEC 11.9): clearance between nets (the larger of
+/// the two nets' class clearances), tracks and vias closer than the edge
+/// clearance to the outline, and plane pads the plane does not reach.
+pub fn check_copper(board: &BoardSnapshot, cfg: &RouteConfig) -> Vec<DrcMarker> {
     let items = board_items(board);
     let classes = cfg.net_clearances(board);
     let cl = |n: NetId| classes.get(&n).copied().unwrap_or(cfg.clearance_mm);
@@ -158,7 +230,7 @@ pub fn check_board(board: &BoardSnapshot, cfg: &RouteConfig) -> Vec<DrcMarker> {
         .map(|(i, j, gap_mm, required_mm)| {
             let (a, b) = (&items[i], &items[j]);
             let layer = a.layers.iter().copied().find(|l| b.layers.contains(l)).unwrap_or(LayerId::FCu);
-            DrcMarker { kind: DrcKind::Clearance, a: a.id, b: Some(b.id), layer, at: closest_between(&a.shape, &b.shape), gap_mm, required_mm }
+            DrcMarker { kind: DrcKind::Clearance, a: a.id, b: Some(b.id), layer, at: closest_between(&a.shape, &b.shape), gap_mm, required_mm, detail: None }
         })
         .collect();
     let outline = &board.outline;
@@ -178,7 +250,7 @@ pub fn check_board(board: &BoardSnapshot, cfg: &RouteConfig) -> Vec<DrcMarker> {
                 Shape::Pad(_) => continue,
             };
             if gap_mm < edge - 1e-3 {
-                out.push(DrcMarker { kind: DrcKind::Edge, a: it.id, b: None, layer: it.layers[0], at, gap_mm, required_mm: edge });
+                out.push(DrcMarker { kind: DrcKind::Edge, a: it.id, b: None, layer: it.layers[0], at, gap_mm, required_mm: edge, detail: None });
             }
         }
     }
@@ -187,7 +259,7 @@ pub fn check_board(board: &BoardSnapshot, cfg: &RouteConfig) -> Vec<DrcMarker> {
     for (_, id) in pcb_core::ratsnest::plane_report(board) {
         if let Some(p) = pads.get(&id) {
             let layer = p.copper_layers().next().unwrap_or(LayerId::FCu);
-            out.push(DrcMarker { kind: DrcKind::Unconnected, a: id, b: None, layer, at: p.position, gap_mm: 0.0, required_mm: 0.0 });
+            out.push(DrcMarker { kind: DrcKind::Unconnected, a: id, b: None, layer, at: p.position, gap_mm: 0.0, required_mm: 0.0, detail: None });
         }
     }
     out
@@ -243,7 +315,7 @@ fn closest_on_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] + t * dx, a[1] + t * dy]
 }
 
-fn gap(a: &Shape, b: &Shape) -> f64 {
+pub(crate) fn gap(a: &Shape, b: &Shape) -> f64 {
     match (a, b) {
         (Shape::Track { a: a0, b: a1, half: ha }, Shape::Track { a: b0, b: b1, half: hb }) => {
             segment_segment_distance(*a0, *a1, *b0, *b1) - ha - hb

@@ -20,15 +20,18 @@ pub enum PanelId {
     Timeline,
     /// Routed lengths and length groups (SPEC 12.4).
     Lengths,
+    /// The assistant model and its download (SPEC 14.1).
+    Assistant,
 }
 
 impl PanelId {
-    const ALL: [PanelId; 5] = [
+    const ALL: [PanelId; 6] = [
         PanelId::Canvas,
         PanelId::LayersNets,
         PanelId::RouterInspector,
         PanelId::Timeline,
         PanelId::Lengths,
+        PanelId::Assistant,
     ];
 
     fn label(&self) -> String {
@@ -38,6 +41,7 @@ impl PanelId {
             PanelId::RouterInspector => "Router & Inspector",
             PanelId::Timeline => "Timeline & Agent Log",
             PanelId::Lengths => "Lengths",
+            PanelId::Assistant => "Assistant",
         }
         .to_string()
     }
@@ -65,7 +69,7 @@ fn default_layout() -> Layout<PanelId> {
             axis: SplitAxis::Vertical,
             size: SplitSize::FixedSecond(200.0),
             first: Box::new(upper),
-            second: Box::new(Node::Tabs { panels: vec![PanelId::Timeline, PanelId::Lengths], active: 0 }),
+            second: Box::new(Node::Tabs { panels: vec![PanelId::Timeline, PanelId::Lengths, PanelId::Assistant], active: 0 }),
         }),
         floating: Vec::new(),
     }
@@ -127,7 +131,7 @@ impl PcbLiveApp {
                         let placement = match p {
                             PanelId::LayersNets => Placement::Split(Zone::Left),
                             PanelId::RouterInspector => Placement::Split(Zone::Right),
-                            PanelId::Timeline | PanelId::Lengths => Placement::Split(Zone::Bottom),
+                            PanelId::Timeline | PanelId::Lengths | PanelId::Assistant => Placement::Split(Zone::Bottom),
                             PanelId::Canvas => Placement::Split(Zone::Center),
                         };
                         let action = match anchor {
@@ -163,7 +167,10 @@ impl eframe::App for PcbLiveApp {
         // A .kicad_pcb dropped on the window (SPEC 11.14): the first one.
         let dropped = ui.input(|i| i.raw.dropped_files.first().cloned());
         if let Some(f) = dropped {
-            self.view.open_dropped(time, f);
+            // A datasheet PDF or a sidecar file goes to the part tables.
+            if !self.view.drop_rules_file(time, &f) {
+                self.view.open_dropped(time, f);
+            }
         }
         self.view.pump(time);
 
@@ -183,6 +190,7 @@ impl eframe::App for PcbLiveApp {
                     PanelId::RouterInspector => panels::router_and_inspector(ui, view),
                     PanelId::Timeline => panels::timeline_and_log(ui, view),
                     PanelId::Lengths => panels::lengths(ui, view),
+                    PanelId::Assistant => panels::assistant(ui, view),
                 },
             );
             for action in out.actions {

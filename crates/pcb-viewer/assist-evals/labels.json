@@ -1,0 +1,9 @@
+{
+  "part-J202": {
+    "best": ["route:/Core and Bus/CDAC", "highlight:/Core and Bus/CDAC", "route:/Core and Bus/E", "highlight:/Core and Bus/E", "route:/Core and Bus/EXP7", "highlight:/Core and Bus/EXP7", "route:/Core and Bus/R~{W}", "highlight:/Core and Bus/R~{W}"],
+    "good": ["select:J202", "route:/Core and Bus/CDAC", "highlight:/Core and Bus/CDAC", "route:/Core and Bus/E", "highlight:/Core and Bus/E", "route:/Core and Bus/EXP7", "highlight:/Core and Bus/EXP7", "route:/Core and Bus/R~{W}", "highlight:/Core and Bus/R~{W}"],
+    "bad": [],
+    "names": ["J202", "CDAC"],
+    "note": "J202 is the Amiga edge connector: its VAMIGA pins don't need a cap of their own (the decoupling rule flags them, 125 mm from C402). Its 22 unrouted nets are the real work."
+  }
+}

@@ -1,0 +1,861 @@
+{
+  "model": "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
+  "load_ms": 1757,
+  "replies": [
+    {
+      "id": "drc-unconnected-159.27-120.20",
+      "decision": "{\"ids\":[\"refill\",\"select_a\",\"centre\"]}",
+      "text": "The pad C201.1 (+3V3) belongs to a plane net, but the plane on B.Cu doesn't reach it. Refilling the zones or adding a via/track connects it.\n\n- Selecting C201 helps because it identifies the specific part that needs attention.\n- Centreing on the marker helps focus on the problematic area more precisely.",
+      "decide_ms": 0.10000002384185791,
+      "write_ms": 8607,
+      "tokens": 77,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-unconnected-144.00-138.28",
+      "decision": "{\"ids\":[\"refill\",\"select_a\",\"centre\"]}",
+      "text": "The pad C232.1 (+3V3) is unconnected to the plane net on B.Cu, which means it cannot be reached by signals or power planes. This creates a problem because the pad needs to be connected for proper functionality of the circuit.\n\n- Refill zones: Helps connect the pad to the nearby plane net.\n- Select C232: Ensures the correct part is selected for connection.\n- Centre on the marker: Aligns the cursor with the marked pad for easier manipulation.",
+      "decide_ms": 0,
+      "write_ms": 9593.399999976158,
+      "tokens": 105,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-unconnected-166.49-150.00",
+      "decision": "{\"ids\":[\"refill\",\"select_a\",\"centre\"]}",
+      "text": "The pad R309.1 (+3V3) is connected to a plane net on F.Cu but the plane does not extend to it, so there's no connection. Refilling zones or adding a via/track will connect it.\n\nSelecting R309: The pad needs to be selected for placement in PCB-Live.\n\nCentre on marker: Centering the pad helps ensure accurate positioning and connectivity with nearby nets.",
+      "decide_ms": 0,
+      "write_ms": 10927,
+      "tokens": 89,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-unconnected-154.47-144.09",
+      "decision": "{\"ids\":[\"refill\",\"select_a\",\"centre\"]}",
+      "text": "The pad U208.8 (+3V3) is connected to a plane net on F.Cu but the plane does not reach it, so it remains unconnected. Adding a via or track to the plane would connect it.\n\n- Refill zones\n- Select U208\n- Centre on the marker",
+      "decide_ms": 0,
+      "write_ms": 9198.199999928474,
+      "tokens": 66,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-unconnected-169.60-123.42",
+      "decision": "{\"ids\":[\"refill\",\"select_a\",\"centre\"]}",
+      "text": "The pad C217.2 (GND) is connected to a plane net on B.Cu, but the plane does not extend to it. Connecting via or track to the plane fixes this issue.\n\n- Refill zones\n- Select C217\n- Centre on the marker",
+      "decide_ms": 0,
+      "write_ms": 11079.199999928474,
+      "tokens": 60,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-unconnected-164.95-153.50",
+      "decision": "{\"ids\":[\"refill\",\"select_a\",\"centre\"]}",
+      "text": "The pad C306.2 (GND) is connected to a plane net on F.Cu, but the plane does not extend directly to it. Adding a via or track to the plane will connect it.\n\n- Refill zones\n- Select C306\n- Centre on the marker",
+      "decide_ms": 0.10000002384185791,
+      "write_ms": 9943.100000023842,
+      "tokens": 62,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-unconnected-130.51-162.50",
+      "decision": "{\"ids\":[\"refill\",\"select_a\",\"centre\"]}",
+      "text": "The pad R401.2 (GND) is connected to a plane net on F.Cu but the plane does not extend to it, so there's no connection. Adding a via or track to the plane will help.\n\n- Refill zones\n- Select R401\n- Centre on the marker",
+      "decide_ms": 0,
+      "write_ms": 10212.5,
+      "tokens": 65,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-unconnected-181.50-109.00",
+      "decision": "{\"ids\":[\"refill\",\"select_a\",\"centre\"]}",
+      "text": "The pad U203.39 (GND) is fine-pitch, so a track passing it has little room. Adding a via or track to the plane helps connect it.\n\nRefill zones\nSelect U203\nCentre on the marker",
+      "decide_ms": 0,
+      "write_ms": 11168.400000095367,
+      "tokens": 53,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-decoupling-207.00-60.08",
+      "decision": "{\"ids\":[\"select_a\",\"centre\"]}",
+      "text": "The issue is that the decoupling capacitor J202.5 (VAMIGA) is too far from its intended pad, which is 125.2 mm away instead of the recommended 5.0 mm. This violates the design rule that requires the capacitor to be within a specific distance from its pin.\n\n- Select J202: Ensures the correct component is selected.\n- Centre on the marker: Moves the entire layout around the marked pad so it aligns with the reference point.",
+      "decide_ms": 0,
+      "write_ms": 13390.5,
+      "tokens": 106,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-decoupling-141.00-162.00",
+      "decision": "{\"ids\":[\"select_a\",\"centre\"]}",
+      "text": "The nearest decoupling capacitor C307 is too far from the specified pad J302.1, which should be within 5.0 mm of its pin. The marker indicates a gap of 11.1 mm between the capacitor and the pad. This violates the design rule that requires decoupling capacitors to be close to their pins.\n\nTo help:\n- Select J302: Ensures you're working with the correct pad.\n- Centre on the marker: Aligns the cursor precisely over the problematic area for easy adjustment.",
+      "decide_ms": 0,
+      "write_ms": 13796.100000023842,
+      "tokens": 114,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-decoupling-130.45-167.46",
+      "decision": "{\"ids\":[\"select_a\",\"centre\"]}",
+      "text": "The marker is too far from the pad (12.7 mm instead of 5.0 mm). Fine-pitch parts need close spacing, so move J401.B4 closer or add a nearby decoupling cap. The fine pitch makes it hard to place tracks accurately.",
+      "decide_ms": 0,
+      "write_ms": 10075.100000023842,
+      "tokens": 59,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-decoupling-189.00-87.00",
+      "decision": "{\"ids\":[\"select_a\",\"centre\"]}",
+      "text": "The nearest decoupling capacitor C223 is too far from U201, which has a fine-pitch (0.5 mm pitch). The recommended spacing for a decoupling capacitor on such parts is 5.0 mm or less. Move the capacitor closer to comply with design rules.",
+      "decide_ms": 0,
+      "write_ms": 9793.100000023842,
+      "tokens": 63,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-decoupling-188.93-105.00",
+      "decision": "{\"ids\":[\"select_a\",\"centre\"]}",
+      "text": "The nearest decoupling capacitor C212 is too far from U203, which has a fine-pitch (0.5 mm pitch). This violates the design rule that decoupling capacitors should be within 5.0 mm of their respective pins. The fine-pitch nature of U203 makes it difficult to place nearby components without compromising routing.\n\n- Select U203\n- Centre on the marker\n- Move C212 closer to U203",
+      "decide_ms": 0,
+      "write_ms": 11940.5,
+      "tokens": 102,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-decoupling-126.14-162.50",
+      "decision": "{\"ids\":[\"select_a\",\"centre\"]}",
+      "text": "The issue is that the decoupling capacitor U401.5 is too far from its intended pin, which is 5 mm away but should be within 5 mm to comply with design rules. This violates the rule that a decoupling capacitor should be close to its associated pad.\n\n- Select U401: Ensures the correct part is moved.\n- Centre on the marker: Aligns the marker precisely over the problematic component.",
+      "decide_ms": 0,
+      "write_ms": 9182,
+      "tokens": 91,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-decoupling-180.52-136.00",
+      "decision": "{\"ids\":[\"select_a\",\"centre\"]}",
+      "text": "The marker is too far from the pin (5.5 mm instead of 5.0 mm). It should be centered next to the pin U206.31 for optimal placement, which can help reduce EMI and improve circuit stability.",
+      "decide_ms": 0,
+      "write_ms": 7132.700000047684,
+      "tokens": 51,
+      "decide_mode": "code"
+    },
+    {
+      "id": "drc-decoupling-159.52-153.50",
+      "decision": "{\"ids\":[\"select_a\",\"centre\"]}",
+      "text": "The issue is that the decoupling capacitor C305 is positioned 7.0 mm from its pin J301.4, which exceeds the recommended distance of 5.0 mm. This deviation may cause issues with heat dissipation and stability during operation. The button \"Select C305\" helps by allowing you to reposition or add a new capacitor closer to the specified location.",
+      "decide_ms": 0,
+      "write_ms": 8328,
+      "tokens": 83,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_Core_and_Bus_DVDD-C205.1-C208.1",
+      "decision": "{\"ids\":[\"select:C205\",\"select:C213\",\"select:C204\"]}",
+      "text": "The router couldn't route the airwire because it was blocked by pads and vias. The pad C213.1 (+3V3) blocks the path, as does the pad C204.2 (GND). Moving these parts or nearby components helps create room for a via that would allow routing.",
+      "decide_ms": 0,
+      "write_ms": 16910.200000047684,
+      "tokens": 66,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_Core_and_Bus_DVDD-C208.1-U205.10",
+      "decision": "{\"ids\":[\"select:C208\",\"select:C216\",\"select:C221\"]}",
+      "text": "The router couldn't route the airwire because it was blocked by pads and tracks. Selecting C208, C216, or C221 would help but moving nearby parts might also make room for a via.",
+      "decide_ms": 0,
+      "write_ms": 18674.200000047684,
+      "tokens": 48,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_Core_and_Bus_DVDD-U205.10-C217.1",
+      "decision": "{\"ids\":[\"select:U205\",\"select:C217\",\"reroute:/Core and Bus/PORT11\"]}",
+      "text": "The airwire /Core and Bus/PORT11 couldn't be routed because it's blocked by the track on PORT10, the pad U205.9, the pad U205.11, and the via on PORT11. Moving these parts or tracks helps create room for a via that fits within 1.5 mm to change layer.",
+      "decide_ms": 0.10000002384185791,
+      "write_ms": 23014.200000047684,
+      "tokens": 77,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_ESP32_and_IO___USBH_FLT_-R311.2-U302.3",
+      "decision": "{\"ids\":[\"select:R311\",\"select:U302\",\"select:C304\"]}",
+      "text": "The airwire /ESP32 and IO/~{USBH_FLT} couldn't be routed because it is blocked by the pad R311.1 (+3V3) on F.Cu, which prevents a via from fitting within 1.5 mm to change layer. The track on /Core and Bus/PORT2 also blocks it. Moving these parts or nearby tracks makes room for a via. Selecting U302 (the USBH_EN pad), C304 (the +5V pad), and other nearby pads helps create free directions that allow routing of the airwire.",
+      "decide_ms": 0,
+      "write_ms": 29903.5,
+      "tokens": 125,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_ESP32_and_IO___USBH_FLT_-R311.2-U301.24",
+      "decision": "{\"ids\":[\"select:R311\",\"select:U301\",\"select:U210\"]}",
+      "text": "The airwire /ESP32 and IO/~{USBH_FLT} couldn't be routed because it is blocked by multiple pads, tracks, and other components. The router could not find a suitable via to connect the two ends of the wire.\n\nSelecting R311.2 helps because it has a via that fits within 1.5 mm to change layer, allowing the airwire to leave on F.Cu.\nSelecting U301.24 helps because it can be left with no via fitting nearby, providing an alternative path for the airwire.\nSelecting U210 helps because its track leaves room for a via, making it easier to route the airwire.",
+      "decide_ms": 0,
+      "write_ms": 29251.799999952316,
+      "tokens": 143,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_Core_and_Bus_BANK0-U205.48-U209.2",
+      "decision": "{\"ids\":[\"select:U205\",\"select:U209\",\"route\"]}",
+      "text": "The router couldn't route the airwire because it was blocked by multiple pads and nets. The blocking is due to pads like ESP_MISO, +3V3, /Core and Bus/~{FREEZE}, /Core and Bus/~{BG_DN} on U205, as well as pads like U209.3, U209.4, U209.1, U209.2, U205.50 on U209.",
+      "decide_ms": 0.09999990463256836,
+      "write_ms": 21391.300000071526,
+      "tokens": 105,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_Core_and_Bus_QSPI_SCLK-U207.6-U208.6",
+      "decision": "{\"ids\":[\"select:U207\",\"select:U208\",\"route\"]}",
+      "text": "The router couldn't route the airwire because multiple pads block it. Specifically, U207.6 and U208.6 can be left but their connections are blocked by adjacent pads. Moving either pad helps reconnecting the circuit.",
+      "decide_ms": 0,
+      "write_ms": 15211.100000023842,
+      "tokens": 50,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_Core_and_Bus_R__W_-J202.68-U205.26",
+      "decision": "{\"ids\":[\"select:J202\",\"select:U205\",\"reroute:/Core and Bus/D13\"]}",
+      "text": "The router couldn't route the airwire because J202.68 and U205.26 are blocked by pads, tracks, or other components on /Core and Bus/D13. Selecting either pad helps but rerouting that layer would also help.",
+      "decide_ms": 0,
+      "write_ms": 19829.5,
+      "tokens": 57,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_Core_and_Bus___FREEZE_-C229.1-R208.2",
+      "decision": "{\"ids\":[\"select:C229\",\"select:R207\",\"select:R208\"]}",
+      "text": "- The router couldn't route the airwire because it was blocked by pads and vias. Specifically, C229.1 can be left but its path is closed off by GND (C229.2), +3V3 (R207.1 & R208.1), /Core and Bus/~{BR_DN} (R207.2 & R208.2). Moving a part or rerouting blocking nets may help.\n\nSelecting C229 helps because it has no direct connection to the airwire path.\nSelecting R207 helps because it also has no direct connection to the airwire path.\nSelecting R208 helps because it has no direct connection to the airwire path.",
+      "decide_ms": 0,
+      "write_ms": 22933.599999904633,
+      "tokens": 160,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_Core_and_Bus___UDS_-J202.72-U205.23",
+      "decision": "{\"ids\":[\"select:J202\",\"select:U205\",\"reroute:/Core and Bus/D10\"]}",
+      "text": "The router couldn't route the airwire because it is blocked by multiple components and tracks. Specifically, J202.74 blocks /Core and Bus/~{AS}, U205.21 blocks /Core and Bus/~{OE_STAT}, U205.22 blocks /Core and Bus/D9, U205.24 blocks +3V3, and /Core and Bus/D10 blocks both /Core and Bus/D10 and /Core and Bus/D9. The only way to reroute would be to move a part or remove some of these blocking elements.",
+      "decide_ms": 0,
+      "write_ms": 24465.200000047684,
+      "tokens": 126,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-_ESP32_and_IO_USBH_DP-J302.3-U303.6",
+      "decision": "{\"ids\":[\"select:J302\",\"select:U303\",\"select:C307\"]}",
+      "text": "The router couldn't route the airwire because it was blocked by multiple pads and vias. The path is closed off by J302.4 (GND), U303.5, C307.1, and U303.4. Moving a part or rerouting the blocking nets may help.",
+      "decide_ms": 0,
+      "write_ms": 17131.300000071526,
+      "tokens": 69,
+      "decide_mode": "code"
+    },
+    {
+      "id": "airwire-ESP_EN-C301.1-R302.2",
+      "decision": "{\"ids\":[\"select:C301\",\"select:R302\",\"route\"]}",
+      "text": "The router couldn't route the airwire because both C301.1 and R302.2 are blocked by pads that prevent direct connections. Selecting either pad will help, but rerouting the blocking nets or moving a part may also open the path.",
+      "decide_ms": 0,
+      "write_ms": 9579.100000023842,
+      "tokens": 55,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-J202",
+      "decision": "{\"ids\":[\"select:C402\",\"route:/Core and Bus/CDAC\",\"route:/Core and Bus/E\"]}",
+      "text": "The part J202 needs attention because it lacks decoupling capacitors (C402) that are needed for proper operation. The nearest available caps C402 are at different positions, indicating a mismatch or lack of coordination in the design. Selecting and routing these caps first will help ensure stable operation of the circuit.",
+      "decide_ms": 0,
+      "write_ms": 19460.300000071526,
+      "tokens": 69,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-J302",
+      "decision": "{\"ids\":[\"select:C307\",\"route:/ESP32 and IO/USBH_DM\",\"route:/ESP32 and IO/USBH_DP\"]}",
+      "text": "The nearest decoupling capacitor C307 is not connected to J302.1 (/ESP32 and IO/VBUS_HOST). The /ESP32 and IO/USBH_DM, /ESP32 and IO/USBH_DP, and /ESP32 and IO/VBUS_HOST nets are also unrouted. Selecting C307 first helps connect the decoupling capacitor for better stability. Routing /ESP32 and IO/USBH_DM next ensures proper power delivery. Finally, routing /ESP32 and IO/USBH_DP completes the signal path.",
+      "decide_ms": 0.10000002384185791,
+      "write_ms": 13625.700000047684,
+      "tokens": 122,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-U201",
+      "decision": "{\"ids\":[\"select:C223\",\"route:/Core and Bus/~{OE_ADDR}\",\"highlight:/Core and Bus/~{OE_ADDR}\"]}",
+      "text": "The nearest decoupling capacitor C223 is not aligned with U201. The most important first step is to select the correct decoupling capacitor (U201.7). This ensures proper decoupling for the circuit.",
+      "decide_ms": 0,
+      "write_ms": 14276.300000071526,
+      "tokens": 51,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-U302",
+      "decision": "{\"ids\":[\"select:C307\",\"route:/ESP32 and IO/USBH_EN\",\"route:/ESP32 and IO/VBUS_HOST\"]}",
+      "text": "The nearest decoupling capacitor C307 is not connected to U302.1 (/ESP32 and IO/VBUS_HOST). The /ESP32 and IO/USBH_EN, /ESP32 and IO/VBUS_HOST, and /ESP32 and IO/~{USBH_FLT} nets are also unrouted. Selecting C307 first helps connect the power supply better. Routing /ESP32 and IO/USBH_EN next ensures stable USB communication. Finally, routing /ESP32 and IO/VBUS_HOST completes the power path for the ESP32 module.",
+      "decide_ms": 0,
+      "write_ms": 16060.099999904633,
+      "tokens": 126,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-U402",
+      "decision": "{\"ids\":[\"select:C403\",\"route:/Power and USB-C/VUSB\",\"route:VAMIGA\"]}",
+      "text": "The nearest decoupling capacitor C403 is not connected to U402.6 (+5V). The /Power and USB-C/VUSB net needs routing, as does VAMIGA.",
+      "decide_ms": 0,
+      "write_ms": 9759.199999928474,
+      "tokens": 43,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-C206",
+      "decision": "{\"ids\":[\"move:C206\",\"select:C206\"]}",
+      "text": "The part C206 needs attention because it is not next to its pin U206.31, which is a decoupling requirement.",
+      "decide_ms": 0,
+      "write_ms": 6182.799999952316,
+      "tokens": 32,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-C223",
+      "decision": "{\"ids\":[\"move:C223\",\"select:C223\"]}",
+      "text": "The C223 is not decoupling properly. It needs to be positioned 5.9 mm from its pin U210.20 as specified in the facts packet.",
+      "decide_ms": 0,
+      "write_ms": 6804.699999928474,
+      "tokens": 39,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-C306",
+      "decision": "{\"ids\":[\"move:C306\",\"select:C306\"]}",
+      "text": "The C306 is not next to J301.4, which is a decoupling requirement. Move the C306 closer to its pin J301.4 first.",
+      "decide_ms": 0,
+      "write_ms": 6952.899999976158,
+      "tokens": 42,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-C201",
+      "decision": "{\"ids\":[\"select:C201\"]}",
+      "text": "The part C201 decouples U205 and is within reach of its pin.",
+      "decide_ms": 0.10000002384185791,
+      "write_ms": 5090.800000071526,
+      "tokens": 20,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-C214",
+      "decision": "{\"ids\":[\"route:/Core and Bus/VREG_AVDD\",\"highlight:/Core and Bus/VREG_AVDD\",\"select:C214\"]}",
+      "text": "The C214 decouples U205 and is within reach of its pin. Unrouted: /Core and Bus/VREG_AVDD.\n\n- Route /Core and Bus/VREG_AVDD (to connect it to the circuit)\n- Highlight /Core and Bus/VREG_AVDD (for better visibility during layout)\n- Select C214 (to place it correctly on the board)",
+      "decide_ms": 0,
+      "write_ms": 9348,
+      "tokens": 82,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-C226",
+      "decision": "{\"ids\":[\"select:C226\"]}",
+      "text": "The part C226 decouples U210 and is within reach of its pin.",
+      "decide_ms": 0,
+      "write_ms": 5171.899999976158,
+      "tokens": 20,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-C303",
+      "decision": "{\"ids\":[\"select:C303\",\"select:U301\"]}",
+      "text": "The issue is that part C303 decouples U301 but overlaps with it, which could cause issues during layout. Selecting C303 first helps because it's closer to its pin and can be placed more precisely. Selecting U301 next ensures you're working on the correct component before proceeding further.",
+      "decide_ms": 0,
+      "write_ms": 8495.400000095367,
+      "tokens": 68,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-H3",
+      "decision": "{\"ids\":[\"select:H3\"]}",
+      "text": "H3 (MountingHole) has nothing to fix: its nets are routed and nothing overlaps it.",
+      "decide_ms": 0,
+      "write_ms": 4839.399999976158,
+      "tokens": 22,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-R206",
+      "decision": "{\"ids\":[\"route:/Core and Bus/BANK1\",\"highlight:/Core and Bus/BANK1\",\"select:R206\"]}",
+      "text": "The printed circuit board (PCB) has an unconnected trace labeled \"/Core and Bus/BANK1\". This needs attention as it may cause connectivity issues during the layout process.",
+      "decide_ms": 0,
+      "write_ms": 6571.600000023842,
+      "tokens": 36,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-R309",
+      "decision": "{\"ids\":[\"route:/ESP32 and IO/SD_D2\",\"highlight:/ESP32 and IO/SD_D2\",\"select:R309\"]}",
+      "text": "The /ESP32 and IO/SD_D2 net is not routed to any connection. This needs immediate attention as it's a critical signal that should be connected properly for functionality.\n\nHighlight /ESP32 and IO/SD_D2: Helps identify the problematic net so you can focus on routing it first, ensuring connectivity before proceeding with other components.\n\nSelect R309: Allows focusing on the specific component (R309) being reviewed, helping narrow down the scope of work and addressing its issues more efficiently.",
+      "decide_ms": 0,
+      "write_ms": 10637.700000047684,
+      "tokens": 106,
+      "decide_mode": "code"
+    },
+    {
+      "id": "part-U205",
+      "decision": "{\"ids\":[\"route:/Core and Bus/BANK0\",\"route:/Core and Bus/BANK1\",\"route:/Core and Bus/CLK7\"]}",
+      "text": "The part U205 needs attention because its decoupling caps (C201, C202, C204, C205, C207, C208, C210, C211, C213, C214, C216, C217, C221, C222, C224, C225, C227, C228) are all within reach of their pins. Unrouted: /Core and Bus/BANK0, /Core and Bus/BANK1, /Core and Bus/CLK7, /Core and Bus/DVDD, /Core and Bus/E, /Core and Bus/LE_AH, /Core and Bus/QSPI_SCLK, /Core and Bus/QSPI_SD0, /Core and Bus/QSPI_SD1, /Core and Bus/QSPI_SD2, /Core and Bus/QSPI_SD3, /Core and Bus/QSPI_SS and 31 more.",
+      "decide_ms": 0,
+      "write_ms": 42847.89999997616,
+      "tokens": 222,
+      "decide_mode": "code"
+    },
+    {
+      "id": "q-part-U205",
+      "decision": "{\"names\": [\"U205\"] , \"query\": \"part_info\"}",
+      "text": "",
+      "decide_ms": 9459.400000095367,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-net-CLK7",
+      "decision": "{\"names\": [\"CLK7\"], \"query\": \"net_info\"}",
+      "text": "",
+      "decide_ms": 8811.199999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-unrouted-U201",
+      "decision": "{\"names\": [\"U201\", \"/VCC\"], \"query\": \"unrouted\"}",
+      "text": "",
+      "decide_ms": 8140.700000047684,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-unrouted-board",
+      "decision": "{\"names\": [],\"query\": \"unrouted\"}",
+      "text": "",
+      "decide_ms": 7536.299999952316,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-lengths-data",
+      "decision": "{\"names\": [\"D0\", \"D15\"], \"query\": \"lengths\"}",
+      "text": "",
+      "decide_ms": 7877.599999904633,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-layers",
+      "decision": "{\"names\": [\"F.Cu\", \"B.Fab\"], \"query\": \"layer_usage\"}",
+      "text": "",
+      "decide_ms": 7427.300000071526,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-drc-clearance",
+      "decision": "{\"names\": [\"clearance\"], \"query\": \"drc_markers\"}",
+      "text": "",
+      "decide_ms": 7065.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-decoupling-U301",
+      "decision": "{\"names\": [\"U301\", \"C27\"], \"query\": \"decoupling\"}",
+      "text": "",
+      "decide_ms": 7461.700000047684,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-overlaps",
+      "decision": "{\"names\": [\"none\"], \"query\": \"overlaps\"}",
+      "text": "",
+      "decide_ms": 6984.900000095367,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-score",
+      "decision": "{\"names\": [\"placement_score\"], \"query\": \"placement_score\"}",
+      "text": "",
+      "decide_ms": 6766.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-find-ESP32",
+      "decision": "{\"names\": [\"ESP32\"], \"query\": \"part_info\"}",
+      "text": "",
+      "decide_ms": 6809.200000047684,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-net-VUSB",
+      "decision": "{\"names\": [\"VUSB\"], \"query\": \"net_info\"}",
+      "text": "",
+      "decide_ms": 6412.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-layer-bottom",
+      "decision": "{\"names\": [\"F.Cu\"], \"query\": \"layer_usage\"}",
+      "text": "",
+      "decide_ms": 6436.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-unrouted-SWCLK",
+      "decision": "{\"names\": [\"SWCLK\"], \"query\": \"unrouted\"}",
+      "text": "",
+      "decide_ms": 6439.199999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-part-J202",
+      "decision": "{\"names\": [\"J202\"], \"query\": \"net_info\"}",
+      "text": "",
+      "decide_ms": 6489.799999952316,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-drc-GND",
+      "decision": "{\"names\": [\"GND\"], \"query\": \"drc_markers\"}",
+      "text": "",
+      "decide_ms": 6436.600000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-compare-U201-U205",
+      "decision": "{\"names\": [\"U201\", \"U205\"], \"query\": \"unrouted\"}",
+      "text": "",
+      "decide_ms": 7632.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-sdclk-length-routed",
+      "decision": "{\"names\": [\"SD_CLK\"], \"query\": \"lengths\"}",
+      "text": "",
+      "decide_ms": 6989.899999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-U205-caps",
+      "decision": "{\"names\": [\"U205\", \"T1749\"], \"query\": \"decoupling\"}",
+      "text": "",
+      "decide_ms": 8307.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-score-overlaps",
+      "decision": "{\"names\": [\"placement_score\", \"overlaps\"] , \"query\": \"placement_score\"}",
+      "text": "",
+      "decide_ms": 7300.100000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#1",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"1.7 V to 3.6 V\"}]}",
+      "text": "",
+      "decide_ms": 7572.799999952316,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#2",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"0.1 μF\"}, {\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"0.01 μF\"}]}",
+      "text": "",
+      "decide_ms": 9854.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#3",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"VCC\", \"value\": \"10nF\"}, {\"kind\": \"caps_per_pin\", \"rail\": \"GND\", \"value\": \"10nF\"}]}",
+      "text": "",
+      "decide_ms": 9956.700000047684,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#4",
+      "decision": "{\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VCC\", \"value\":  \"1μF\"}, {\"kind\": \"bulk_cap\", \"rail\": \"GND\", \"value\":  \"0.1μF\"}]}",
+      "text": "",
+      "decide_ms": 10948.800000071526,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#5",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"1.7 V to 3.6 V\"}]}",
+      "text": "",
+      "decide_ms": 9795.800000071526,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#6",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"1.8 V ± 0.15 V\"}, {\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"2.5 V ± 0.2 V\"}]}",
+      "text": "",
+      "decide_ms": 13918,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#7",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\": \"GND\"}]}",
+      "text": "",
+      "decide_ms": 9141.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#8",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"50mA\"}, {\"kind\": \"rail_voltage\", \"rail\": \"total_output\", \"value\": \"100mA\"}]}",
+      "text": "",
+      "decide_ms": 10295.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#9",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\":  \"high-impedance state and increased drive provide the capability to drive bus lines without interface or pullup components.\", \"via\": \"1kΩ\"}]}",
+      "text": "",
+      "decide_ms": 10192.100000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:74lvc16373a#10",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCC\", \"value\": \"high-impedance state during power up or down\"}]}",
+      "text": "",
+      "decide_ms": 9415,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#1",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"DVDD\", \"value\": \"100nF\"}]}",
+      "text": "",
+      "decide_ms": 9758.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#2",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"DVDD\", \"value\": \"4.7nF\"}]}",
+      "text": "",
+      "decide_ms": 9441.199999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#3",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"USB_OTP_VDD\", \"value\": \"100nF\"}]}",
+      "text": "",
+      "decide_ms": 9239.199999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#4",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VCCIO\", \"value\":  \"1.2V\"}]}",
+      "text": "",
+      "decide_ms": 8738,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#5",
+      "decision": "{\"rules\": [{\"kind\": \"caps_per_pin\", \"rail\": \"ADC_AVDD\", \"value\": \"100nF\"}]}",
+      "text": "",
+      "decide_ms": 9907,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#6",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VREG_VIN\", \"value\":  \"2.7 V to 5.5 V\"}]}",
+      "text": "",
+      "decide_ms": 10488.099999904633,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#7",
+      "decision": "{\"rules\": [{\"kind\": \"bulk_cap\", \"rail\": \"VREG_VIN\", \"value\":  \"4.7μF\"}]}",
+      "text": "",
+      "decide_ms": 10112.099999904633,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#8",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"value\":  \"1.8V\"}, {\"kind\": \"rail_voltage\", \"rail\": \"VBAT\", \"value\":  \"2.0V\"}]}",
+      "text": "",
+      "decide_ms": 11003.699999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#9",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VDDA\", \"value\":  \"2.7 to 3.6 V\"}]}",
+      "text": "",
+      "decide_ms": 9916.600000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#10",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VREG_LX\", \"value\": \"1.7 V\"}, {\"kind\": \"rail_voltage\", \"rail\": \"VREG_FB\", \"value\": \"2.5 V\"}]}",
+      "text": "",
+      "decide_ms": 10645.899999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#11",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"IOVDD\", \"value\":  \"about 50 kΩ\"}]}",
+      "text": "",
+      "decide_ms": 10120.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "draft:rp2350#12",
+      "decision": "{\"rules\": [{\"kind\": \"rail_voltage\", \"rail\": \"VREG_VIN\", \"value\":  \"1.7 V\"},\n           {\"kind\": \"rail_voltage\", \"rail\": \"VREG_PGND\", \"value\": \"3.6 V\"}]}",
+      "text": "",
+      "decide_ms": 12101.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u201-top",
+      "decision": "{\"kind\": \"top_side\"}",
+      "text": "",
+      "decide_ms": 2225.100000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u201-noturn",
+      "decision": "{\"kind\": \"no_turn\"}",
+      "text": "",
+      "decide_ms": 1889.7999999523163,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u201-j202",
+      "decision": "{\"kind\": \"near\"}",
+      "text": "",
+      "decide_ms": 1877.7999999523163,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u205-small",
+      "decision": "{\"kind\": \"short_move\"}",
+      "text": "",
+      "decide_ms": 2037.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u205-u301",
+      "decision": "{\"kind\": \"near\"}",
+      "text": "",
+      "decide_ms": 2107.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u203-small",
+      "decision": "{\"kind\": \"score\"}",
+      "text": "",
+      "decide_ms": 2101.600000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u203-j202",
+      "decision": "{\"kind\": \"near\"}",
+      "text": "",
+      "decide_ms": 2105.5999999046326,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u206-best",
+      "decision": "{\"kind\": \"short_move\"}",
+      "text": "",
+      "decide_ms": 2311.899999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "place-u206-small",
+      "decision": "{\"kind\": \"score\"}",
+      "text": "",
+      "decide_ms": 2307.5999999046326,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    }
+  ]
+}

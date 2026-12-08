@@ -116,7 +116,8 @@ fn tool_list() -> Value {
                 "x_mm": { "type": "number" }, "y_mm": { "type": "number" },
                 "rotation_deg": { "type": "number" },
                 "auto_reroute": { "type": "boolean" },
-                "keep_valid_copper": { "type": "boolean", "description": "Reroute only the copper the move broke (default false: rip up the part's nets)" } },
+                "keep_valid_copper": { "type": "boolean", "description": "Reroute only the copper the move broke (default false: rip up the part's nets)" },
+                "move_companions": { "type": "boolean", "description": "Move the part's decoupling caps and KiCad group members with it, by the same transform (default true)" } },
                 "required": ["reference", "x_mm", "y_mm", "rotation_deg", "auto_reroute"] }
         },
         {
@@ -161,7 +162,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "pcb_get_board_summary",
-            "description": "Routed and unrouted net names, total track length, via count, the bounding box of each unrouted net's airwires, the placement score (MST wire length and crossings), overlapping courtyards, placement suggestions with their status, and the latest DRC marker count.",
+            "description": "Routed and unrouted net names, total track length, via count, the bounding box of each unrouted net's airwires, the placement score (MST wire length and crossings), overlapping courtyards, placement suggestions with their status, the latest DRC violation count (drc_markers) and decoupling warning count (drc_warnings), the decoupling issues, and each part's companions.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -211,14 +212,16 @@ async fn call_tool(engine: &Engine, name: &str, args: &Value) -> Result<Value, S
         "pcb_load_board" => engine.load_board(str_arg(args, "path")?, src).await,
         "pcb_move_footprint" => {
             let reference = str_arg(args, "reference")?;
-            let (nets, vacated_pads) = engine.move_footprint(
+            let m = engine.move_footprint(
                 reference,
                 num_arg(args, "x_mm")?,
                 num_arg(args, "y_mm")?,
                 num_arg(args, "rotation_deg")?,
+                args.get("move_companions").and_then(Value::as_bool).unwrap_or(true),
                 src,
             )?;
-            let mut v = json!({ "reference": reference, "nets": nets });
+            let (nets, vacated_pads) = (m.nets, m.vacated_pads);
+            let mut v = json!({ "reference": reference, "nets": nets, "moved": m.moved, "stayed": m.stayed });
             if args.get("auto_reroute").and_then(Value::as_bool).unwrap_or(false) {
                 let req = StageRequest {
                     label: Some(format!("Reroute after moving {reference}")),

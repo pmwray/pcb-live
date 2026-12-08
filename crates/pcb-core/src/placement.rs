@@ -5,6 +5,16 @@
 //! * [`ScoreIndex`]: wire length and crossings of each signal net's
 //!   minimum spanning tree over its pad centres, with a fast "what if these
 //!   parts moved" query for dragging.
+//! * [`propose`]: placement proposals (SPEC 14.9).
+
+mod companions;
+pub mod propose;
+
+pub use companions::{
+    companions, decoupling_caps, decoupling_far, decoupling_report, follow_pose, followers, is_power_pin_function, rail_nets,
+    CompanionMap,
+    DecapLink, DecouplingConfig, DecouplingIssue, PartPose,
+};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -155,6 +165,66 @@ pub fn check_placement(board: &BoardSnapshot, fp: &Footprint, ignore: &BTreeSet<
     out
 }
 
+/// [`check_placement`] for many poses on one board: the other parts'
+/// courtyards are worked out once, with a box round each to skip far ones.
+pub struct Checker<'a> {
+    board: &'a BoardSnapshot,
+    others: Vec<Placed<'a>>,
+}
+
+/// A part as [`Checker`] holds it: reference, courtyard, sides, and the
+/// box round the courtyard.
+type Placed<'a> = (&'a str, [[f64; 2]; 4], (bool, bool), [f64; 4]);
+
+fn quad_box(q: &[[f64; 2]; 4]) -> [f64; 4] {
+    q.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| {
+        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+    })
+}
+
+impl<'a> Checker<'a> {
+    pub fn new(board: &'a BoardSnapshot) -> Self {
+        let others = board
+            .footprints
+            .values()
+            .map(|f| {
+                let q = courtyard(f);
+                (f.reference.as_str(), q, sides(f), quad_box(&q))
+            })
+            .collect();
+        Self { board, others }
+    }
+
+    /// The same issues as [`check_placement`].
+    pub fn check(&self, fp: &Footprint, ignore: &BTreeSet<String>) -> Vec<PlacementIssue> {
+        let mut out = Vec::new();
+        if fp.locked || self.board.footprints.get(&fp.reference).is_some_and(|f| f.locked) {
+            out.push(PlacementIssue::Locked);
+        }
+        let mine = courtyard(fp);
+        let bx = quad_box(&mine);
+        let (f, b) = sides(fp);
+        for (r, q, (of, ob), ob_box) in &self.others {
+            if *r == fp.reference || !((f && *of) || (b && *ob)) {
+                continue;
+            }
+            if ob_box[0] > bx[2] || ob_box[2] < bx[0] || ob_box[1] > bx[3] || ob_box[3] < bx[1] {
+                continue;
+            }
+            if ignore.contains(*r) {
+                continue;
+            }
+            if quads_overlap(&mine, q) {
+                out.push(PlacementIssue::CourtyardOverlap { other: r.to_string() });
+            }
+        }
+        if off_board(&self.board.outline, fp, &mine) {
+            out.push(PlacementIssue::OffBoard);
+        }
+        out
+    }
+}
+
 /// Pairs of footprints whose courtyards overlap now, each pair once.
 pub fn overlapping_pairs(board: &BoardSnapshot) -> Vec<(String, String)> {
     type Entry<'a> = (&'a Footprint, [[f64; 2]; 4], (bool, bool));
@@ -215,8 +285,9 @@ pub fn signal_nets(board: &BoardSnapshot) -> BTreeMap<NetId, usize> {
     pads
 }
 
-/// Prim's tree over `pts`; zero-length edges (stacked pads) are dropped.
-fn mst(net: NetId, pts: &[[f64; 2]]) -> Vec<Edge> {
+/// Prim's tree over `pts`, as index pairs; zero-length edges (stacked
+/// pads) are dropped.
+pub(crate) fn mst_pairs(pts: &[[f64; 2]]) -> Vec<(usize, usize)> {
     let n = pts.len();
     if n < 2 {
         return Vec::new();
@@ -234,7 +305,7 @@ fn mst(net: NetId, pts: &[[f64; 2]]) -> Vec<Edge> {
         };
         inside[k] = true;
         if best[k].0 > 1e-9 {
-            out.push(Edge { net, a: pts[best[k].1], b: pts[k] });
+            out.push((best[k].1, k));
         }
         for j in 0..n {
             if !inside[j] {
@@ -246,6 +317,11 @@ fn mst(net: NetId, pts: &[[f64; 2]]) -> Vec<Edge> {
         }
     }
     out
+}
+
+/// Prim's tree over `pts`; zero-length edges (stacked pads) are dropped.
+fn mst(net: NetId, pts: &[[f64; 2]]) -> Vec<Edge> {
+    mst_pairs(pts).into_iter().map(|(a, b)| Edge { net, a: pts[a], b: pts[b] }).collect()
 }
 
 fn net_pad_points(board: &BoardSnapshot, nets: &BTreeSet<NetId>, moved: &[Footprint]) -> BTreeMap<NetId, Vec<[f64; 2]>> {
@@ -279,6 +355,9 @@ pub struct ScoreIndex {
     edges: Vec<Edge>,
     by_net: BTreeMap<NetId, Vec<usize>>,
     grid: HashMap<(i32, i32), Vec<usize>>,
+    /// Each scored net's pad centres and the footprint each is on, so a
+    /// "what if" query need not walk the whole board.
+    net_pads: BTreeMap<NetId, Vec<([f64; 2], String)>>,
     pub score: PlacementScore,
 }
 
@@ -287,6 +366,11 @@ impl ScoreIndex {
         let nets: BTreeSet<NetId> = signal_nets(board).into_keys().collect();
         let pts = net_pad_points(board, &nets, &[]);
         let mut ix = ScoreIndex::default();
+        for f in board.footprints.values() {
+            for p in f.pads.iter().filter(|p| nets.contains(&p.net_id)) {
+                ix.net_pads.entry(p.net_id).or_default().push((p.position, f.reference.clone()));
+            }
+        }
         for (net, p) in &pts {
             for e in mst(*net, p) {
                 let i = ix.edges.len();
@@ -321,16 +405,16 @@ impl ScoreIndex {
     /// `skip`.
     fn crossings_with(&self, extra: &[Edge], skip: &BTreeSet<NetId>) -> usize {
         let mut n = 0;
-        let mut seen: HashMap<usize, usize> = HashMap::new();
+        let mut seen = vec![usize::MAX; self.edges.len()];
         for (k, e) in extra.iter().enumerate() {
             for c in cells_of(e) {
                 for &j in self.grid.get(&c).into_iter().flatten() {
-                    let f = &self.edges[j];
-                    if skip.contains(&f.net) || seen.get(&j) == Some(&k) {
+                    if seen[j] == k {
                         continue;
                     }
-                    seen.insert(j, k);
-                    if crosses(e, f) {
+                    seen[j] = k;
+                    let f = &self.edges[j];
+                    if !skip.contains(&f.net) && crosses(e, f) {
                         n += 1;
                     }
                 }
@@ -340,9 +424,17 @@ impl ScoreIndex {
     }
 
     fn crossings_among(edges: &[Edge]) -> usize {
+        let boxes: Vec<[f64; 4]> = edges
+            .iter()
+            .map(|e| [e.a[0].min(e.b[0]), e.a[1].min(e.b[1]), e.a[0].max(e.b[0]), e.a[1].max(e.b[1])])
+            .collect();
         let mut n = 0;
         for i in 0..edges.len() {
             for j in i + 1..edges.len() {
+                let (p, q) = (boxes[i], boxes[j]);
+                if p[0] > q[2] || q[0] > p[2] || p[1] > q[3] || q[1] > p[3] {
+                    continue;
+                }
                 if crosses(&edges[i], &edges[j]) {
                     n += 1;
                 }
@@ -353,25 +445,60 @@ impl ScoreIndex {
 
     /// The score if `moved` (footprints at new poses, pads recomputed)
     /// replaced the board's footprints of the same references.
-    pub fn with_moved(&self, board: &BoardSnapshot, moved: &[Footprint]) -> PlacementScore {
-        let signal: BTreeSet<NetId> = signal_nets(board).into_keys().collect();
+    pub fn with_moved(&self, _board: &BoardSnapshot, moved: &[Footprint]) -> PlacementScore {
+        self.prepare(moved).score(moved)
+    }
+
+    /// The part of [`Self::with_moved`] that doesn't depend on where the
+    /// parts land: for trying many poses of the same parts.
+    pub fn prepare(&self, moved: &[Footprint]) -> MovedScore<'_> {
         let affected: BTreeSet<NetId> =
-            moved.iter().flat_map(|f| &f.pads).map(|p| p.net_id).filter(|n| signal.contains(n)).collect();
-        if affected.is_empty() {
-            return self.score;
-        }
+            moved.iter().flat_map(|f| &f.pads).map(|p| p.net_id).filter(|n| self.net_pads.contains_key(n)).collect();
         let old: Vec<Edge> = affected
             .iter()
             .flat_map(|n| self.by_net.get(n).into_iter().flatten().map(|i| self.edges[*i]))
             .collect();
-        let pts = net_pad_points(board, &affected, moved);
-        let new: Vec<Edge> = pts.iter().flat_map(|(n, p)| mst(*n, p)).collect();
-        let len = |es: &[Edge]| es.iter().map(|e| dist(e.a, e.b)).sum::<f64>();
+        let moved_refs: BTreeSet<&str> = moved.iter().map(|f| f.reference.as_str()).collect();
+        let kept: BTreeMap<NetId, Vec<[f64; 2]>> = affected
+            .iter()
+            .map(|n| {
+                let kept = self.net_pads[n].iter().filter(|(_, r)| !moved_refs.contains(r.as_str())).map(|(q, _)| *q);
+                (*n, kept.collect())
+            })
+            .collect();
+        let old_len: f64 = old.iter().map(|e| dist(e.a, e.b)).sum();
         let old_x = self.crossings_with(&old, &affected) + Self::crossings_among(&old);
-        let new_x = self.crossings_with(&new, &affected) + Self::crossings_among(&new);
+        MovedScore { ix: self, affected, kept, old_len, old_x }
+    }
+}
+
+/// [`ScoreIndex::prepare`]: the score's "before" for a set of parts.
+pub struct MovedScore<'a> {
+    ix: &'a ScoreIndex,
+    affected: BTreeSet<NetId>,
+    kept: BTreeMap<NetId, Vec<[f64; 2]>>,
+    old_len: f64,
+    old_x: usize,
+}
+
+impl MovedScore<'_> {
+    /// The score with `moved` (the same parts as prepared, at any poses).
+    pub fn score(&self, moved: &[Footprint]) -> PlacementScore {
+        if self.affected.is_empty() {
+            return self.ix.score;
+        }
+        let mut pts = self.kept.clone();
+        for p in moved.iter().flat_map(|f| &f.pads) {
+            if let Some(v) = pts.get_mut(&p.net_id) {
+                v.push(p.position);
+            }
+        }
+        let new: Vec<Edge> = pts.iter().flat_map(|(n, p)| mst(*n, p)).collect();
+        let new_len: f64 = new.iter().map(|e| dist(e.a, e.b)).sum();
+        let new_x = self.ix.crossings_with(&new, &self.affected) + ScoreIndex::crossings_among(&new);
         PlacementScore {
-            wire_mm: self.score.wire_mm - len(&old) + len(&new),
-            crossings: (self.score.crossings + new_x).saturating_sub(old_x),
+            wire_mm: self.ix.score.wire_mm - self.old_len + new_len,
+            crossings: (self.ix.score.crossings + new_x).saturating_sub(self.old_x),
         }
     }
 }

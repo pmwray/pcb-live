@@ -13,6 +13,7 @@
 
 use std::collections::VecDeque;
 
+use pcb_core::placement::propose::{self, PartProposal, ProposeRequest};
 use pcb_core::zonefill::{self, FillConfig};
 use pcb_core::{parse_kicad_pcb, BoardEvent, BoardSnapshot, DrcMarker, Zone};
 use pcb_router::{RouteConfig, RouteSession, RouterControl};
@@ -104,6 +105,12 @@ pub enum Request {
         name: String,
         text: String,
     },
+    /// Placement proposals (SPEC 14.9).
+    Propose {
+        job: JobId,
+        board: BoardSnapshot,
+        request: ProposeRequest,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +136,10 @@ pub enum Response {
         job: JobId,
         board: Result<BoardSnapshot, String>,
     },
+    Proposed {
+        job: JobId,
+        proposals: Vec<PartProposal>,
+    },
     /// A request the worker could not read.
     Error {
         message: String,
@@ -145,7 +156,8 @@ impl Response {
             | Response::RouteDone { job }
             | Response::Drc { job, .. }
             | Response::Filled { job, .. }
-            | Response::Parsed { job, .. } => Some(*job),
+            | Response::Parsed { job, .. }
+            | Response::Proposed { job, .. } => Some(*job),
             Response::Error { .. } | Response::Ready => None,
         }
     }
@@ -269,7 +281,7 @@ impl Engine {
 
 fn task_job(t: &Request) -> Option<JobId> {
     match t {
-        Request::Drc { job, .. } | Request::Fill { job, .. } | Request::Parse { job, .. } => {
+        Request::Drc { job, .. } | Request::Fill { job, .. } | Request::Parse { job, .. } | Request::Propose { job, .. } => {
             Some(*job)
         }
         _ => None,
@@ -289,6 +301,10 @@ fn run_task(task: Request) -> Option<Response> {
         Request::Parse { job, name, text } => Response::Parsed {
             job,
             board: parse_kicad_pcb(&text, &name).map_err(|e| e.to_string()),
+        },
+        Request::Propose { job, board, request } => Response::Proposed {
+            job,
+            proposals: propose::run(&board, &request),
         },
         _ => return None,
     })

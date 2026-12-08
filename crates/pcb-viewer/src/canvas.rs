@@ -65,6 +65,10 @@ const GHOST_BAD: Color32 = Color32::from_rgb(255, 80, 80);
 const BETTER: Color32 = Color32::from_rgb(90, 210, 120);
 const WORSE: Color32 = Color32::from_rgb(240, 90, 90);
 const UNCONNECTED: Color32 = Color32::from_rgb(255, 150, 40);
+/// Decoupling warnings: yellow rings (SPEC 13.3).
+const DECOUPLING: Color32 = Color32::from_rgb(240, 220, 50);
+/// Part-table misses (SPEC 14.8a).
+const PART_RULE: Color32 = Color32::from_rgb(90, 200, 250);
 const SWAP: Color32 = Color32::from_rgb(0, 220, 255);
 const MEASURE: Color32 = Color32::from_rgb(255, 230, 120);
 
@@ -192,6 +196,7 @@ pub fn show(ui: &mut Ui, st: &mut ViewerState) {
     paint_ratsnest(&painter, &view, st);
     let fading = paint_wavefront(&painter, &view, st, time);
     paint_suggestions(&painter, &view, st);
+    paint_preview(&painter, &view, st);
     paint_pin_swaps(&painter, &view, st);
     let badges = paint_annotations(&painter, &view, st);
     let pulsing = paint_drc(&painter, &view, st, time);
@@ -344,7 +349,9 @@ fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut Viewer
                 if !st.selected_parts().contains(&reference) {
                     st.select_part(&reference);
                 }
-                st.begin_drag(&reference, b, grid);
+                // Alt at the start moves the part alone (SPEC 13.2).
+                let alone = ui.input(|i| i.modifiers.alt);
+                st.begin_drag(&reference, b, grid, alone);
             }
         }
     }
@@ -385,7 +392,8 @@ fn move_gesture(ui: &Ui, response: &egui::Response, view: &View, st: &mut Viewer
             }
         }
         if r_key || f_key {
-            st.turn_selected(time, f_key, grid);
+            let alone = ui.input(|i| i.modifiers.alt);
+            st.turn_selected(time, f_key, grid, alone);
         }
     }
 }
@@ -521,6 +529,10 @@ fn paint_drag(p: &egui::Painter, v: &View, st: &ViewerState) {
         text.push('\n');
         text.push_str(&PlacementIssue::describe(&dedup));
     }
+    // A warning only: the move still goes through (SPEC 13.3).
+    for (cap, owner, d) in st.decoupling_warnings(&ghosts) {
+        text.push_str(&format!("\n{cap} {d:.1} mm from {owner}"));
+    }
     p.text(at, Align2::LEFT_TOP, text, FontId::monospace(11.0), if bad { GHOST_BAD } else { theme::HIGHLIGHT });
 }
 
@@ -540,6 +552,46 @@ fn paint_suggestions(p: &egui::Painter, v: &View, st: &ViewerState) {
         p.rect_filled(r, CornerRadius::same(4), Color32::from_black_alpha(200));
         p.rect_stroke(r, CornerRadius::same(4), Stroke::new(1.0, SUGGESTION), StrokeKind::Inside);
         p.galley(r.min + vec2(5.0, 3.0), galley, Color32::WHITE);
+    }
+}
+
+/// An action button's preview before Apply (SPEC 14.4): a dry route
+/// dashed, moved parts as violet ghosts, ripped copper dimmed.
+fn paint_preview(p: &egui::Painter, v: &View, st: &ViewerState) {
+    use crate::assist::PreviewKind;
+    let Some(pv) = st.preview.as_ref() else { return };
+    let board = &st.history.head().board;
+    match &pv.kind {
+        PreviewKind::Route { segments, vias, .. } => {
+            for s in segments {
+                let stroke = Stroke::new(v.len(s.width_mm).max(1.5), theme::alpha(SUGGESTION, 0.85));
+                p.extend(Shape::dashed_line(&[v.screen_of(s.start), v.screen_of(s.end)], stroke, 6.0, 4.0));
+            }
+            for via in vias {
+                p.circle_stroke(v.screen_of(via.position), v.len(via.diameter_mm / 2.0).max(3.0), Stroke::new(1.5, SUGGESTION));
+            }
+        }
+        PreviewKind::Move { ghosts } => {
+            for g in ghosts {
+                paint_ghost(p, v, g, SUGGESTION, true);
+                if let Some(fp) = board.footprints.get(&g.reference) {
+                    let from = v.screen_of(fp.position);
+                    let to = v.screen_of(g.position);
+                    p.arrow(from, to - from, Stroke::new(1.5, SUGGESTION));
+                }
+            }
+        }
+        PreviewKind::Dim { segments, vias } => {
+            let dark = Color32::from_black_alpha(190);
+            for s in segments.iter().filter_map(|id| board.segments.get(id)) {
+                let w = v.len(s.width_mm).max(1.0) + 2.0;
+                p.line_segment([v.screen_of(s.start), v.screen_of(s.end)], Stroke::new(w, dark));
+            }
+            for via in vias.iter().filter_map(|id| board.vias.get(id)) {
+                p.circle_filled(v.screen_of(via.position), v.len(via.diameter_mm / 2.0) + 1.0, dark);
+            }
+        }
+        PreviewKind::Note => {}
     }
 }
 
@@ -563,6 +615,19 @@ fn paint_drc(p: &egui::Painter, v: &View, st: &ViewerState, time: f64) -> bool {
         if m.kind == DrcKind::Unconnected {
             p.circle_stroke(c, 8.0, Stroke::new(5.0, Color32::from_black_alpha(200)));
             p.circle_stroke(c, 8.0, Stroke::new(2.0, UNCONNECTED));
+            continue;
+        }
+        if m.kind == DrcKind::Decoupling {
+            p.circle_stroke(c, 8.0, Stroke::new(5.0, Color32::from_black_alpha(200)));
+            p.circle_stroke(c, 8.0, Stroke::new(2.0, DECOUPLING));
+            continue;
+        }
+        if m.kind == DrcKind::PartRule {
+            // A part-table miss (SPEC 14.8a): a square, as a datasheet's
+            // rule is the part's own.
+            let sq = egui::Rect::from_center_size(c, egui::vec2(14.0, 14.0));
+            p.rect_stroke(sq, 0.0, Stroke::new(5.0, Color32::from_black_alpha(200)), egui::StrokeKind::Middle);
+            p.rect_stroke(sq, 0.0, Stroke::new(2.0, PART_RULE), egui::StrokeKind::Middle);
             continue;
         }
         let r = 7.0;
@@ -770,6 +835,8 @@ fn toolbar(ui: &mut Ui, st: &mut ViewerState) {
         }
         ui.toggle_value(&mut st.allow_overlaps, "Allow overlaps")
             .on_hover_text("Let moves through that overlap other parts or leave the board, with a warning");
+        ui.toggle_value(&mut st.move_companions, "Move companions")
+            .on_hover_text("Moving a part takes its decoupling caps and KiCad group along. Hold Alt as you start to move it alone.");
         ui.separator();
         if ui.add_enabled(st.can_undo(), egui::Button::new("Undo")).on_hover_text("Undo the last move or routed connection (Ctrl+Z)").clicked() {
             st.undo(time);

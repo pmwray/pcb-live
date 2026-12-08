@@ -12,6 +12,7 @@
 //!   and [`spawn_router`] runs one on a worker thread.
 
 mod adapter;
+pub mod blockers;
 mod config;
 mod control;
 pub mod drc;
@@ -23,6 +24,6 @@ mod worker;
 pub use adapter::{BoardToRouterAdapter, GridLayers};
 pub use config::RouteConfig;
 pub use control::RouterControl;
-pub use session::{Advance, RouteSession, RouteSummary, RouterObserver};
+pub use session::{Advance, FailedAirwire, RouteSession, RouteSummary, RouterObserver};
 #[cfg(not(target_arch = "wasm32"))]
 pub use worker::{run, spawn_router, RouterHandle};

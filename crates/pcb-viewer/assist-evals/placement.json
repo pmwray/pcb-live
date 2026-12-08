@@ -1,0 +1,13 @@
+[
+  { "id": "place-u201-top", "part": "U201", "goal": "Keep U201 on the top side", "prefers": { "kind": "side", "side": "top" },
+    "note": "The best spots by score flip it to the bottom." },
+  { "id": "place-u201-noturn", "part": "U201", "goal": "Don't rotate or flip U201", "prefers": { "kind": "no_turn" } },
+  { "id": "place-u201-j202", "part": "U201", "goal": "Put U201 as close to the edge connector J202 as you can", "prefers": { "kind": "near", "part": "J202" } },
+  { "id": "place-u205-small", "part": "U205", "goal": "Only a small nudge for U205, it is nearly right", "prefers": { "kind": "short_move" } },
+  { "id": "place-u205-u301", "part": "U205", "goal": "Move U205 closer to U301", "prefers": { "kind": "near", "part": "U301" } },
+  { "id": "place-u205-best", "part": "U205", "goal": "", "prefers": { "kind": "score" }, "note": "No goal: the biggest drop in the score." },
+  { "id": "place-u203-small", "part": "U203", "goal": "Move U203 as little as possible", "prefers": { "kind": "short_move" } },
+  { "id": "place-u203-j202", "part": "U203", "goal": "U203 should sit near J202", "prefers": { "kind": "near", "part": "J202" } },
+  { "id": "place-u206-best", "part": "U206", "goal": "Whatever shortens the wiring most", "prefers": { "kind": "score" } },
+  { "id": "place-u206-small", "part": "U206", "goal": "Keep U206 roughly where it is", "prefers": { "kind": "short_move" } }
+]

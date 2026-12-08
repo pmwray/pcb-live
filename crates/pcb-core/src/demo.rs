@@ -126,6 +126,7 @@ fn footprint(
         pads,
         graphics,
         locked: false,
+        group: None,
     };
     fp.recompute_pads();
     fp

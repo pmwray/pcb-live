@@ -269,6 +269,7 @@ mod tests {
             }],
             graphics: vec![],
             locked: false,
+            group: None,
         };
         f.recompute_pads();
         f

@@ -51,6 +51,19 @@ pub struct RouteSummary {
     pub iterations: u64,
     /// Names of the nets that could not be completed.
     pub failed: Vec<String>,
+    /// The airwires the run gave up on (SPEC 14.6).
+    pub failed_airwires: Vec<FailedAirwire>,
+}
+
+/// One airwire the router could not route: from the net's routed part
+/// nearest it to the group it could not reach.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FailedAirwire {
+    pub net: String,
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    /// `no free path`, or `gave up after N iterations`.
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,7 +204,7 @@ impl RouteSession {
             // Moved pads count as routed copper too, whatever their net:
             // a part of only plane-net pads still breaks what it lands on.
             let moved: BTreeSet<ItemId> = cfg.vacated_pads.iter().map(|p| p.id).collect();
-            let markers = drc::check_board(&work, &cfg);
+            let markers = drc::check_copper(&work, &cfg);
             let mut bad = BTreeSet::new();
             let mut broken = BTreeSet::new();
             for m in &markers {
@@ -569,6 +582,33 @@ impl RouteSession {
                     text: format!("{} not routed to {}: {}", job.name, target.label, why),
                     severity: Severity::Warning,
                 });
+                // Every group left unreached is a failed airwire, from the
+                // nearest point of what is connected (a pad centre if one is
+                // there).
+                let ci = self.net_class.get(&job.net).copied().unwrap_or(0);
+                let adapter = &self.adapters[ci];
+                let pads: Vec<[f64; 2]> =
+                    self.board.pads().filter(|p| p.net_id == job.net).map(|p| p.position).collect();
+                for t in &job.pending {
+                    let from = job
+                        .connected
+                        .iter()
+                        .map(|c| adapter.mm_of(c.0, c.1))
+                        .min_by(|a, b| dist(*a, t.position).total_cmp(&dist(*b, t.position)));
+                    let Some(from) = from else { continue };
+                    let snapped = pads
+                        .iter()
+                        .copied()
+                        .filter(|p| dist(*p, from) <= adapter.step * 2.0)
+                        .min_by(|a, b| dist(*a, from).total_cmp(&dist(*b, from)))
+                        .unwrap_or(from);
+                    self.summary.failed_airwires.push(FailedAirwire {
+                        net: job.name.clone(),
+                        from: snapped,
+                        to: t.position,
+                        reason: why.clone(),
+                    });
+                }
                 job.failed = true;
                 job.pending.clear();
                 job.search = None;
@@ -1107,7 +1147,7 @@ impl RouteSession {
 
     fn finish(&mut self, obs: &mut dyn RouterObserver) {
         let markers = drc::check_board(&self.board, &self.cfg);
-        self.summary.drc_violations = markers.len();
+        self.summary.drc_violations = drc::violations(&markers);
         obs.on_event(BoardEvent::DrcReported { stage_id: Some(self.cfg.stage_id.clone()), markers });
         obs.on_event(BoardEvent::StageCompleted {
             stage_id: self.cfg.stage_id.clone(),
