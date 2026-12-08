@@ -71,11 +71,20 @@
           "failed": 0
         }
       },
-      "load_ms": 1881.1999999284744,
+      "load_ms": 2086.2999999523163,
       "answer_ms": 13608.797727281397,
       "tokens_per_s": 5.723241923453441,
       "unconstrained": 0,
-      "code_picked": 44
+      "code_picked": 44,
+      "questions": {
+        "cases": 20,
+        "calls_max": 1,
+        "valid": 1.0,
+        "intent": 0.90625,
+        "single": 16,
+        "coverage": 0.8125,
+        "failed": 0
+      }
     }
   ]
 }

@@ -49,7 +49,7 @@ function readDecision(json, choices, max) {
 
 // As the viewer's shim: the schema first; when the engine's grammar
 // fails (seen with Qwen 2.5 3B), no format. The scorer checks every decision against the menu anyway.
-async function decide(engine, messages, schema) {
+async function decide(engine, messages, schema, max_tokens = 64) {
   const formats = [
     ["schema", { type: "json_object", schema: JSON.stringify(schema) }],
     // Plain JSON mode fails in the same engines, so straight to no format.
@@ -58,7 +58,7 @@ async function decide(engine, messages, schema) {
   let last;
   for (const [mode, response_format] of formats) {
     try {
-      const d = await engine.chat.completions.create({ messages, temperature: 0, max_tokens: 64, ...(response_format ? { response_format } : {}) });
+      const d = await engine.chat.completions.create({ messages, temperature: 0, max_tokens, ...(response_format ? { response_format } : {}) });
       return { json: d.choices?.[0]?.message?.content ?? "", mode };
     } catch (e) {
       last = e;
@@ -104,6 +104,24 @@ async function runCase(engine, c) {
   return r;
 }
 
+// An Ask the board question (SPEC 14.8): the plan step only. Code runs
+// the queries and the scorer checks the plan, so no answer is written.
+async function runQuestion(engine, q, small) {
+  const r = { id: q.id, decision: "", text: "", decide_ms: 0, write_ms: 0, tokens: 0 };
+  try {
+    const t = performance.now();
+    const d = small
+      ? await decide(engine, q.intent, q.intent_schema, 64)
+      : await decide(engine, q.planned, q.planned_schema, 48 * 4);
+    r.decision = d.json;
+    r.decide_mode = d.mode;
+    r.decide_ms = performance.now() - t;
+  } catch (e) {
+    r.error = String((e && e.message) || e);
+  }
+  return r;
+}
+
 // `?delete=ID`: remove one model from this browser's cache, and stop.
 async function deleteModel(id) {
   await webllm.deleteModelAllInfoInCache(id);
@@ -121,9 +139,14 @@ async function main() {
   }
   const suite = await (await fetch("cases.json")).json();
   const models = (params.get("models") || suite.models.join(",")).split(",").filter(Boolean);
-  let cases = suite.cases.filter((c) => !only || only.split(",").some((p) => c.id.startsWith(p)));
-  if (limit) cases = cases.slice(0, limit);
-  log(`${cases.length} cases, models: ${models.join(", ")}`);
+  const picked = (c) => !only || only.split(",").some((p) => c.id.startsWith(p));
+  let cases = suite.cases.filter(picked);
+  let questions = (suite.questions || []).filter(picked);
+  if (limit) {
+    cases = cases.slice(0, limit);
+    questions = questions.slice(0, limit);
+  }
+  log(`${cases.length} cases, ${questions.length} questions, models: ${models.join(", ")}`);
   for (const model of models) {
     log(`== ${model}: loading`);
     let engine;
@@ -174,6 +197,21 @@ async function main() {
       }
       await save([r]);
       log(`   ${i + 1}/${cases.length} ${c.id} ${r.error ? "ERROR " + r.error : `${r.decision} ${((r.decide_ms + r.write_ms) / 1000).toFixed(1)} s`}`);
+    }
+    const small = (suite.small_models || []).includes(model);
+    for (const [i, q] of questions.entries()) {
+      if (done.has(q.id)) continue;
+      let r = await runQuestion(engine, q, small);
+      if (r.error && broken(r.error)) {
+        log(`   the engine broke (${r.error}); starting a fresh one and trying again`);
+        try {
+          await engine.unload();
+        } catch {}
+        engine = await webllm.CreateMLCEngine(model);
+        r = await runQuestion(engine, q, small);
+      }
+      await save([r]);
+      log(`   q ${i + 1}/${questions.length} ${q.id} ${r.error ? "ERROR " + r.error : `${r.decision} ${(r.decide_ms / 1000).toFixed(1)} s`}`);
     }
     await engine.unload();
   }

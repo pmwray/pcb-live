@@ -102,7 +102,7 @@
         reply = await engine.chat.completions.create({
           messages: p.messages,
           temperature: 0,
-          max_tokens: 64,
+          max_tokens: Math.max(64, 48 * (p.max || 1)),
           ...(response_format ? { response_format } : {}),
         });
         break;

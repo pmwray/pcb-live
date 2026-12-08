@@ -14,6 +14,7 @@
 //! * [`part_facts`]: the [`PartFacts`] packet for one part (14.7).
 //! * [`link_spans`]: part, pin and net names in an answer, checked against
 //!   the board (14.2).
+//! * [`query`]: the read-only queries behind Ask the board (14.8).
 //! * [`explain_drc`], [`explain_airwire`] and [`explain_part`]: the
 //!   fixed-text templates,
 //!   used when no model is loaded, as the model's examples and as the eval
@@ -26,6 +27,8 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::{dist, point_segment_distance};
 use crate::model::{is_power_net_name, BoardSnapshot, Footprint, ItemId, LayerId, NetId};
 use crate::rules::{DrcKind, DrcMarker, NetClass};
+
+pub mod query;
 
 /// Parts and nets this close to a marker are its neighbours (14.3).
 pub const NEARBY_MM: f64 = 2.0;
@@ -182,7 +185,7 @@ impl ItemFacts {
     }
 }
 
-fn layer_name(l: LayerId) -> String {
+pub(crate) fn layer_name(l: LayerId) -> String {
     l.kicad_name().map_or_else(|| format!("{l:?}"), str::to_string)
 }
 

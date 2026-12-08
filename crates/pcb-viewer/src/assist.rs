@@ -217,12 +217,14 @@ impl ViewerState {
                 if let Some(t) = self.assistant.pending.take() {
                     self.explain(t);
                 }
+                self.run_pending_ask();
                 continue;
             }
             if matches!(self.assistant.state, crate::assistant::ModelState::Unavailable(_) | crate::assistant::ModelState::Failed(_)) {
                 self.assistant.pending = None;
+                self.drop_pending_ask();
             }
-            if self.assistant.on_test_response(&r, time) {
+            if self.assistant.on_test_response(&r, time) || self.on_ask_response(&r) {
                 continue;
             }
             self.on_answer_response(r);
@@ -419,7 +421,7 @@ impl ViewerState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::state::Persisted;
 
@@ -503,18 +505,18 @@ mod tests {
         assert!(st.preview.is_none());
     }
 
-    fn with_fake_model() -> (ViewerState, std::rc::Rc<std::cell::RefCell<crate::assistant::fake::Script>>) {
+    pub(crate) fn with_fake_model() -> (ViewerState, std::rc::Rc<std::cell::RefCell<crate::assistant::fake::Script>>) {
         let mut st = quiet();
         let script = std::rc::Rc::new(std::cell::RefCell::new(crate::assistant::fake::Script::default()));
         st.assistant = crate::assistant::Assistant::new(Box::new(crate::assistant::fake::FakeModel(script.clone())), None);
         (st, script)
     }
 
-    fn reply(script: &std::rc::Rc<std::cell::RefCell<crate::assistant::fake::Script>>, r: ModelResponse) {
+    pub(crate) fn reply(script: &std::rc::Rc<std::cell::RefCell<crate::assistant::fake::Script>>, r: ModelResponse) {
         script.borrow_mut().replies.push_back(r);
     }
 
-    fn last_id(script: &std::rc::Rc<std::cell::RefCell<crate::assistant::fake::Script>>) -> RequestId {
+    pub(crate) fn last_id(script: &std::rc::Rc<std::cell::RefCell<crate::assistant::fake::Script>>) -> RequestId {
         match script.borrow().sent.last() {
             Some(ModelRequest::Decide { request_id, .. } | ModelRequest::Write { request_id, .. }) => *request_id,
             other => panic!("expected a model request, got {other:?}"),

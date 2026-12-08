@@ -548,6 +548,8 @@ pub struct ViewerState {
     pub measure: Option<crate::finish::Measure>,
     /// The Explain answer showing in the Inspector (SPEC 14.2).
     pub answer: Option<crate::assist::Answer>,
+    /// Ask the board (14.8).
+    pub ask: crate::ask::Ask,
     /// A board-changing action button waiting for Apply (SPEC 14.4).
     pub preview: Option<crate::assist::Preview>,
     /// The assistant model (SPEC 14.1).
@@ -662,6 +664,7 @@ impl ViewerState {
             lengths_filter: String::new(),
             measure: None,
             answer: None,
+            ask: Default::default(),
             preview: None,
             assistant: crate::assistant::Assistant::new(crate::assistant::link(ctx.clone()), p.assistant_model.clone()),
         };

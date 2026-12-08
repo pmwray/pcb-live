@@ -10717,5 +10717,2170 @@
         "by": "rules"
       }
     }
+  ],
+  "questions": [
+    {
+      "id": "q-part-U205",
+      "question": "What is U205?",
+      "single_intent": true,
+      "queries": [
+        "part_info"
+      ],
+      "names": [
+        "U205"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What is U205?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What is U205?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-net-CLK7",
+      "question": "Which pads are on the CLK7 net?",
+      "single_intent": true,
+      "queries": [
+        "net_info"
+      ],
+      "names": [
+        "/Core and Bus/CLK7"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which pads are on the CLK7 net?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which pads are on the CLK7 net?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-unrouted-U201",
+      "question": "What's still unrouted on U201?",
+      "single_intent": true,
+      "queries": [
+        "unrouted",
+        "part_info"
+      ],
+      "names": [
+        "U201"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What's still unrouted on U201?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What's still unrouted on U201?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-unrouted-board",
+      "question": "How much is left to route on the board?",
+      "single_intent": true,
+      "queries": [
+        "unrouted"
+      ],
+      "names": [],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: How much is left to route on the board?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: How much is left to route on the board?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-lengths-data",
+      "question": "How long are the data lines D0 to D15?",
+      "single_intent": true,
+      "queries": [
+        "lengths"
+      ],
+      "names": [],
+      "note": "Any names: a pattern or the nets themselves.",
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: How long are the data lines D0 to D15?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: How long are the data lines D0 to D15?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-layers",
+      "question": "Which layers carry the most track?",
+      "single_intent": true,
+      "queries": [
+        "layer_usage"
+      ],
+      "names": [],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which layers carry the most track?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which layers carry the most track?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-drc-clearance",
+      "question": "Are there any clearance errors?",
+      "single_intent": true,
+      "queries": [
+        "drc_markers"
+      ],
+      "names": [
+        "clearance"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Are there any clearance errors?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Are there any clearance errors?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-decoupling-U301",
+      "question": "Are U301's decoupling caps close enough?",
+      "single_intent": true,
+      "queries": [
+        "decoupling",
+        "part_info"
+      ],
+      "names": [
+        "U301"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Are U301's decoupling caps close enough?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Are U301's decoupling caps close enough?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-overlaps",
+      "question": "Which parts overlap?",
+      "single_intent": true,
+      "queries": [
+        "overlaps"
+      ],
+      "names": [],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which parts overlap?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which parts overlap?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-score",
+      "question": "What's the placement score now?",
+      "single_intent": true,
+      "queries": [
+        "placement_score"
+      ],
+      "names": [],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What's the placement score now?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What's the placement score now?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-find-ESP32",
+      "question": "Find the ESP32.",
+      "single_intent": true,
+      "queries": [
+        "find",
+        "part_info"
+      ],
+      "names": [
+        "ESP32"
+      ],
+      "note": "part_info on U301 would answer too, but the question doesn't name it.",
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Find the ESP32.\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Find the ESP32.\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-net-VUSB",
+      "question": "Where is VUSB routed?",
+      "single_intent": true,
+      "queries": [
+        "net_info",
+        "unrouted"
+      ],
+      "names": [
+        "/Power and USB-C/VUSB"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Where is VUSB routed?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Where is VUSB routed?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-layer-bottom",
+      "question": "What's on the bottom layer?",
+      "single_intent": true,
+      "queries": [
+        "layer_usage"
+      ],
+      "names": [
+        "B.Cu"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What's on the bottom layer?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What's on the bottom layer?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-unrouted-SWCLK",
+      "question": "Why can't SWCLK be routed?",
+      "single_intent": true,
+      "queries": [
+        "unrouted",
+        "net_info"
+      ],
+      "names": [
+        "/Core and Bus/SWCLK"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Why can't SWCLK be routed?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Why can't SWCLK be routed?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-part-J202",
+      "question": "What does J202 connect to?",
+      "single_intent": true,
+      "queries": [
+        "part_info"
+      ],
+      "names": [
+        "J202"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What does J202 connect to?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What does J202 connect to?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-drc-GND",
+      "question": "Show me the DRC problems on GND.",
+      "single_intent": true,
+      "queries": [
+        "drc_markers"
+      ],
+      "names": [
+        "GND"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Show me the DRC problems on GND.\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Show me the DRC problems on GND.\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-compare-U201-U205",
+      "question": "Which has more unrouted nets, U201 or U205?",
+      "single_intent": false,
+      "queries": [
+        "unrouted"
+      ],
+      "names": [
+        "U201",
+        "U205"
+      ],
+      "note": "unrouted or part_info on each answers it; the queries list only asks for unrouted.",
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which has more unrouted nets, U201 or U205?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which has more unrouted nets, U201 or U205?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-sdclk-length-routed",
+      "question": "How long is SD_CLK, and is it fully routed?",
+      "single_intent": false,
+      "queries": [
+        "lengths",
+        "unrouted"
+      ],
+      "names": [
+        "/ESP32 and IO/SD_CLK"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: How long is SD_CLK, and is it fully routed?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: How long is SD_CLK, and is it fully routed?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-U205-caps",
+      "question": "Which caps does U205 have, and are any too far from it?",
+      "single_intent": false,
+      "queries": [
+        "part_info",
+        "decoupling"
+      ],
+      "names": [
+        "U205"
+      ],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which caps does U205 have, and are any too far from it?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: Which caps does U205 have, and are any too far from it?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "id": "q-score-overlaps",
+      "question": "What's the placement score, and which parts overlap?",
+      "single_intent": false,
+      "queries": [
+        "placement_score",
+        "overlaps"
+      ],
+      "names": [],
+      "intent": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What's the placement score, and which parts overlap?\n\nPick the one query that answers the question, as {\"query\": ..., \"names\": [...]}. Copy part references, net names and layer names from the question into names, exactly as written."
+        }
+      ],
+      "intent_schema": {
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "query": {
+            "enum": [
+              "find",
+              "net_info",
+              "part_info",
+              "unrouted",
+              "lengths",
+              "layer_usage",
+              "drc_markers",
+              "decoupling",
+              "part_rule_misses",
+              "placement_score",
+              "overlaps"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "names"
+        ],
+        "type": "object"
+      },
+      "planned": [
+        {
+          "role": "system",
+          "content": "You help someone lay out a printed circuit board in pcb-live. You can't see the board: code answers read-only queries about it. Use only part references, pins and net names that appear in the question or in query results, and never invent coordinates or values. Be brief and concrete."
+        },
+        {
+          "role": "user",
+          "content": "Queries:\n- find: parts and nets whose name or value contains a text; names: the text\n- net_info: one net: its class, pads, parts, routed length, vias, layers and what is unrouted; names: the net\n- part_info: one part: its value, side, position, pads and their nets, unrouted nets and decoupling issues; names: the part reference\n- unrouted: what is still unrouted, and what blocks it; names: a net or a part, or none for the whole board\n- lengths: routed track lengths, vias and unrouted length per net; names: nets or a pattern such as /D*, or none for the longest\n- layer_usage: track length, nets and zones per copper layer; names: a layer such as F.Cu, or none for all\n- drc_markers: design rule check markers; names: a kind (clearance, edge, unconnected, decoupling), a net or a part, or none for all\n- decoupling: decoupling problems: power pins without a nearby cap, caps far from their pin; names: a part, or none for all\n- part_rule_misses: missed rules from datasheet part tables; names: a part, or none for all\n- placement_score: the placement score: total airwire length and crossings, and overlapping parts; names: none\n- overlaps: parts whose courtyards overlap; names: a part, or none for all\n\nExamples, from another board:\n- \"What is connected to U3?\" -> {\"query\": \"part_info\", \"names\": [\"U3\"]}\n- \"Is /SPI_CLK routed?\" -> {\"query\": \"unrouted\", \"names\": [\"/SPI_CLK\"]}\n- \"How many clearance errors are there?\" -> {\"query\": \"drc_markers\", \"names\": [\"clearance\"]}\n- \"What's left to route?\" -> {\"query\": \"unrouted\", \"names\": []}\n\nQuestion: What's the placement score, and which parts overlap?\n\nPick up to 4 queries that together answer the question, as {\"calls\": [{\"query\": ..., \"names\": [...]}, ...]}. Copy part references, net names and layer names from the question (or the earlier answers) into names, exactly as written. Use one query when one is enough."
+        }
+      ],
+      "planned_schema": {
+        "properties": {
+          "calls": {
+            "items": {
+              "properties": {
+                "names": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                "query": {
+                  "enum": [
+                    "find",
+                    "net_info",
+                    "part_info",
+                    "unrouted",
+                    "lengths",
+                    "layer_usage",
+                    "drc_markers",
+                    "decoupling",
+                    "part_rule_misses",
+                    "placement_score",
+                    "overlaps"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "names"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
+        ],
+        "type": "object"
+      }
+    }
+  ],
+  "small_models": [
+    "Qwen2.5-1.5B-Instruct-q4f16_1-MLC"
   ]
 }

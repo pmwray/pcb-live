@@ -616,47 +616,18 @@ fn download_prompt(ui: &mut Ui, st: &mut ViewerState, target: &ExplainTarget) {
             }
             if ui.button("Not now").on_hover_text("Answers stay fixed text; the Assistant tab can load it later").clicked() {
                 st.assistant.not_now();
+                st.drop_pending_ask();
             }
         });
     });
 }
 
-/// The Explain button for `target`, its answer with clickable names, its
-/// action buttons and the Apply/Cancel of a previewed change (SPEC 14.2–14.4).
-fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f64) {
+/// An answer's text in a frame, its part, pad and net names links that
+/// select or highlight them; names not on the board are struck through
+/// (SPEC 14.2).
+fn linked_text(ui: &mut Ui, st: &mut ViewerState, text: &str) {
     use pcb_core::assist::{link_spans, ActionCommand, Link};
-    let Some(answer) = st.answer_for(&target).cloned() else {
-        if ui.button("Explain").on_hover_text("What is going on here, and what could be done").clicked() {
-            st.explain(target);
-        }
-        return;
-    };
-    let stale = st.answer_out_of_date(&answer);
-    ui.horizontal(|ui| {
-        if ui.small_button("Explain again").clicked() {
-            st.explain(target.clone());
-        }
-        ui.label(RichText::new(format!("by {}", answer.by)).small().weak());
-        if stale {
-            ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
-                .on_hover_text("The board has changed since this was written");
-        }
-        if ui.small_button("✕").on_hover_text("Close the answer").clicked() {
-            st.close_answer();
-        }
-    });
-    if st.answer.is_none() {
-        return;
-    }
-    download_prompt(ui, st, &target);
-    if answer.job.is_some() && answer.text.is_empty() {
-        ui.horizontal(|ui| {
-            ui.spinner();
-            ui.label(RichText::new(format!("{} is thinking…", answer.by)).small().weak());
-        });
-        return;
-    }
-    let spans = link_spans(&st.history.head().board, &answer.text);
+    let spans = link_spans(&st.history.head().board, text);
     let mut look: Option<ActionCommand> = None;
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
@@ -695,6 +666,135 @@ fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f6
     if let Some(c) = look {
         st.look(&c);
     }
+}
+
+/// Ask the board (SPEC 14.8): the question box, the download offer while
+/// a question waits, and the answer with the queries code ran.
+fn ask_ui(ui: &mut Ui, st: &mut ViewerState) {
+    ui.label(RichText::new("Ask the board").strong());
+    let working = st.ask.current.as_ref().is_some_and(|a| a.working());
+    let mut go = false;
+    ui.horizontal(|ui| {
+        let edit = ui.add(
+            egui::TextEdit::singleline(&mut st.ask.input)
+                .hint_text("What is still unrouted on U205?")
+                .desired_width((ui.available_width() - 60.0).max(120.0)),
+        );
+        go |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        go |= ui.add_enabled(!working && !st.ask.input.trim().is_empty(), egui::Button::new("Ask")).clicked();
+    });
+    if go && !working {
+        let q = std::mem::take(&mut st.ask.input);
+        st.ask(&q);
+    }
+    if st.assistant.info().small {
+        ui.label(
+            RichText::new("This model runs one query per question; a larger model can combine queries and take follow-ups.").small().weak(),
+        );
+    }
+    if st.ask.pending.is_some() && st.assistant.asking {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.label(format!(
+                "Ask the board needs an assistant model: {}. It downloads once and runs in this browser.",
+                st.assistant.info().describe()
+            ));
+            ui.horizontal(|ui| {
+                if ui.button("Download").clicked() {
+                    st.assistant.load();
+                }
+                if ui.button("Not now").clicked() {
+                    st.assistant.not_now();
+                    st.drop_pending_ask();
+                }
+            });
+        });
+    }
+    let Some(a) = st.ask.current.clone() else { return };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(&a.question).italics());
+        if !a.by.is_empty() {
+            ui.label(RichText::new(format!("by {}", a.by)).small().weak());
+        }
+        if ui.small_button("✕").on_hover_text("Clear the answer and the conversation").clicked() {
+            st.clear_ask();
+        }
+    });
+    if st.ask.current.is_none() {
+        return;
+    }
+    match &a.stage {
+        Some(crate::ask::AskStage::Planning(_)) => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("choosing queries…").small().weak());
+            });
+        }
+        Some(crate::ask::AskStage::Writing(_)) if a.text.is_empty() => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("writing…").small().weak());
+            });
+        }
+        _ => {}
+    }
+    if !a.text.is_empty() {
+        linked_text(ui, st, &a.text);
+    }
+    if !a.outcomes.is_empty() {
+        egui::CollapsingHeader::new(RichText::new(format!("{} quer{} by code", a.outcomes.len(), if a.outcomes.len() == 1 { "y" } else { "ies" })).small())
+            .id_salt("ask-queries")
+            .show(ui, |ui| {
+                for o in &a.outcomes {
+                    let call = if o.call.names.is_empty() { o.call.query.clone() } else { format!("{}({})", o.call.query, o.call.names.join(", ")) };
+                    match (&o.error, &o.result) {
+                        (Some(e), _) => {
+                            ui.label(RichText::new(format!("{call}: {e}")).small().color(Color32::from_rgb(230, 150, 70)));
+                        }
+                        (None, Some(v)) => {
+                            ui.label(RichText::new(call).small().monospace()).on_hover_text(serde_json::to_string_pretty(v).unwrap_or_default());
+                        }
+                        (None, None) => {}
+                    }
+                }
+            });
+    }
+}
+
+/// The Explain button for `target`, its answer with clickable names, its
+/// action buttons and the Apply/Cancel of a previewed change (SPEC 14.2–14.4).
+fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f64) {
+    let Some(answer) = st.answer_for(&target).cloned() else {
+        if ui.button("Explain").on_hover_text("What is going on here, and what could be done").clicked() {
+            st.explain(target);
+        }
+        return;
+    };
+    let stale = st.answer_out_of_date(&answer);
+    ui.horizontal(|ui| {
+        if ui.small_button("Explain again").clicked() {
+            st.explain(target.clone());
+        }
+        ui.label(RichText::new(format!("by {}", answer.by)).small().weak());
+        if stale {
+            ui.label(RichText::new("out of date").small().color(Color32::from_rgb(230, 150, 70)))
+                .on_hover_text("The board has changed since this was written");
+        }
+        if ui.small_button("✕").on_hover_text("Close the answer").clicked() {
+            st.close_answer();
+        }
+    });
+    if st.answer.is_none() {
+        return;
+    }
+    download_prompt(ui, st, &target);
+    if answer.job.is_some() && answer.text.is_empty() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new(format!("{} is thinking…", answer.by)).small().weak());
+        });
+        return;
+    }
+    linked_text(ui, st, &answer.text);
     if answer.job.is_some() {
         ui.horizontal(|ui| {
             ui.spinner();
@@ -1184,6 +1284,8 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
     use pcb_core::assistant::MODELS;
     let time = ui.input(|i| i.time);
     egui::ScrollArea::vertical().id_salt("assistant").show(ui, |ui| {
+        ask_ui(ui, st);
+        ui.separator();
         let status = match &st.assistant.state {
             ModelState::NotLoaded => "No model loaded: Explain answers from templates.".to_string(),
             ModelState::Unavailable(why) => format!("No model here ({why}): Explain answers from templates."),
@@ -1222,6 +1324,15 @@ pub fn assistant(ui: &mut Ui, st: &mut ViewerState) {
                             .iter()
                             .map(|(k, f)| format!("{k}: buttons {:.0}%, names {:.0}%, {:.1} made-up names per answer, {} failed", f.action * 100.0, f.names * 100.0, f.invented, f.failed))
                             .chain((sc.code_picked > 0).then(|| "Buttons picked by code, as in the viewer".to_string()))
+                            .chain(sc.questions.as_ref().map(|q| {
+                                format!(
+                                    "Ask the board: {} questions, {:.0}% valid plans, right query {:.0}% ({} call(s) a question)",
+                                    q.cases,
+                                    q.valid * 100.0,
+                                    q.intent * 100.0,
+                                    q.calls_max
+                                )
+                            }))
                             .chain(sc.answer_ms.map(|ms| format!("{:.1} s per answer on the eval machine", ms / 1000.0)))
                             .collect();
                         ui.label(crate::assistant::score_line(sc)).on_hover_text(detail.join("

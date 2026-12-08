@@ -1,0 +1,22 @@
+[
+  { "id": "q-part-U205", "question": "What is U205?", "single_intent": true, "queries": ["part_info"], "names": ["U205"] },
+  { "id": "q-net-CLK7", "question": "Which pads are on the CLK7 net?", "single_intent": true, "queries": ["net_info"], "names": ["/Core and Bus/CLK7"] },
+  { "id": "q-unrouted-U201", "question": "What's still unrouted on U201?", "single_intent": true, "queries": ["unrouted", "part_info"], "names": ["U201"] },
+  { "id": "q-unrouted-board", "question": "How much is left to route on the board?", "single_intent": true, "queries": ["unrouted"], "names": [] },
+  { "id": "q-lengths-data", "question": "How long are the data lines D0 to D15?", "single_intent": true, "queries": ["lengths"], "names": [], "note": "Any names: a pattern or the nets themselves." },
+  { "id": "q-layers", "question": "Which layers carry the most track?", "single_intent": true, "queries": ["layer_usage"], "names": [] },
+  { "id": "q-drc-clearance", "question": "Are there any clearance errors?", "single_intent": true, "queries": ["drc_markers"], "names": ["clearance"] },
+  { "id": "q-decoupling-U301", "question": "Are U301's decoupling caps close enough?", "single_intent": true, "queries": ["decoupling", "part_info"], "names": ["U301"] },
+  { "id": "q-overlaps", "question": "Which parts overlap?", "single_intent": true, "queries": ["overlaps"], "names": [] },
+  { "id": "q-score", "question": "What's the placement score now?", "single_intent": true, "queries": ["placement_score"], "names": [] },
+  { "id": "q-find-ESP32", "question": "Find the ESP32.", "single_intent": true, "queries": ["find", "part_info"], "names": ["ESP32"], "note": "part_info on U301 would answer too, but the question doesn't name it." },
+  { "id": "q-net-VUSB", "question": "Where is VUSB routed?", "single_intent": true, "queries": ["net_info", "unrouted"], "names": ["/Power and USB-C/VUSB"] },
+  { "id": "q-layer-bottom", "question": "What's on the bottom layer?", "single_intent": true, "queries": ["layer_usage"], "names": ["B.Cu"] },
+  { "id": "q-unrouted-SWCLK", "question": "Why can't SWCLK be routed?", "single_intent": true, "queries": ["unrouted", "net_info"], "names": ["/Core and Bus/SWCLK"] },
+  { "id": "q-part-J202", "question": "What does J202 connect to?", "single_intent": true, "queries": ["part_info"], "names": ["J202"] },
+  { "id": "q-drc-GND", "question": "Show me the DRC problems on GND.", "single_intent": true, "queries": ["drc_markers"], "names": ["GND"] },
+  { "id": "q-compare-U201-U205", "question": "Which has more unrouted nets, U201 or U205?", "single_intent": false, "queries": ["unrouted"], "names": ["U201", "U205"], "note": "unrouted or part_info on each answers it; the queries list only asks for unrouted." },
+  { "id": "q-sdclk-length-routed", "question": "How long is SD_CLK, and is it fully routed?", "single_intent": false, "queries": ["lengths", "unrouted"], "names": ["/ESP32 and IO/SD_CLK"] },
+  { "id": "q-U205-caps", "question": "Which caps does U205 have, and are any too far from it?", "single_intent": false, "queries": ["part_info", "decoupling"], "names": ["U205"] },
+  { "id": "q-score-overlaps", "question": "What's the placement score, and which parts overlap?", "single_intent": false, "queries": ["placement_score", "overlaps"], "names": [] }
+]

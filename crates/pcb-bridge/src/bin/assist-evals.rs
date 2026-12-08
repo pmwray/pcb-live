@@ -179,18 +179,41 @@ fn build(board_path: &str, as_of: &str, dir: &Path, kicad: bool) -> Res<()> {
         }
     }
 
+    // Ask the board's questions, hand-written; every name must be on the
+    // board (or be a DRC kind, or text for `find`).
+    let mut questions = Vec::new();
+    let questions_path = dir.join("questions.json");
+    if questions_path.exists() {
+        let list: Vec<eval::Question> = serde_json::from_str(&std::fs::read_to_string(&questions_path)?)?;
+        for q in list {
+            for n in &q.names {
+                let known = assist::query::resolve_part(&board, n).is_ok()
+                    || assist::query::resolve_net(&board, n).is_ok()
+                    || assist::query::resolve_layer(n).is_ok()
+                    || ["clearance", "edge", "unconnected", "decoupling"].contains(&n.as_str())
+                    || q.queries.iter().any(|t| t == "find");
+                if !known {
+                    return Err(format!("questions.json: {}: {n} is not on the board", q.id).into());
+                }
+            }
+            questions.push(eval::QuestionCase::new(q));
+        }
+    }
+
     let models = pcb_core::assistant::MODELS.iter().map(|m| m.id.to_string()).collect();
-    let suite = Suite { board: board_path.replace('\\', "/"), board_as_of: as_of.into(), models, cases };
+    let small_models = pcb_core::assistant::MODELS.iter().filter(|m| m.small).map(|m| m.id.to_string()).collect();
+    let suite = Suite { board: board_path.replace('\\', "/"), board_as_of: as_of.into(), models, cases, questions, small_models };
     std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join("cases.json"), serde_json::to_string_pretty(&suite)?)?;
     let count = |f: Feature| suite.cases.iter().filter(|c| c.feature == f).count();
     eprintln!(
-        "{} cases: {} DRC ({} also reported by KiCad), {} airwires, {} parts",
+        "{} cases: {} DRC ({} also reported by KiCad), {} airwires, {} parts; {} questions",
         suite.cases.len(),
         count(Feature::Drc),
         suite.cases.iter().filter(|c| c.kicad == Some(KicadCheck::Reported)).count(),
         count(Feature::Airwire),
-        count(Feature::Part)
+        count(Feature::Part),
+        suite.questions.len()
     );
     Ok(())
 }
@@ -268,6 +291,12 @@ fn score(dir: &Path) -> Res<()> {
         templates: eval::score_suite(&board, &suite, "templates", &eval::template_replies(&suite)),
         models: Vec::new(),
     };
+    // The queries run on the board as built, with the bridge's DRC.
+    let cfg = route_config();
+    let ctx = context(&cfg);
+    let ratsnest = compute_ratsnest(&board);
+    let drc = pcb_router::drc::check_board(&board, &cfg);
+    let input = assist::query::QueryInput { board: &board, ctx: &ctx, ratsnest: &ratsnest, drc: &drc, decoupling: &cfg.decoupling, blockers: None };
     let results = dir.join("results");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&results)
         .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect())
@@ -275,6 +304,12 @@ fn score(dir: &Path) -> Res<()> {
     files.sort();
     for p in files {
         let run: RunFile = serde_json::from_str(&std::fs::read_to_string(&p)?).map_err(|e| format!("{}: {e}", p.display()))?;
+        let questions: BTreeMap<String, Result<String, String>> = run
+            .replies
+            .iter()
+            .filter(|r| suite.questions.iter().any(|q| q.question.id == r.id))
+            .map(|r| (r.id.clone(), r.error.clone().map_or_else(|| Ok(r.decision.clone()), Err)))
+            .collect();
         let replies: BTreeMap<String, Reply> = run
             .replies
             .into_iter()
@@ -288,6 +323,10 @@ fn score(dir: &Path) -> Res<()> {
             .collect();
         let mut s = eval::score_suite(&board, &suite, &run.model, &replies);
         s.load_ms = run.load_ms;
+        if !questions.is_empty() {
+            let calls = if suite.small_models.contains(&run.model) { 1 } else { assist::query::CALLS_MAX };
+            s.questions = Some(eval::score_questions(&input, &suite.questions, &questions, calls));
+        }
         report.models.push(s);
     }
     std::fs::write(dir.join("assistant-evals.json"), serde_json::to_string_pretty(&report)?)?;
@@ -303,6 +342,12 @@ fn print_report(r: &EvalReport) {
             eprintln!(
                 "  {k:<10} n={:<3} action {:.2}  names {:.2}  invented {:.2}/answer  failed {}",
                 f.cases, f.action, f.names, f.invented, f.failed
+            );
+        }
+        if let Some(q) = &m.questions {
+            eprintln!(
+                "  questions  n={:<3} valid {:.2}  intent {:.2} (n={})  coverage {:.2}  failed {}  ({} call(s) a question)",
+                q.cases, q.valid, q.intent, q.single, q.coverage, q.failed, q.calls_max
             );
         }
         if m.code_picked > 0 {

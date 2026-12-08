@@ -793,8 +793,14 @@ Build in four waves (14.11), each with its own acceptance gate.
   - **Nets and parts:** `find`, `net_info`, `part_info`.
   - **Routing state:** `unrouted` (with blockers, 14.6), `lengths` (12.4), `layer_usage`.
   - **Checks:** `drc_markers`, `decoupling` (13.3), `part_rule_misses` (14.8a), `placement_score`, `overlaps`.
-- **On the default model:** the model may make up to four query calls per question. Code validates every argument against the board, for example that a net or part exists and a layer name is valid. A bad call returns an error naming the closest matches, never a guess. The model then writes the answer from the results.
-- **On the small model, intent-first mode:** one `Decide` picks a single query type and extracts the names from the question. Code runs that query, and the model words the answer. Follow-ups and multi-part questions need the default model.
+- **Calls.** Each call is `{"query": <type>, "names": [...]}`, with at most three names copied from the question (`assist::query::QueryCall`). Code validates every name against the board, for example that a net or part exists and a layer name is valid, and runs the query on the board as drawn (the timeline cursor). Results are capped at 20 items of a kind, with the rest counted.
+  - **Names resolve without guessing:** a net by its full name, case aside, or by its leaf (`VUSB` for `/Power and USB-C/VUSB`) when only one net has that leaf; a part by its reference, or by its value when exactly one part's value contains it (`ESP32`); a layer by its KiCad name, or top/front/bottom/back.
+  - A part given to `net_info`, or a net to `part_info`, is answered as what it is. Placeholders ("none", "all", a query's own name) are dropped.
+  - A bad call returns an error naming the closest matches, never a guess. The model sees it and says what wasn't found.
+- **On larger models:** one `Decide` plans up to four calls (`{"calls": [...]}`). The model then writes the answer from the results, and sees the last two turns for follow-ups.
+- **On small models, intent-first mode:** one `Decide` picks a single query type and copies the names from the question. Code runs that query, and the model words the answer. Follow-ups and multi-part questions need a larger model. The default model is small (14.1), so this is the usual mode.
+- **The Assistant tab** has the question box at the top. The answer's names are links, as in Explain (14.2), and the queries code ran are listed under it, each with its result on hover. With no model, the question waits for the download offer; if the model is declined or can't load, it says Ask the board needs the model.
+- `assistant::ask` builds the plan and answer prompts. With no model's words (an empty answer or a failure), the query results show as they are.
 - Geometry queries (items near a point, gaps, distances) are not included. The Measure tool (12.9) covers them.
 
 ### 14.8a Part requirement tables (wave 3)
@@ -827,7 +833,7 @@ Build in four waves (14.11), each with its own acceptance gate.
 - `crates/pcb-viewer/assist-evals/` holds cases built from real boards, starting with the A500-ARClone board as of 2026-12-07. Each case is a facts packet or a question, plus checks that code can score:
   - the expected action IDs;
   - names that must appear;
-  - the expected queries;
+  - the expected queries (`questions.json`, hand-written);
   - for drafting, the expected rules from a hand-checked table.
 - KiCad-checked DRC cases are included, because pcb-bridge's DRC doesn't match KiCad's on the A500 board.
 - A headless browser runner (`assist-evals/run.mjs`) runs every listed model through the suite and writes `assistant-evals.json`, with a score per feature and per model. Rerun it whenever the model list or a prompt changes.
@@ -837,6 +843,11 @@ Build in four waves (14.11), each with its own acceptance gate.
      - `kicad-cli pcb drc` (from `KICAD_CLI`, or KiCad 10's usual place) marks each DRC case `reported` or `not_reported` by KiCad, by position within 0.5 mm.
   2. `node crates/pcb-viewer/assist-evals/run.mjs` serves the folder and opens `eval.html` in Chrome or Edge with WebGPU. The page runs each model over the cases as the viewer does (`Write` with the template's buttons; with `--decide-model`, `Decide` first and `Write` with the model's picks) and writes `results/<model>.json`, saving each reply as it comes. `--resume` skips the cases already saved, after a GPU reset, say. It has no npm dependencies. Models are cached in its own browser profile (`.browser/`, ignored by git). `--models`, `--limit` and `--headed` narrow a run.
   3. `assist-evals score` scores the templates and every results file and writes `assistant-evals.json`, which the viewer builds in and shows in the Assistant tab's model list.
+- **Questions (wave 2).** `questions.json` holds hand-written questions on the A500 board, each with the query types that answer it and the names its calls must carry; `build` checks every name is on the board. The page runs each model's plan step only, intent-first for small models (`small_models` in `cases.json`). The scorer reads each plan as the viewer does and runs its calls on the board:
+  - **valid:** the share of questions whose plan read, had one to four calls, and every call ran.
+  - **intent** (single-intent questions): 1 for a right query type with the right names, 0.5 for the right type only.
+  - **coverage** (the others): the share of their query types and names the calls covered.
+  - Answers to questions are not scored yet.
 - **Expected answers** come from rules over each packet's facts (`pcb_core::assistant::eval::expect_drc`, `expect_airwire`, `expect_part`), written from what each Explain is for and kept apart from the template code. Each holds the buttons a first pick should be among, the buttons that help, the buttons that are wrong (rip-ups or refills for a clearance, for example) and the names a good answer mentions. Hand corrections go in `labels.json` by case ID and replace the rules for that case; each carries a `note` saying why. Highlighting a net only looks, so the rules count it as neither good nor wrong, except for a part's own unrouted nets.
 - **Scores** run 0–1 per feature (`drc`, `airwire`, `part`, and `drc_kicad` for the DRC cases KiCad reports too):
   - **action:** half for a first pick among the best, half for the share of picks that help, less half for each wrong pick. The decision is checked again as the viewer checks it, so an unreadable one scores 0.
@@ -853,7 +864,8 @@ Build in four waves (14.11), each with its own acceptance gate.
    - On a KiCad-linked bridge, no rip-up or multi-net button is offered.
 2. **Ask the board:** 14.8.
    - The eval questions answer with only valid query calls, at most four per question.
-   - The small model passes the single-intent questions in intent-first mode.
+   - The small model passes the single-intent questions in intent-first mode: an intent score of at least 0.85.
+   - Met with Qwen 2.5 1.5B on 20 questions (2026-12-08): valid 1.00, intent 0.91 on the 16 single-intent questions.
 3. **Part requirement tables:** 14.8a.
    - From the RP2350 and 74LVC16373 datasheets, the drafts include the per-pin decoupling rules with correct quotes and pages.
    - Once confirmed, U201's missing caps on the A500 board are reported as `PartRule` misses.

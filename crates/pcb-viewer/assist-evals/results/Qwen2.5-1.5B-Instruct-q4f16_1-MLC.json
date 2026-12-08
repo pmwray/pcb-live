@@ -1,6 +1,6 @@
 {
   "model": "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
-  "load_ms": 1881.1999999284744,
+  "load_ms": 2086.2999999523163,
   "replies": [
     {
       "id": "drc-unconnected-159.27-120.20",
@@ -397,6 +397,186 @@
       "write_ms": 42847.89999997616,
       "tokens": 222,
       "decide_mode": "code"
+    },
+    {
+      "id": "q-part-U205",
+      "decision": "{\"names\": [\"U205\"] , \"query\": \"part_info\"}",
+      "text": "",
+      "decide_ms": 9459.400000095367,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-net-CLK7",
+      "decision": "{\"names\": [\"CLK7\"], \"query\": \"net_info\"}",
+      "text": "",
+      "decide_ms": 8811.199999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-unrouted-U201",
+      "decision": "{\"names\": [\"U201\", \"/VCC\"], \"query\": \"unrouted\"}",
+      "text": "",
+      "decide_ms": 8140.700000047684,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-unrouted-board",
+      "decision": "{\"names\": [],\"query\": \"unrouted\"}",
+      "text": "",
+      "decide_ms": 7536.299999952316,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-lengths-data",
+      "decision": "{\"names\": [\"D0\", \"D15\"], \"query\": \"lengths\"}",
+      "text": "",
+      "decide_ms": 7877.599999904633,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-layers",
+      "decision": "{\"names\": [\"F.Cu\", \"B.Fab\"], \"query\": \"layer_usage\"}",
+      "text": "",
+      "decide_ms": 7427.300000071526,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-drc-clearance",
+      "decision": "{\"names\": [\"clearance\"], \"query\": \"drc_markers\"}",
+      "text": "",
+      "decide_ms": 7065.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-decoupling-U301",
+      "decision": "{\"names\": [\"U301\", \"C27\"], \"query\": \"decoupling\"}",
+      "text": "",
+      "decide_ms": 7461.700000047684,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-overlaps",
+      "decision": "{\"names\": [\"none\"], \"query\": \"overlaps\"}",
+      "text": "",
+      "decide_ms": 6984.900000095367,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-score",
+      "decision": "{\"names\": [\"placement_score\"], \"query\": \"placement_score\"}",
+      "text": "",
+      "decide_ms": 6766.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-find-ESP32",
+      "decision": "{\"names\": [\"ESP32\"], \"query\": \"part_info\"}",
+      "text": "",
+      "decide_ms": 6809.200000047684,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-net-VUSB",
+      "decision": "{\"names\": [\"VUSB\"], \"query\": \"net_info\"}",
+      "text": "",
+      "decide_ms": 6412.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-layer-bottom",
+      "decision": "{\"names\": [\"F.Cu\"], \"query\": \"layer_usage\"}",
+      "text": "",
+      "decide_ms": 6436.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-unrouted-SWCLK",
+      "decision": "{\"names\": [\"SWCLK\"], \"query\": \"unrouted\"}",
+      "text": "",
+      "decide_ms": 6439.199999928474,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-part-J202",
+      "decision": "{\"names\": [\"J202\"], \"query\": \"net_info\"}",
+      "text": "",
+      "decide_ms": 6489.799999952316,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-drc-GND",
+      "decision": "{\"names\": [\"GND\"], \"query\": \"drc_markers\"}",
+      "text": "",
+      "decide_ms": 6436.600000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-compare-U201-U205",
+      "decision": "{\"names\": [\"U201\", \"U205\"], \"query\": \"unrouted\"}",
+      "text": "",
+      "decide_ms": 7632.399999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-sdclk-length-routed",
+      "decision": "{\"names\": [\"SD_CLK\"], \"query\": \"lengths\"}",
+      "text": "",
+      "decide_ms": 6989.899999976158,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-U205-caps",
+      "decision": "{\"names\": [\"U205\", \"T1749\"], \"query\": \"decoupling\"}",
+      "text": "",
+      "decide_ms": 8307.5,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
+    },
+    {
+      "id": "q-score-overlaps",
+      "decision": "{\"names\": [\"placement_score\", \"overlaps\"] , \"query\": \"placement_score\"}",
+      "text": "",
+      "decide_ms": 7300.100000023842,
+      "write_ms": 0,
+      "tokens": 0,
+      "decide_mode": "schema"
     }
   ]
 }

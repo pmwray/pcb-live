@@ -117,6 +117,12 @@ pub struct Suite {
     #[serde(default)]
     pub models: Vec<String>,
     pub cases: Vec<Case>,
+    /// Ask the board's questions (14.8).
+    #[serde(default)]
+    pub questions: Vec<QuestionCase>,
+    /// The models that plan one query (intent-first, 14.8).
+    #[serde(default)]
+    pub small_models: Vec<String>,
 }
 
 fn short(net: &str) -> String {
@@ -341,6 +347,9 @@ pub struct ModelScores {
     /// does; the action score is then the templates' own.
     #[serde(default)]
     pub code_picked: usize,
+    /// Ask the board's questions (14.8), if the run had them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions: Option<QuestionScore>,
 }
 
 /// `assistant-evals.json` (14.1, 14.10).
@@ -398,6 +407,7 @@ pub fn score_suite(board: &BoardSnapshot, suite: &Suite, model: &str, replies: &
     ModelScores {
         unconstrained: mode("free"),
         code_picked: mode("code"),
+        questions: None,
         model: model.to_string(),
         features,
         load_ms: None,
@@ -413,6 +423,134 @@ pub fn template_replies(suite: &Suite) -> BTreeMap<String, Reply> {
         .iter()
         .map(|c| (c.id.clone(), Reply { id: c.id.clone(), picked: c.template.action_ids.clone(), text: c.template.text.clone(), ..Reply::default() }))
         .collect()
+}
+
+// ----- Ask the board (14.8) ------------------------------------------------
+
+/// A hand-written question, as `questions.json` holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Question {
+    pub id: String,
+    pub question: String,
+    /// One query answers it; intent-first models are scored on these.
+    pub single_intent: bool,
+    /// For a single-intent question, the query types that answer it (any
+    /// one); for the others, the types that together answer it (each).
+    pub queries: Vec<String>,
+    /// Names the calls must carry, as the board writes them (a net's full
+    /// name, a part reference, `B.Cu`, a DRC kind).
+    #[serde(default)]
+    pub names: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+/// A question with both plan prompts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuestionCase {
+    #[serde(flatten)]
+    pub question: Question,
+    /// Intent-first: one call.
+    pub intent: Vec<ChatMessage>,
+    pub intent_schema: Value,
+    /// Planned: up to four calls.
+    pub planned: Vec<ChatMessage>,
+    pub planned_schema: Value,
+}
+
+impl QuestionCase {
+    pub fn new(q: Question) -> Self {
+        use super::ask::{plan_messages, plan_schema};
+        use crate::assist::query::CALLS_MAX;
+        let (intent, planned) = (plan_messages(&q.question, &[], 1), plan_messages(&q.question, &[], CALLS_MAX));
+        Self { question: q, intent, intent_schema: plan_schema(1), planned, planned_schema: plan_schema(CALLS_MAX) }
+    }
+}
+
+/// How a model planned Ask the board's questions.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QuestionScore {
+    pub cases: usize,
+    /// One call (intent-first) or up to four.
+    pub calls_max: usize,
+    /// Questions whose plan read, had one to four calls, and every call
+    /// ran: the share of all questions.
+    pub valid: f64,
+    /// Single-intent questions: 1 for a right query with the right names,
+    /// 0.5 for a right query only; the mean.
+    pub intent: f64,
+    pub single: usize,
+    /// The other questions: the share of their query types and names the
+    /// calls covered; the mean.
+    pub coverage: f64,
+    pub failed: usize,
+}
+
+/// A name as the board writes it: a part's reference, a net's full name, a
+/// copper layer's KiCad name, or a DRC kind; else as given, lowercased.
+pub fn canonical_name(board: &BoardSnapshot, name: &str) -> String {
+    use crate::assist::query::{resolve_layer, resolve_net, resolve_part};
+    let n = name.trim();
+    if let Ok(r) = resolve_part(board, n) {
+        return r;
+    }
+    if let Ok(id) = resolve_net(board, n) {
+        return board.net_name(id).unwrap_or(n).to_string();
+    }
+    if let Ok(l) = resolve_layer(n) {
+        return l.kicad_name().unwrap_or(n).to_string();
+    }
+    n.to_lowercase()
+}
+
+/// Score plans (by question ID: the model's reply, or an error) with the
+/// queries run on `input`'s board.
+pub fn score_questions(
+    input: &crate::assist::query::QueryInput,
+    questions: &[QuestionCase],
+    replies: &BTreeMap<String, Result<String, String>>,
+    calls_max: usize,
+) -> QuestionScore {
+    use crate::assist::query::{run, CALLS_MAX};
+    let b = input.board;
+    let mut s = QuestionScore { cases: questions.len(), calls_max, ..Default::default() };
+    let (mut valid, mut intent, mut coverage, mut multi) = (0.0, 0.0, 0.0, 0usize);
+    for qc in questions {
+        let q = &qc.question;
+        let calls = match replies.get(&q.id) {
+            Some(Ok(reply)) => super::ask::read_plan(reply, calls_max).unwrap_or_default(),
+            _ => {
+                s.failed += 1;
+                Vec::new()
+            }
+        };
+        if !calls.is_empty() && calls.len() <= CALLS_MAX && calls.iter().all(|c| run(input, c).is_ok()) {
+            valid += 1.0;
+        }
+        let names_of = |c: &crate::assist::query::QueryCall| -> Vec<String> { c.names.iter().map(|n| canonical_name(b, n)).collect() };
+        let want: Vec<String> = q.names.iter().map(|n| canonical_name(b, n)).collect();
+        if q.single_intent {
+            s.single += 1;
+            if let Some(c) = calls.first() {
+                if q.queries.contains(&c.query) {
+                    let got = names_of(c);
+                    intent += if want.iter().all(|w| got.contains(w)) { 1.0 } else { 0.5 };
+                }
+            }
+        } else {
+            multi += 1;
+            let got: Vec<String> = calls.iter().flat_map(names_of).collect();
+            let types = q.queries.iter().filter(|t| calls.iter().any(|c| &c.query == *t)).count() as f64 / q.queries.len().max(1) as f64;
+            let names = if want.is_empty() { 1.0 } else { want.iter().filter(|w| got.contains(w)).count() as f64 / want.len() as f64 };
+            if !calls.is_empty() {
+                coverage += (types + names) / 2.0;
+            }
+        }
+    }
+    s.valid = valid / s.cases.max(1) as f64;
+    s.intent = intent / s.single.max(1) as f64;
+    s.coverage = coverage / multi.max(1) as f64;
+    s
 }
 
 #[cfg(test)]
@@ -463,7 +601,7 @@ mod tests {
         c2.id = "part-1".into();
         c2.feature = Feature::Part;
         c2.kicad = None;
-        let suite = Suite { board: "demo".into(), board_as_of: "today".into(), models: Vec::new(), cases: vec![c, c2] };
+        let suite = Suite { board: "demo".into(), board_as_of: "today".into(), models: Vec::new(), cases: vec![c, c2], questions: Vec::new(), small_models: Vec::new() };
         let t = score_suite(&b, &suite, "templates", &template_replies(&suite));
         assert_eq!(t.features["drc"].action, 1.0);
         assert_eq!(t.features["drc_kicad"].cases, 1);
@@ -472,5 +610,37 @@ mod tests {
         let m = score_suite(&b, &suite, "m", &one);
         assert_eq!((m.features["part"].failed, m.features["part"].action), (1, 0.0));
         assert!(suite.cases[0].write[1].content.contains(super::super::BUTTONS_SLOT));
+    }
+
+    #[test]
+    fn plans_score_on_valid_calls_the_right_query_and_names() {
+        use crate::assist::query::QueryInput;
+        use crate::assist::AssistContext;
+        let board = crate::demo::DemoBoardGenerator::new().board();
+        let ratsnest = crate::ratsnest::compute_ratsnest(&board);
+        let ctx = AssistContext { net_classes: crate::NetClass::defaults(), default_clearance_mm: 0.2, kicad_linked: false };
+        let cfg = crate::placement::DecouplingConfig::default();
+        let input = QueryInput { board: &board, ctx: &ctx, ratsnest: &ratsnest, drc: &[], decoupling: &cfg, blockers: None };
+        let r = board.footprints.keys().next().unwrap().clone();
+        let q = |id: &str, single, queries: &[&str], names: &[&str]| {
+            QuestionCase::new(Question { id: id.into(), question: "?".into(), single_intent: single, queries: s(queries), names: s(names), note: String::new() })
+        };
+        let qs = vec![q("a", true, &["part_info"], &[&r]), q("b", true, &["unrouted"], &[]), q("c", false, &["placement_score", "overlaps"], &[])];
+        let mut replies = BTreeMap::new();
+        // Right query, name in another case: full marks.
+        replies.insert("a".to_string(), Ok(format!(r#"{{"query":"part_info","names":["{}"]}}"#, r.to_lowercase())));
+        // A made-up part: the call is invalid, but the query type is right.
+        replies.insert("b".to_string(), Ok(r#"{"query":"unrouted","names":["ZZ999"]}"#.to_string()));
+        replies.insert("c".to_string(), Err("out of memory".into()));
+        let sc = score_questions(&input, &qs, &replies, 1);
+        assert_eq!((sc.cases, sc.single, sc.failed), (3, 2, 1));
+        assert!((sc.valid - 1.0 / 3.0).abs() < 1e-9, "{}", sc.valid);
+        assert!((sc.intent - 1.0).abs() < 1e-9, "{}", sc.intent);
+        assert_eq!(sc.coverage, 0.0);
+        // Planned: both types covered.
+        replies.insert("c".to_string(), Ok(r#"{"calls":[{"query":"placement_score","names":[]},{"query":"overlaps","names":[]}]}"#.to_string()));
+        let sc = score_questions(&input, &qs, &replies, 4);
+        assert_eq!(sc.coverage, 1.0);
+        assert!((sc.valid - 2.0 / 3.0).abs() < 1e-9);
     }
 }
