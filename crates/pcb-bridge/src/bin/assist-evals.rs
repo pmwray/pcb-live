@@ -323,7 +323,8 @@ fn draft_cases(board: &pcb_core::BoardSnapshot, dir: &Path) -> Res<Vec<eval::Dra
             sources_shown.len()
         );
         let names = draft::part_names(board, fp);
-        out.push(eval::DraftCase { spec, sentences, sources_shown, names, calls, schema });
+        let rails = draft::supply_names(board, fp);
+        out.push(eval::DraftCase { spec, sentences, sources_shown, names, supply: rails, calls, schema });
     }
     Ok(out)
 }

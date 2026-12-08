@@ -57,10 +57,10 @@ pub fn sentence_schema() -> Value {
 }
 
 /// The part's supply pins by pin name, with their pad numbers:
-/// `[("DVDD", ["10", "32", "51"]), ...]`. Pins with a supply pin name, or
-/// on a rail.
+/// `[("DVDD", ["10", "32", "51"]), ...]`. Pins with a supply pin name
+/// only: a signal pin on a net with a cap to ground (a filtered input,
+/// NRST) is not one, though that net may count as a rail.
 pub fn supply_pins(board: &BoardSnapshot, fp: &Footprint) -> Vec<(String, Vec<String>)> {
-    let rails = rail_nets(board);
     let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in &fp.pads {
         let name = pin_name(p);
@@ -68,7 +68,7 @@ pub fn supply_pins(board: &BoardSnapshot, fp: &Footprint) -> Vec<(String, Vec<St
         if name.is_empty() || ground || name.to_ascii_uppercase().contains("GND") {
             continue;
         }
-        if is_power_pin_function(name) || rails.contains(&p.net_id) {
+        if is_power_pin_function(name) {
             by.entry(name.to_string()).or_default().push(p.pad_number.clone());
         }
     }
@@ -76,13 +76,17 @@ pub fn supply_pins(board: &BoardSnapshot, fp: &Footprint) -> Vec<(String, Vec<St
 }
 
 /// The part's supply nets, by leaf name (after the last `/`): the rails
-/// its pads are on, ground left out.
+/// its pads are on that have a power name (`+3V3`, `VDD_CORE`) or meet a
+/// supply pin of the part, ground left out. A signal net with a cap to
+/// ground counts as a rail but is not one of these.
 pub fn supply_nets(board: &BoardSnapshot, fp: &Footprint) -> Vec<String> {
     let rails = rail_nets(board);
+    let supply_pin_nets: Vec<_> = fp.pads.iter().filter(|p| is_power_pin_function(pin_name(p))).map(|p| p.net_id).collect();
     let mut out: Vec<String> = fp
         .pads
         .iter()
         .filter(|p| rails.contains(&p.net_id))
+        .filter(|p| board.net_name(p.net_id).is_some_and(crate::model::is_power_net_name) || supply_pin_nets.contains(&p.net_id))
         .filter_map(|p| board.net_name(p.net_id))
         .filter(|n| !crate::model::is_ground_net_name(n))
         .map(|n| n.rsplit('/').next().unwrap_or(n).to_string())
@@ -351,16 +355,39 @@ pub fn part_names(board: &BoardSnapshot, fp: &Footprint) -> Vec<String> {
     out
 }
 
+/// What a cap or voltage rule may name as its rail: the part's supply pin
+/// names and supply nets ([`supply_pins`], [`supply_nets`]), nets in full
+/// and by leaf.
+pub fn supply_names(board: &BoardSnapshot, fp: &Footprint) -> Vec<String> {
+    let mut out: Vec<String> = supply_pins(board, fp).into_iter().map(|(n, _)| n).collect();
+    let nets = supply_nets(board, fp);
+    for p in &fp.pads {
+        if let Some(net) = board.net_name(p.net_id).filter(|_| p.net_id != 0) {
+            let leaf = net.rsplit('/').next().unwrap_or(net);
+            if nets.iter().any(|n| n == leaf) || is_power_pin_function(pin_name(p)) && !crate::model::is_ground_net_name(net) {
+                out.push(net.to_string());
+                out.push(leaf.to_string());
+            }
+        }
+    }
+    out.extend(nets);
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// One rule from the model's JSON, checked against its sentence and the
-/// part's names (`names` empty: any name). `None` when it lacks what its
-/// kind needs, names nothing on the part, or states a number the sentence
-/// doesn't. A capacitance decides the kind: under 1 µF a cap per pin,
+/// part's names (`names` empty: any name). A cap or voltage rule's rail
+/// must be one of `supply` ([`supply_names`]; empty: any of `names`); a
+/// strap may name any pin. `None` when it lacks what its kind needs,
+/// names nothing on the part, or states a number the sentence doesn't. A capacitance decides the kind: under 1 µF a cap per pin,
 /// else a bulk cap (unless the model said per pin); voltages make a rail
 /// voltage.
-fn rule_of(it: &Value, sentence: &str, names: &[String]) -> Option<PartRuleKind> {
+fn rule_of(it: &Value, sentence: &str, names: &[String], supply: &[String]) -> Option<PartRuleKind> {
     use crate::part_rules::glob_match;
     let on_part = |n: &str| !crate::model::is_ground_net_name(n) && (names.is_empty() || names.iter().any(|x| glob_match(n, x)));
-    let rail = text_of(it, "rail").filter(|r| on_part(r));
+    let on_supply = |n: &str| if supply.is_empty() { on_part(n) } else { !crate::model::is_ground_net_name(n) && supply.iter().any(|x| glob_match(n, x)) };
+    let rail = text_of(it, "rail").filter(|r| on_supply(r));
     let max_mm = num_of(it, "max_mm").filter(|m| *m > 0.0 && numbers_in(sentence).iter().any(|n| (n - m).abs() < 1e-9));
     let kind = text_of(it, "kind")?;
     let value = text_of(it, "value");
@@ -391,7 +418,7 @@ fn rule_of(it: &Value, sentence: &str, names: &[String]) -> Option<PartRuleKind>
                 "float" | "floating" => StrapLevel::Float,
                 _ => return None,
             };
-            let pad = text_of(it, "pin").filter(|p| on_part(p)).or(rail)?;
+            let pad = text_of(it, "pin").or(text_of(it, "rail")).filter(|p| on_part(p))?;
             let via = text_of(it, "via").filter(|v| numbers_in(v).iter().all(|n| numbers_in(sentence).iter().any(|m| (m - n).abs() < 1e-9)));
             Some(PartRuleKind::StrapPin { pad, level, via })
         }
@@ -414,10 +441,11 @@ fn rule_of(it: &Value, sentence: &str, names: &[String]) -> Option<PartRuleKind>
 }
 
 /// Read the model's rules for one sentence, each checked against the
-/// sentence and the part's names ([`part_names`]); quote and page come
+/// sentence, the part's names ([`part_names`]) and its supply names
+/// ([`supply_names`]); quote and page come
 /// from the sentence. At most [`SENTENCE_RULES_MAX`], no repeats. `None`
 /// when the reply isn't JSON.
-pub fn read_sentence(reply: &str, sentence: &Sentence, names: &[String]) -> Option<Vec<PartRule>> {
+pub fn read_sentence(reply: &str, sentence: &Sentence, names: &[String], supply: &[String]) -> Option<Vec<PartRule>> {
     let (start, end) = (reply.find('{')?, reply.rfind('}')?);
     let v: Value = serde_json::from_str(reply.get(start..=end)?).ok()?;
     let items: Vec<Value> = match v.get("rules") {
@@ -426,7 +454,7 @@ pub fn read_sentence(reply: &str, sentence: &Sentence, names: &[String]) -> Opti
         _ => return None,
     };
     let mut out: Vec<PartRule> = Vec::new();
-    for kind in items.iter().filter_map(|it| rule_of(it, &sentence.text, names)) {
+    for kind in items.iter().filter_map(|it| rule_of(it, &sentence.text, names, supply)) {
         if !out.iter().any(|r| r.kind == kind) && out.len() < SENTENCE_RULES_MAX {
             out.push(PartRule { kind, quote: sentence.text.clone(), page: sentence.page, confirmed: false });
         }
@@ -473,11 +501,11 @@ mod tests {
             {"kind": "caps_per_pin", "rail": "DVDD", "count": 1, "value": "100nF", "max_mm": 2},
             {"kind": "caps_per_pin", "rail": "DVDD", "count": 1, "value": "100nF"}
         ]}"#;
-        let r = read_sentence(reply, &s, &names).unwrap();
+        let r = read_sentence(reply, &s, &names, &[]).unwrap();
         assert_eq!(r.len(), 1, "{r:?}");
         assert_eq!(r[0].kind, PartRuleKind::CapsPerRailPin { rail_glob: "DVDD".into(), min_count: 1, value: Some("100nF".into()), max_mm: None });
         assert_eq!((r[0].page, r[0].confirmed, r[0].quote.as_str()), (401, false, s.text.as_str()));
-        let read = |reply: &str, text: &str| read_sentence(reply, &sentence(1, text), &names).unwrap().into_iter().map(|r| r.kind).collect::<Vec<_>>();
+        let read = |reply: &str, text: &str| read_sentence(reply, &sentence(1, text), &names, &[]).unwrap().into_iter().map(|r| r.kind).collect::<Vec<_>>();
         // The unit slipped: the sentence's 4.7 µF.
         assert_eq!(
             read(r#"{"rules":[{"kind":"caps_per_pin","rail":"DVDD","value":"4.7nF"}]}"#, "The far DVDD pin should be decoupled with a 4.7μF capacitor."),
@@ -506,9 +534,9 @@ mod tests {
             vec![PartRuleKind::CapsPerRailPin { rail_glob: "DVDD".into(), min_count: 1, value: None, max_mm: None }]
         );
         assert!(read(r#"{"rules":[{"kind":"strap_pin","pin":"RUN"}]}"#, usb).is_empty());
-        assert_eq!(read_sentence("no json", &s, &names), None);
+        assert_eq!(read_sentence("no json", &s, &names, &[]), None);
         let mut all = Vec::new();
-        let first = read_sentence(reply, &s, &names).unwrap();
+        let first = read_sentence(reply, &s, &names, &[]).unwrap();
         assert_eq!(merge(&mut all, first.clone()), 1);
         assert_eq!(merge(&mut all, first), 0);
     }
@@ -546,7 +574,75 @@ mod tests {
         let u = &sentence_messages("STM32F030", &[], &nets, &s)[1].content;
         assert!(u.contains("supply nets: +3V3, +3V3_VDDA") && u.contains("on +3V3_VDDA should") && u.contains("by the supply net names"), "{u}");
         let names: Vec<String> = vec!["+3V3_VDDA".into()];
-        let r = read_sentence(r#"{"rules":[{"kind":"caps_per_pin","rail":"+3V3_VDDA","value":"10nF"}]}"#, &s, &names).unwrap();
+        let r = read_sentence(r#"{"rules":[{"kind":"caps_per_pin","rail":"+3V3_VDDA","value":"10nF"}]}"#, &s, &names, &[]).unwrap();
         assert_eq!(r[0].quote, s.text, "the quote is the datasheet's own sentence");
+    }
+
+    /// An LQFP48 STM32F030 named from its pinout, pads otherwise unnamed:
+    /// VDD on +3V3, VDDA on +3V3A, and PA7 on a signal net with a cap to
+    /// ground (which makes that net a rail).
+    fn stm32() -> (BoardSnapshot, Footprint) {
+        use crate::model::{LayerId, Pad, PadShape};
+        let mut b = BoardSnapshot::default();
+        for (id, n) in [(1, "GND"), (2, "+3V3"), (3, "+3V3A"), (4, "Net-(U1-PA7)")] {
+            b.nets.insert(id, n.into());
+        }
+        let pad = |r: &str, n: &str, net: u32, name: &str| Pad {
+            id: 0,
+            footprint_ref: r.into(),
+            pad_number: n.into(),
+            net_id: net,
+            local_position: [0.0, 0.0],
+            local_rotation_deg: 0.0,
+            position: [0.0, 0.0],
+            size_mm: [0.3, 1.0],
+            rotation_deg: 0.0,
+            shape: PadShape::Rect,
+            layers: vec![LayerId::FCu],
+            pin_function: name.into(),
+        };
+        let part = |r: &str, pads: Vec<Pad>| Footprint {
+            reference: r.into(),
+            kicad_uuid: None,
+            value: String::new(),
+            position: [0.0, 0.0],
+            rotation_deg: 0.0,
+            layer: LayerId::FCu,
+            pads,
+            graphics: vec![],
+            locked: false,
+            group: None,
+        };
+        let nets = [(1, 2), (24, 2), (48, 2), (9, 3), (8, 1), (23, 1), (47, 1), (17, 4)];
+        let board_pads: Vec<Pad> = (1..=48).map(|n| pad("U1", &n.to_string(), nets.iter().find(|x| x.0 == n).map_or(0, |x| x.1), "")).collect();
+        b.footprints.insert("U1".into(), part("U1", board_pads));
+        b.footprints.insert("C1".into(), part("C1", vec![pad("C1", "1", 4, ""), pad("C1", "2", 1, "")]));
+        b.footprints.insert("C2".into(), part("C2", vec![pad("C2", "1", 3, ""), pad("C2", "2", 1, "")]));
+        let names: BTreeMap<String, String> = [("1", "VDD"), ("24", "VDD"), ("48", "VDD"), ("9", "VDDA"), ("8", "VSSA"), ("23", "VSS"), ("47", "VSS"), ("17", "PA7")]
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        let pins = crate::part_rules::PinMap { from: String::new(), names };
+        let fp = crate::part_rules::with_pin_names(&b.footprints["U1"], Some(&pins)).into_owned();
+        (b, fp)
+    }
+
+    #[test]
+    fn only_supply_pins_are_offered_and_a_cap_rule_needs_one() {
+        let (b, fp) = stm32();
+        assert!(rail_nets(&b).contains(&4), "PA7's capped net counts as a rail");
+        let supply: Vec<String> = supply_pins(&b, &fp).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(supply, vec!["VDD", "VDDA"]);
+        assert_eq!(supply_nets(&b, &fp), vec!["+3V3", "+3V3A"]);
+        let rails = supply_names(&b, &fp);
+        assert!(rails.contains(&"VDDA".to_string()) && rails.contains(&"+3V3".to_string()) && !rails.iter().any(|r| r.contains("PA7")), "{rails:?}");
+        // A cap per PA7 pin is dropped; VDD's is kept; a strap may name PA7.
+        let names = part_names(&b, &fp);
+        let s = sentence(42, "Each power supply pair (VDD /VSS , VDDA /VSSA etc.) must be decoupled with filtering ceramic capacitors as shown above.");
+        let reply = r#"{"rules":[{"kind":"caps_per_pin","rail":"PA7"},{"kind":"caps_per_pin","rail":"VDD"}]}"#;
+        let kinds: Vec<PartRuleKind> = read_sentence(reply, &s, &names, &rails).unwrap().into_iter().map(|r| r.kind).collect();
+        assert_eq!(kinds, vec![PartRuleKind::CapsPerRailPin { rail_glob: "VDD".into(), min_count: 1, value: None, max_mm: None }]);
+        let strap = read_sentence(r#"{"rules":[{"kind":"strap_pin","pin":"PA7","level":"low"}]}"#, &sentence(1, "PA7 must be pulled low."), &names, &rails).unwrap();
+        assert_eq!(strap.len(), 1);
     }
 }

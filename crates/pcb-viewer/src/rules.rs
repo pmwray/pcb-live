@@ -562,10 +562,11 @@ impl ViewerState {
                 self.ranked(Vec::new(), format!("keywords only (the embedding model failed: {message})"));
             }
             (ModelResponse::Decision { request_id, json, .. }, DraftStage::Drafting(id)) if *request_id == id => {
-                let names = self.draft_part().map(|fp| draft::part_names(&self.history.head().board, &fp)).unwrap_or_default();
+                let board = &self.history.head().board;
+                let (names, supply) = self.draft_part().map(|fp| (draft::part_names(board, &fp), draft::supply_names(board, &fp))).unwrap_or_default();
                 if let Some(d) = self.tables.draft.as_mut() {
                     // An unreadable reply drafts nothing from that sentence.
-                    let rules = draft::read_sentence(json, &d.sentences[d.next], &names).unwrap_or_default();
+                    let rules = draft::read_sentence(json, &d.sentences[d.next], &names, &supply).unwrap_or_default();
                     draft::merge(&mut d.drafted, rules);
                     d.next += 1;
                 }

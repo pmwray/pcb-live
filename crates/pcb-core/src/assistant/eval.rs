@@ -169,6 +169,10 @@ pub struct DraftCase {
     /// What a drafted rule may name on the part (`draft::part_names`).
     #[serde(default)]
     pub names: Vec<String>,
+    /// What a cap or voltage rule may name as its rail
+    /// (`draft::supply_names`; empty: any of `names`).
+    #[serde(default)]
+    pub supply: Vec<String>,
     pub calls: Vec<Vec<super::ChatMessage>>,
     pub schema: serde_json::Value,
 }
@@ -187,7 +191,7 @@ impl DraftCase {
         for s in &self.sentences {
             if let Some(Ok(text)) = replies.get(&self.call_id(s.n)) {
                 any = true;
-                super::draft::merge(&mut rules, super::draft::read_sentence(text, s, &self.names).unwrap_or_default());
+                super::draft::merge(&mut rules, super::draft::read_sentence(text, s, &self.names, &self.supply).unwrap_or_default());
             }
         }
         any.then_some(rules)
@@ -875,7 +879,7 @@ mod tests {
             ],
             note: String::new(),
         };
-        let case = DraftCase { spec, sentences, sources_shown: vec![true, true], names: vec![], calls: vec![], schema: serde_json::json!({}) };
+        let case = DraftCase { spec, sentences, sources_shown: vec![true, true], names: vec![], supply: vec![], calls: vec![], schema: serde_json::json!({}) };
         let mut replies = BTreeMap::new();
         // The model put ADC_AVDD's rule on the DVDD sentence: the wrong page.
         replies.insert(
