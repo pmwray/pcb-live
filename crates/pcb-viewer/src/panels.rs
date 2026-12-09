@@ -126,19 +126,27 @@ fn badge(ui: &mut Ui, text: &str, color: Color32) {
 }
 
 // ---------------------------------------------------------------------------
-// Router & Inspector
+// Router
 
-pub fn router_and_inspector(ui: &mut Ui, st: &mut ViewerState) {
-    // Explain answers can run long: the panel scrolls.
+pub fn router(ui: &mut Ui, st: &mut ViewerState) {
     egui::ScrollArea::vertical()
-        .id_salt("router-inspector")
+        .id_salt("router")
         .auto_shrink([false, false])
-        .show(ui, |ui| router_and_inspector_body(ui, st));
+        .show(ui, |ui| router_body(ui, st));
 }
 
-fn router_and_inspector_body(ui: &mut Ui, st: &mut ViewerState) {
+// Inspector
+
+pub fn inspector_panel(ui: &mut Ui, st: &mut ViewerState) {
+    // Explain answers can run long: the panel scrolls.
+    egui::ScrollArea::vertical()
+        .id_salt("inspector")
+        .auto_shrink([false, false])
+        .show(ui, |ui| inspector(ui, st));
+}
+
+fn router_body(ui: &mut Ui, st: &mut ViewerState) {
     let time = ui.input(|i| i.time);
-    ui.heading("Router");
     let embedded = st.mode == SourceMode::Embedded;
     ui.horizontal_wrapped(|ui| {
         if ui.button("▶ Start Route").on_hover_text("Route every unfinished net of the latest board").clicked() {
@@ -274,10 +282,6 @@ fn router_and_inspector_body(ui: &mut Ui, st: &mut ViewerState) {
     egui::CollapsingHeader::new("Net classes")
         .default_open(false)
         .show(ui, |ui| net_classes(ui, &mut st.router.net_classes));
-
-    ui.separator();
-    ui.heading("Inspector");
-    inspector(ui, st);
 }
 
 fn kv(ui: &mut Ui, k: &str, v: impl Into<String>) {
@@ -821,7 +825,7 @@ fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f6
         if answer.by == "templates" && answer.job.is_none() && st.assistant.can_load() && !st.assistant.asking {
             let name = st.assistant.info().name;
             if ui.small_button(format!("Write with {name}")).on_hover_text(format!("Load {} and have it write this answer", st.assistant.info().describe())).clicked() {
-                st.write_with_model();
+                st.write_with_model(&target);
             }
         }
         if stale {
@@ -829,10 +833,10 @@ fn explain_ui(ui: &mut Ui, st: &mut ViewerState, target: ExplainTarget, time: f6
                 .on_hover_text("The board has changed since this was written");
         }
         if ui.small_button("×").on_hover_text("Close the answer").clicked() {
-            st.close_answer();
+            st.close_answer(&target);
         }
     });
-    if st.answer.is_none() {
+    if st.answer_for(&target).is_none() {
         return;
     }
     download_prompt(ui, st, &target);

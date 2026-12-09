@@ -17,6 +17,9 @@ use pcb_core::{BoardEvent, DrcMarker, EventSource, Footprint, ItemId, NetId, Spa
 use crate::jobs::RouteJob;
 use crate::state::{footprint_box, Focus, Pose, Selection, SourceMode, ViewerState};
 
+/// Answers kept at once: the oldest goes when another target is explained.
+const ANSWERS_MAX: usize = 8;
+
 /// What an Explain button was pressed on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExplainTarget {
@@ -167,13 +170,13 @@ impl ViewerState {
         }
     }
 
-    /// Explain `target` (14.5–14.7), replacing any earlier answer. The
+    /// Explain `target` (14.5–14.7), replacing its earlier answer; the
+    /// answers for other targets stay (at most `ANSWERS_MAX`). The
     /// template answer shows at once; with the model loaded, the model's
     /// text replaces it as it streams in. Code picks the buttons either way:
     /// the default model chose worse than the templates' rules (14.1).
     pub fn explain(&mut self, target: ExplainTarget) {
-        self.preview = None;
-        self.cancel_answer_job();
+        self.drop_answer(&target);
         let f = self.facts(&target);
         let seq = self.history.latest_seq();
         let mut answer = Answer { target: target.clone(), seq, text: f.text.clone(), actions: chosen(&f.menu, &f.ids), by: "templates".into(), job: None };
@@ -194,13 +197,17 @@ impl ViewerState {
             self.assistant.asking = true;
             self.assistant.pending = Some(target);
         }
-        self.answer = Some(answer);
+        self.answers.push(answer);
+        if self.answers.len() > ANSWERS_MAX {
+            let oldest = self.answers[0].target.clone();
+            self.drop_answer(&oldest);
+        }
     }
 
     /// **Write with …** on a template answer: load the chosen model, and
     /// have it write this answer when it's ready.
-    pub fn write_with_model(&mut self) {
-        let Some(target) = self.answer.as_ref().map(|a| a.target.clone()) else { return };
+    pub fn write_with_model(&mut self, target: &ExplainTarget) {
+        let target = target.clone();
         self.assistant.pending = Some(target.clone());
         if self.assistant.ready() {
             self.explain(target);
@@ -209,17 +216,21 @@ impl ViewerState {
         }
     }
 
-    /// Stop the model working on the showing answer.
-    fn cancel_answer_job(&mut self) {
-        if let Some(job) = self.answer.as_mut().and_then(|a| a.job.take()) {
+    /// Take away `target`'s answer: stop the model working on it, and drop
+    /// a preview of one of its buttons.
+    fn drop_answer(&mut self, target: &ExplainTarget) {
+        let Some(i) = self.answers.iter().position(|a| a.target == *target) else { return };
+        let a = self.answers.remove(i);
+        if let Some(job) = a.job {
             self.assistant.send(ModelRequest::Cancel { request_id: job.request_id });
+        }
+        if self.preview.as_ref().is_some_and(|p| a.actions.iter().any(|x| x.id == p.action.id)) {
+            self.preview = None;
         }
     }
 
-    pub fn close_answer(&mut self) {
-        self.cancel_answer_job();
-        self.answer = None;
-        self.preview = None;
+    pub fn close_answer(&mut self, target: &ExplainTarget) {
+        self.drop_answer(target);
     }
 
     /// Model responses: the load, the device test and the showing answer.
@@ -229,10 +240,15 @@ impl ViewerState {
                 if self.assistant.test.is_some() {
                     self.assistant.run_test(time);
                 }
-                // The Explain that waited, or else a template answer
-                // showing: the model writes it now.
-                let templated = self.answer.as_ref().filter(|a| a.job.is_none() && a.by == "templates").map(|a| a.target.clone());
-                if let Some(t) = self.assistant.pending.take().or(templated) {
+                // The Explain that waited, and the template answers
+                // showing: the model writes them now.
+                let mut targets: Vec<ExplainTarget> = self.assistant.pending.take().into_iter().collect();
+                for a in self.answers.iter().filter(|a| a.job.is_none() && a.by == "templates") {
+                    if !targets.contains(&a.target) {
+                        targets.push(a.target.clone());
+                    }
+                }
+                for t in targets {
                     self.explain(t);
                 }
                 self.run_pending_ask();
@@ -254,9 +270,13 @@ impl ViewerState {
     }
 
     fn on_answer_response(&mut self, r: ModelResponse) {
-        let Some(a) = self.answer.as_mut() else { return };
+        let id = match &r {
+            ModelResponse::Token { request_id, .. } | ModelResponse::Done { request_id } => *request_id,
+            ModelResponse::Error { request_id: Some(request_id), .. } => *request_id,
+            _ => return,
+        };
+        let Some(a) = self.answers.iter_mut().find(|a| a.job.as_ref().is_some_and(|j| j.request_id == id)) else { return };
         let Some(job) = a.job.as_mut() else { return };
-        let id = job.request_id;
         match r {
             ModelResponse::Token { request_id, text } if request_id == id => a.text.push_str(&text),
             ModelResponse::Done { request_id } if request_id == id => {
@@ -276,9 +296,9 @@ impl ViewerState {
         }
     }
 
-    /// The answer for `target`, if it is the one showing.
+    /// The answer for `target`, if it has one.
     pub fn answer_for(&self, target: &ExplainTarget) -> Option<&Answer> {
-        self.answer.as_ref().filter(|a| a.target == *target)
+        self.answers.iter().find(|a| a.target == *target)
     }
 
     pub fn answer_out_of_date(&self, a: &Answer) -> bool {
@@ -468,14 +488,14 @@ pub(crate) mod tests {
             detail: None,
         };
         st.explain(ExplainTarget::Drc(marker));
-        let a = st.answer.clone().unwrap();
+        let a = st.answers.last().cloned().unwrap();
         assert!(!a.text.is_empty() && !a.actions.is_empty());
         for act in &a.actions {
             st.run_action(1.0, act);
         }
         let r = b.footprints.keys().next().unwrap().clone();
         st.explain(ExplainTarget::Part(r.clone()));
-        let a = st.answer.clone().unwrap();
+        let a = st.answers.last().cloned().unwrap();
         assert_eq!(a.by, "templates");
         assert!(a.actions.iter().any(|x| x.id == format!("select:{r}")));
         let select = a.actions.iter().find(|x| x.id == format!("select:{r}")).unwrap().clone();
@@ -551,7 +571,7 @@ pub(crate) mod tests {
         let r = st.history.head().board.footprints.keys().next().unwrap().clone();
         st.explain(ExplainTarget::Part(r.clone()));
         // Templates meanwhile, and the prompt is up.
-        assert_eq!(st.answer.as_ref().unwrap().by, "templates");
+        assert_eq!(st.answers.last().unwrap().by, "templates");
         assert!(st.assistant.asking);
         st.assistant.load();
         assert!(matches!(script.borrow().sent.last(), Some(ModelRequest::Load { .. })));
@@ -563,7 +583,7 @@ pub(crate) mod tests {
         st.pump_assistant(2.0);
         assert!(st.assistant.ready());
         // The pending Explain ran again, now through the model.
-        let a = st.answer.clone().unwrap();
+        let a = st.answers.last().cloned().unwrap();
         assert_eq!(a.by, st.assistant.info().name);
         assert!(a.job.is_some());
         assert!(matches!(script.borrow().sent.last(), Some(ModelRequest::Write { .. })));
@@ -580,7 +600,7 @@ pub(crate) mod tests {
         let template = st.facts(&ExplainTarget::Part(r.clone()));
         st.explain(ExplainTarget::Part(r.clone()));
         // The template's buttons show at once; the model only writes.
-        let a = st.answer.clone().unwrap();
+        let a = st.answers.last().cloned().unwrap();
         assert_eq!(a.actions.iter().map(|x| x.id.clone()).collect::<Vec<_>>(), template.ids);
         assert!(a.text.is_empty());
         let write = last_id(&script);
@@ -594,13 +614,14 @@ pub(crate) mod tests {
         reply(&script, ModelResponse::Token { request_id: 999, text: "nope".into() });
         reply(&script, ModelResponse::Done { request_id: write });
         st.pump_assistant(2.0);
-        let a = st.answer.clone().unwrap();
+        let a = st.answers.last().cloned().unwrap();
         assert_eq!(a.text, format!("{r} looks fine."));
         assert!(a.job.is_none());
         // A new Explain cancels nothing now, but replaces the answer.
-        st.explain(ExplainTarget::Part(r));
+        st.explain(ExplainTarget::Part(r.clone()));
+        assert_eq!(st.answers.len(), 1);
         let id = last_id(&script);
-        st.close_answer();
+        st.close_answer(&ExplainTarget::Part(r));
         assert!(matches!(script.borrow().sent.last(), Some(ModelRequest::Cancel { request_id }) if *request_id == id));
     }
 
@@ -617,7 +638,7 @@ pub(crate) mod tests {
         let id = last_id(&script);
         reply(&script, ModelResponse::Error { request_id: Some(id), message: "out of memory".into() });
         st.pump_assistant(1.0);
-        let a = st.answer.clone().unwrap();
+        let a = st.answers.last().cloned().unwrap();
         assert_eq!(a.text, template.text);
         assert!(a.by.starts_with("templates (the model failed"));
         assert_eq!(a.actions.len(), template.ids.len());
@@ -634,7 +655,7 @@ pub(crate) mod tests {
         assert!(matches!(st.assistant.state, crate::assistant::ModelState::Unavailable(_)));
         assert!(st.assistant.pending.is_none());
         st.explain(ExplainTarget::Part(r));
-        assert_eq!(st.answer.as_ref().unwrap().by, "templates");
+        assert_eq!(st.answers.last().unwrap().by, "templates");
         assert!(!st.assistant.asking);
 
         let (mut st, script) = with_fake_model();
@@ -669,10 +690,10 @@ pub(crate) mod tests {
         let r = st.history.head().board.footprints.keys().next().unwrap().clone();
         st.explain(ExplainTarget::Part(r.clone()));
         // The loaded model isn't the chosen one: templates, and the offer is up.
-        assert_eq!(st.answer.as_ref().unwrap().by, "templates");
+        assert_eq!(st.answers.last().unwrap().by, "templates");
         assert!(st.assistant.asking);
         load(&mut st, &script, 1.0);
-        let a = st.answer.as_ref().unwrap();
+        let a = st.answers.last().unwrap();
         assert_eq!(a.by, other.name);
         assert!(a.job.is_some());
     }
@@ -683,11 +704,11 @@ pub(crate) mod tests {
         st.assistant.load();
         let r = st.history.head().board.footprints.keys().next().unwrap().clone();
         st.explain(ExplainTarget::Part(r));
-        assert_eq!(st.answer.as_ref().unwrap().by, "templates");
+        assert_eq!(st.answers.last().unwrap().by, "templates");
         let model_id = st.assistant.model_id.clone();
         reply(&script, ModelResponse::Loaded { model_id, load_ms: 10.0 });
         st.pump_assistant(1.0);
-        assert!(st.answer.as_ref().unwrap().job.is_some());
+        assert!(st.answers.last().unwrap().job.is_some());
         assert!(matches!(script.borrow().sent.last(), Some(ModelRequest::Write { .. })));
     }
 
@@ -697,14 +718,42 @@ pub(crate) mod tests {
         let r = st.history.head().board.footprints.keys().next().unwrap().clone();
         st.explain(ExplainTarget::Part(r.clone()));
         st.assistant.not_now();
-        st.explain(ExplainTarget::Part(r));
+        st.explain(ExplainTarget::Part(r.clone()));
         assert!(!st.assistant.asking, "Not now holds for Explain");
         assert!(st.assistant.can_load());
-        st.write_with_model();
+        st.write_with_model(&ExplainTarget::Part(r));
         assert!(st.assistant.loading());
         let model_id = st.assistant.model_id.clone();
         reply(&script, ModelResponse::Loaded { model_id, load_ms: 10.0 });
         st.pump_assistant(1.0);
-        assert!(st.answer.as_ref().unwrap().job.is_some());
+        assert!(st.answers.last().unwrap().job.is_some());
+    }
+
+    #[test]
+    fn explaining_one_target_keeps_the_others_answer() {
+        let (mut st, script) = with_fake_model();
+        load(&mut st, &script, 0.0);
+        let b = st.history.head().board.clone();
+        let mut refs = b.footprints.keys().cloned();
+        let (r1, r2) = (refs.next().unwrap(), refs.next().unwrap());
+        let (t1, t2) = (ExplainTarget::Part(r1), ExplainTarget::Part(r2));
+        st.explain(t1.clone());
+        let id1 = last_id(&script);
+        st.explain(t2.clone());
+        let id2 = last_id(&script);
+        // Both answers stream in, each into its own.
+        reply(&script, ModelResponse::Token { request_id: id2, text: "Two.".into() });
+        reply(&script, ModelResponse::Token { request_id: id1, text: "One.".into() });
+        reply(&script, ModelResponse::Done { request_id: id1 });
+        reply(&script, ModelResponse::Done { request_id: id2 });
+        st.pump_assistant(1.0);
+        assert_eq!(st.answer_for(&t1).unwrap().text, "One.");
+        assert_eq!(st.answer_for(&t2).unwrap().text, "Two.");
+        // Explain again and close touch only their own.
+        st.explain(t1.clone());
+        assert_eq!(st.answer_for(&t2).unwrap().text, "Two.");
+        st.close_answer(&t1);
+        assert!(st.answer_for(&t1).is_none());
+        assert_eq!(st.answers.len(), 1);
     }
 }

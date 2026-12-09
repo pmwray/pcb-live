@@ -11,14 +11,17 @@ use crate::{canvas, panels};
 
 /// Change the suffix whenever `PanelId` gains a panel: a layout saved before
 /// would never show it (0.1.0 saved layouts without the Assistant).
-const DOCK_KEY: &str = "dock_layout_v2";
+/// (v3: Router and Inspector became two panels in 0.2.6.)
+const DOCK_KEY: &str = "dock_layout_v3";
 const VIEWER_KEY: &str = "viewer";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PanelId {
     Canvas,
     LayersNets,
-    RouterInspector,
+    Router,
+    /// The selection, its Explain answers and part rules.
+    Inspector,
     Timeline,
     /// Routed lengths and length groups (SPEC 12.4).
     Lengths,
@@ -27,10 +30,11 @@ pub enum PanelId {
 }
 
 impl PanelId {
-    const ALL: [PanelId; 6] = [
+    const ALL: [PanelId; 7] = [
         PanelId::Canvas,
         PanelId::LayersNets,
-        PanelId::RouterInspector,
+        PanelId::Inspector,
+        PanelId::Router,
         PanelId::Timeline,
         PanelId::Lengths,
         PanelId::Assistant,
@@ -40,7 +44,8 @@ impl PanelId {
         match self {
             PanelId::Canvas => "Board",
             PanelId::LayersNets => "Layers & Nets",
-            PanelId::RouterInspector => "Router & Inspector",
+            PanelId::Router => "Router",
+            PanelId::Inspector => "Inspector",
             PanelId::Timeline => "Timeline & Agent Log",
             PanelId::Lengths => "Lengths",
             PanelId::Assistant => "Assistant",
@@ -58,7 +63,7 @@ fn default_layout() -> Layout<PanelId> {
         axis: SplitAxis::Horizontal,
         size: SplitSize::FixedSecond(300.0),
         first: tabs(PanelId::Canvas),
-        second: tabs(PanelId::RouterInspector),
+        second: Box::new(Node::Tabs { panels: vec![PanelId::Inspector, PanelId::Router], active: 0 }),
     };
     let upper = Node::Split {
         axis: SplitAxis::Horizontal,
@@ -151,7 +156,7 @@ impl PcbLiveApp {
                         let anchor = if p == PanelId::Canvas { None } else { Some(PanelId::Canvas) };
                         let placement = match p {
                             PanelId::LayersNets => Placement::Split(Zone::Left),
-                            PanelId::RouterInspector => Placement::Split(Zone::Right),
+                            PanelId::Router | PanelId::Inspector => Placement::Split(Zone::Right),
                             PanelId::Timeline | PanelId::Lengths | PanelId::Assistant => Placement::Split(Zone::Bottom),
                             PanelId::Canvas => Placement::Split(Zone::Center),
                         };
@@ -217,7 +222,8 @@ impl eframe::App for PcbLiveApp {
                 |ui: &mut egui::Ui, p: &PanelId| match p {
                     PanelId::Canvas => canvas::show(ui, view),
                     PanelId::LayersNets => panels::layers_and_nets(ui, view),
-                    PanelId::RouterInspector => panels::router_and_inspector(ui, view),
+                    PanelId::Router => panels::router(ui, view),
+                    PanelId::Inspector => panels::inspector_panel(ui, view),
                     PanelId::Timeline => panels::timeline_and_log(ui, view),
                     PanelId::Lengths => panels::lengths(ui, view),
                     PanelId::Assistant => panels::assistant(ui, view),

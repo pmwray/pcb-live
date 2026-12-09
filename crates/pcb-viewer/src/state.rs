@@ -549,8 +549,8 @@ pub struct ViewerState {
     pub lengths_filter: String,
     /// The measure tool, while on (SPEC 12.9).
     pub measure: Option<crate::finish::Measure>,
-    /// The Explain answer showing in the Inspector (SPEC 14.2).
-    pub answer: Option<crate::assist::Answer>,
+    /// The Explain answers in the Inspector, one per target (SPEC 14.2).
+    pub answers: Vec<crate::assist::Answer>,
     /// Ask the board (14.8).
     pub ask: crate::ask::Ask,
     /// Part requirement tables and datasheet drafts (SPEC 14.8a).
@@ -677,7 +677,7 @@ impl ViewerState {
             length_groups: p.length_groups.unwrap_or_default(),
             lengths_filter: String::new(),
             measure: None,
-            answer: None,
+            answers: Vec::new(),
             ask: crate::ask::Ask::new(p.ask_history.clone().unwrap_or_default()),
             tables: crate::rules::PartTables::new(p.part_rules.clone().unwrap_or_default(), crate::rules::link(ctx.clone())),
             preview: None,
