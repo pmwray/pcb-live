@@ -714,7 +714,17 @@ Build in four waves (14.11), each with its own acceptance gate.
   - The desktop viewer has no model link: every `Load` answers `Unavailable`, so Explain answers from templates there.
 - **Decisions are always constrained.** `Decide` uses WebLLM's JSON-schema output (`decide_schema`: `{"ids": [...]}`, each from `choices`, at most `max`), and code checks the reply again (`read_decision`): unknown and repeated IDs are dropped. An unreadable or empty decision falls back to the template's buttons. If the engine's grammar fails (WebLLM 0.2 sometimes rejects the model's own tokens, and its plain JSON mode then fails too), the decision is asked for again with no format; code still checks it the same way, so a button can't be made up. The eval suite counts these as `unconstrained`. A choice's probability is returned when the engine gives one.
 - **An Explain with the model loaded** shows the template's buttons at once and sends `Write` with them; the answer streams in under the button. Code picks the buttons, not the model: on the eval suite the default model chose them worse than the templates' rules (DRC 0.51 against 1.00, airwires 0.60 against 1.00; it nearly always picked a select and a highlight, even where refilling the zones was the fix). `Decide` stays for asking the board (14.8), and the eval page's `--decide-model` measures whether a model has earned the choice. If the model fails, the template answer comes back, noting why. A new Explain, or closing the answer, cancels the request.
-- **The model list.** A short list in settings: a 1–1.5B model (about 1 GB), the default, plus 3–4B models (Qwen or Phi class, 4-bit, about 2 GB) for desktop GPUs. The default was a 3–4B model until the eval suite ran: Qwen 2.5 3B gave gibberish on a GPU with a 256 MB storage-buffer limit, while the 1.5B named the board's parts and nets well and invented almost none. Only one model is loaded at a time, and the choice is remembered. The list is `pcb_core::assistant::MODELS`: Qwen 2.5 1.5B (the default), Qwen 2.5 3B and Phi 3.5 mini, as WebLLM's prebuilt `q4f16_1` builds.
+- **The model list.** A short list in settings: a 1–1.5B model (about 1 GB), the default, plus larger 4-bit models for desktop GPUs. The default was a 3–4B model until the eval suite ran: Qwen 2.5 3B gave gibberish on a GPU with a 256 MB storage-buffer limit, while the 1.5B named the board's parts and nets well and invented almost none; the 3B has since left the list. Only one model is loaded at a time, and the choice is remembered (a remembered model no longer on the list falls back to the default). The list is `pcb_core::assistant::MODELS`, as WebLLM's prebuilt builds:
+
+  | Model | WebLLM build | Download | GPU memory (WebLLM) |
+  |---|---|---|---|
+  | Qwen 2.5 1.5B (default) | `q4f16_1` | about 1 GB | 1.6 GB |
+  | Phi 3.5 mini (3.8B) | `q4f16_1` | about 2.2 GB | |
+  | Gemma 4 E2B | `q4f32_1` | about 2.8 GB | 3.9 GB |
+  | DeepSeek R1 Distill (Llama 8B) | `q4f32_1` | about 4.5 GB | 6.1 GB |
+  | Qwen 3.5 9B | `q4f32_1` | about 5.1 GB | 7.5 GB |
+
+  - **Reasoning models.** DeepSeek R1 and Qwen 3.5 think in a `<think>` block before answering. The shim (and the eval page) runs them with WebLLM's `enable_thinking: false`, which fills in an empty block, so the token budgets go to the answer; a `<think>` block that still comes through is left out of decisions and of streamed text.
   - Each entry shows its size and its eval-suite score per feature (14.10). The scores ship as `assistant-evals.json`.
   - **Test on this device** loads the selected model and times its load and its answer speed on a fixed request.
   - Every answer notes which model wrote it.

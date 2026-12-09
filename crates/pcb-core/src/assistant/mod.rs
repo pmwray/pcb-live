@@ -29,9 +29,12 @@ pub struct ModelInfo {
     pub note: &'static str,
 }
 
-/// The model list, default first. The 1.5B is the default: the 3B gave
-/// gibberish on a GPU with a 256 MB storage-buffer limit, and the 1.5B
-/// matched the templates on the eval suite (14.10).
+/// The model list, default first, then by size. The 1.5B is the default:
+/// Qwen 2.5 3B gave gibberish on a GPU with a 256 MB storage-buffer limit,
+/// and the 1.5B matched the templates on the eval suite (14.10). The
+/// larger ones are WebLLM's `q4f32_1` builds, which need no `shader-f16`;
+/// DeepSeek R1 and Qwen 3.5 reason first, and the shim runs them with
+/// thinking off.
 pub const MODELS: &[ModelInfo] = &[
     ModelInfo {
         id: "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
@@ -41,18 +44,32 @@ pub const MODELS: &[ModelInfo] = &[
         note: "The default: runs on most GPUs, tablets included",
     },
     ModelInfo {
-        id: "Qwen2.5-3B-Instruct-q4f16_1-MLC",
-        name: "Qwen 2.5 3B",
-        size_mb: 2000,
-        small: false,
-        note: "Better answers on a desktop GPU; gives gibberish on some",
-    },
-    ModelInfo {
         id: "Phi-3.5-mini-instruct-q4f16_1-MLC",
         name: "Phi 3.5 mini (3.8B)",
         size_mb: 2200,
         small: false,
-        note: "An alternative of the 3B's class",
+        note: "A 3–4B model for desktop GPUs",
+    },
+    ModelInfo {
+        id: "gemma-4-E2B-it-q4f32_1-MLC",
+        name: "Gemma 4 E2B",
+        size_mb: 2800,
+        small: false,
+        note: "A desktop GPU with about 4 GB free",
+    },
+    ModelInfo {
+        id: "DeepSeek-R1-Distill-Llama-8B-q4f32_1-MLC",
+        name: "DeepSeek R1 Distill (Llama 8B)",
+        size_mb: 4500,
+        small: false,
+        note: "A reasoning model, run with thinking off; a desktop GPU with about 6 GB free",
+    },
+    ModelInfo {
+        id: "Qwen3.5-9B-q4f32_1-MLC",
+        name: "Qwen 3.5 9B",
+        size_mb: 5100,
+        small: false,
+        note: "The largest, run with thinking off; a desktop GPU with about 8 GB free",
     },
 ];
 
@@ -65,7 +82,7 @@ pub fn model(id: &str) -> Option<&'static ModelInfo> {
 }
 
 impl ModelInfo {
-    /// "Qwen 2.5 3B, about 2.0 GB".
+    /// "Phi 3.5 mini (3.8B), about 2.2 GB".
     pub fn describe(&self) -> String {
         format!("{}, about {:.1} GB", self.name, f64::from(self.size_mb) / 1000.0)
     }

@@ -47,6 +47,18 @@ function readDecision(json, choices, max) {
   }
 }
 
+// As the viewer's shim: reasoning models (DeepSeek R1, Qwen 3 and 3.5)
+// run with thinking off, and a <think> block that still comes through is
+// left out.
+let currentModel = "";
+const THINKS = /DeepSeek-R1|Qwen3/i;
+function noThinking() {
+  return THINKS.test(currentModel) ? { extra_body: { enable_thinking: false } } : {};
+}
+function withoutThink(text) {
+  return text.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/^\s*<\/think>/, "").trim();
+}
+
 // As the viewer's shim: the schema first; when the engine's grammar
 // fails (seen with Qwen 2.5 3B), no format. The scorer checks every decision against the menu anyway.
 async function decide(engine, messages, schema, max_tokens = 64) {
@@ -58,8 +70,8 @@ async function decide(engine, messages, schema, max_tokens = 64) {
   let last;
   for (const [mode, response_format] of formats) {
     try {
-      const d = await engine.chat.completions.create({ messages, temperature: 0, max_tokens, ...(response_format ? { response_format } : {}) });
-      return { json: d.choices?.[0]?.message?.content ?? "", mode };
+      const d = await engine.chat.completions.create({ messages, temperature: 0, max_tokens, ...(response_format ? { response_format } : {}), ...noThinking() });
+      return { json: withoutThink(d.choices?.[0]?.message?.content ?? ""), mode };
     } catch (e) {
       last = e;
       if (!/grammar/i.test(String(e))) throw e;
@@ -88,7 +100,7 @@ async function runCase(engine, c) {
     const labels = ids.map((id) => c.choices.find((x) => x.id === id)?.label).filter(Boolean);
     const messages = c.write.map((m) => ({ ...m, content: m.content.replace("{{buttons}}", buttonsText(labels)) }));
     t = performance.now();
-    const chunks = await engine.chat.completions.create({ messages, temperature: 0.2, max_tokens: 400, stream: true });
+    const chunks = await engine.chat.completions.create({ messages, temperature: 0.2, max_tokens: 400, stream: true, ...noThinking() });
     for await (const ch of chunks) {
       const text = ch.choices?.[0]?.delta?.content;
       if (text) {
@@ -96,7 +108,7 @@ async function runCase(engine, c) {
         r.tokens += 1;
       }
     }
-    r.text = r.text.trim();
+    r.text = withoutThink(r.text);
     r.write_ms = performance.now() - t;
   } catch (e) {
     r.error = String((e && e.message) || e);
@@ -226,6 +238,7 @@ async function main() {
   }
   log(`${cases.length} cases, ${questions.length} questions, ${drafts.length} datasheets, ${places.length} placement goals, models: ${models.join(", ")}`);
   for (const model of models) {
+    currentModel = model;
     log(`== ${model}: loading`);
     let engine;
     const t = performance.now();
