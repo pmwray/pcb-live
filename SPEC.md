@@ -275,10 +275,9 @@ Initialize a default serializable `craft-ui` dock layout with four panels:
 2. **Left — `Layers & Nets`:**
    - Layer table: Visibility eye icon, color swatch, layer name, and active-layer radio selector.
    - Net filter search box + scrollable net list: status badge (`Routed`, `Partial`, `Unrouted`), routed length (`mm`), via count, and click-to-highlight net.
-3. **Right — `Router & Inspector`:**
-   - Embedded router controls: `Start Route`, `Pause / Resume`, `Step Net`, `Step Wavefront`, `Rip Up Selected Net`.
-   - Routing parameters: Trace width (`mm`), Clearance (`mm`), Via diameter/drill (`mm`), Via cost, Wavefront emit interval (`N` iterations, default `250`, `0` = off).
-   - Selected item inspector (Footprint / Track / Via / Annotation properties).
+3. **Right — `Inspector` and `Router`,** two tabs in one dock (Inspector in front; either can be dragged out on its own):
+   - `Inspector`: the selected item (Footprint / Track / Via / Annotation properties), its Explain answers (14.2), DRC list, suggestions, decoupling, pin swaps and part rules.
+   - `Router`: embedded router controls: `Start Route`, `Pause / Resume`, `Step Net`, `Step Wavefront`, `Rip Up Selected Net`; routing parameters: Trace width (`mm`), Clearance (`mm`), Via diameter/drill (`mm`), Via cost, Wavefront emit interval (`N` iterations, default `250`, `0` = off); net classes and the last reroute.
 4. **Bottom — `Timeline & Agent Log`:**
    - Horizontal scrubber bar spanning `1..=max_seq` with vertical markers for `StageStarted` / `StageCompleted` and `FootprintMoved`.
    - Scrollable event & Claude Code annotation log (`[seq] [source] message`).
@@ -731,7 +730,7 @@ Build in four waves (14.11), each with its own acceptance gate.
   - in the Inspector for a selected airwire (12.1), when its last route attempt failed;
   - in the Inspector for a selected part.
 
-  The answer streams into the Inspector under the button.
+  The answer streams into the Inspector under the button. Each target keeps its own answer: Explain on a part leaves the DRC row's answer showing, and **Explain again** or **×** touches only its own (up to eight answers are kept; the oldest goes first). With the model loading, every template answer showing is rewritten once it is ready.
 - **The Assistant tab** in the bottom dock, beside Timeline and Lengths, holds Ask the board (14.8), placement goals (14.9), part tables (14.8a) and the model download progress.
 - **Checked links.** In every answer, code finds part references, `ref.pad` pins and net names that exist on the board, and turns them into links that select and centre the item, as Find does (11.11). A name that looks like a reference or net but isn't on the board is struck through.
 - **History.** Ask the board keeps its answers per board, saved with the viewer settings (browser storage on the web):
