@@ -393,8 +393,10 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
    <p>The first Explain or question offers the download, with the model's name and size. Press <b>Download</b>; a progress bar shows in the Assistant tab, your request runs as soon as it loads, and the browser keeps the model for next time.</p>
    <div class="scroll"><table class="stack"><thead><tr><th>Model</th><th>Download</th><th>Best for</th></tr></thead><tbody>
     <tr><td>Qwen 2.5 1.5B <small>(default)</small></td><td>about 1 GB</td><td>Most GPUs, tablets included</td></tr>
-    <tr><td>Qwen 2.5 3B</td><td>about 2 GB</td><td>Desktop GPUs: follow-ups and multi-part questions</td></tr>
-    <tr><td>Phi 3.5 mini</td><td>about 2.2 GB</td><td>An alternative in the same class</td></tr>
+    <tr><td>Phi 3.5 mini</td><td>about 2.2 GB</td><td>Desktop GPUs</td></tr>
+    <tr><td>Gemma 4 E2B</td><td>about 2.8 GB</td><td>Desktop GPUs with about 4 GB free</td></tr>
+    <tr><td>DeepSeek R1 Distill (Llama 8B)</td><td>about 4.5 GB</td><td>Desktop GPUs with about 6 GB free; a reasoning model, run with thinking off</td></tr>
+    <tr><td>Qwen 3.5 9B</td><td>about 5.1 GB</td><td>Desktop GPUs with about 8 GB free; run with thinking off</td></tr>
    </tbody></table></div>
    <p class="small" style="margin-top:10px">Each model shows its score on a suite of cases from a real board. <b>Test on this device</b> times its load and its answer speed on your GPU.</p>
   </div>
@@ -490,7 +492,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
   <div><b>KiCad says it is busy</b><p>KiCad refuses changes while it refills zones or runs DRC. The sync daemon waits and retries for up to a minute.</p></div>
   <div><b>Zone fills look slightly different</b><p>Away from KiCad, pcb-live fills pours itself as an approximation. When connected to KiCad, KiCad's own fill replaces it after every commit.</p></div>
   <div><b>The assistant says it needs WebGPU</b><p>Use a browser with WebGPU, such as current Chrome or Edge, on a device with a GPU. Explain still answers from templates without it.</p></div>
-  <div><b>The answers are gibberish</b><p>Some GPUs with small buffer limits can't run Qwen 2.5 3B. Switch back to Qwen 2.5 1.5B, and use <b>Test on this device</b> before downloading a larger one.</p></div>
+  <div><b>The answers are gibberish</b><p>Some GPUs with small buffer limits can't run the larger models. Switch back to Qwen 2.5 1.5B, and use <b>Test on this device</b> before downloading a larger one.</p></div>
   <div><b>An answer says out of date</b><p>The board changed since it was written. Ask again for an answer about the board as it is now; <b>Forget these answers</b> clears the board's history.</p></div>
   <div><b>A datasheet gives no rules</b><p>There is no OCR: a scanned PDF with no text layer can't be read. A PDF with text but few rules may simply not state them as numbers; add the rule by hand in Part rules.</p></div>
   <div><b>Sharing the bridge on a network</b><p>The bridge has no authentication. Only use <code>--host 0.0.0.0</code> on a network you trust, or over a VPN such as Tailscale.</p></div>

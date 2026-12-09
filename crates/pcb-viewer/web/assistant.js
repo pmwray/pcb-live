@@ -89,6 +89,65 @@
     if (!engine || !loadedId) throw new Error("no model is loaded");
   }
 
+  // Reasoning models (DeepSeek R1, Qwen 3 and 3.5) think in a <think>
+  // block before answering. Thinking is turned off for them (WebLLM fills
+  // in an empty block) so the token budgets go to the answer, and any
+  // block that still comes through is left out of what the viewer gets.
+  const THINKS = /DeepSeek-R1|Qwen3/i;
+  function noThinking() {
+    return THINKS.test(loadedId || "") ? { extra_body: { enable_thinking: false } } : {};
+  }
+  function withoutThink(text) {
+    return text.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/^\s*<\/think>/, "").trim();
+  }
+  // A filter for streamed text: drops <think> … </think>, holding back a
+  // chunk's tail that could be the start of a tag.
+  function thinkFilter() {
+    let held = "";
+    let inside = false;
+    let started = false;
+    return (chunk, end) => {
+      held += chunk;
+      let out = "";
+      for (;;) {
+        if (inside) {
+          const i = held.indexOf("</think>");
+          if (i < 0) {
+            held = end ? "" : held.slice(-7);
+            return out;
+          }
+          held = held.slice(i + 8);
+          inside = false;
+        } else {
+          const i = held.indexOf("<think>");
+          if (i >= 0) {
+            out += held.slice(0, i);
+            held = held.slice(i + 7);
+            inside = true;
+            continue;
+          }
+          // A stray closing tag (the empty block WebLLM filled in).
+          held = held.replace("</think>", "");
+          const keep = end ? 0 : Math.min(7, held.length);
+          let cut = held.length;
+          for (let k = keep; k > 0; k--) {
+            if ("<think>".startsWith(held.slice(-k)) || "</think>".startsWith(held.slice(-k))) {
+              cut = held.length - k;
+              break;
+            }
+          }
+          out += held.slice(0, cut);
+          held = held.slice(cut);
+          if (!started) {
+            out = out.replace(/^\s+/, "");
+            if (out) started = true;
+          }
+          return out;
+        }
+      }
+    };
+  }
+
   async function decide(p) {
     needEngine();
     // The schema first. With some models the engine's grammar rejects
@@ -104,13 +163,14 @@
           temperature: 0,
           max_tokens: Math.max(64, 48 * (p.max || 1)),
           ...(response_format ? { response_format } : {}),
+          ...noThinking(),
         });
         break;
       } catch (e) {
         if (!/grammar/i.test(String(e)) || i === formats.length - 1) throw e;
       }
     }
-    const json = reply.choices?.[0]?.message?.content ?? "";
+    const json = withoutThink(reply.choices?.[0]?.message?.content ?? "");
     send("Decision", { request_id: p.request_id, json, probabilities: null });
   }
 
@@ -121,11 +181,15 @@
       temperature: 0.2,
       max_tokens: 400,
       stream: true,
+      ...noThinking(),
     });
+    const filter = thinkFilter();
     for await (const c of chunks) {
-      const text = c.choices?.[0]?.delta?.content;
+      const text = filter(c.choices?.[0]?.delta?.content || "", false);
       if (text) send("Token", { request_id: p.request_id, text });
     }
+    const rest = filter("", true);
+    if (rest) send("Token", { request_id: p.request_id, text: rest });
     send("Done", { request_id: p.request_id });
   }
 
