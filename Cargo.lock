@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "pcb-bridge"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "clap",
  "futures-util",
@@ -1960,7 +1960,7 @@ dependencies = [
 
 [[package]]
 name = "pcb-core"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "lexpr",
  "rstar",
@@ -1970,7 +1970,7 @@ dependencies = [
 
 [[package]]
 name = "pcb-router"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "crossbeam-channel",
  "grid_router",
@@ -1981,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "pcb-viewer"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "craft-ui",
  "eframe",
@@ -2000,7 +2000,7 @@ dependencies = [
 
 [[package]]
 name = "pcb-worker"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "js-sys",
  "pcb-core",
